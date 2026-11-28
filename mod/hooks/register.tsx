@@ -13,6 +13,13 @@ import {
   SEP, SEP_PIED, derniereReponse, dossierProjet, reponseFiche, elementsPied, jauges, ligne, lireCommande, lireConfig, lireStatut, langueHote, localeSysteme, majJournal, nomDepot, quotasFrais, quotasGardes, releve, textes,
 } from './logique.mjs'
 
+// Plan du fichier : état (atoms, puis variables du module) → constantes → lectures (mesure, relevés, journal de la
+// session, fiche) → calcul de ce qui s'affiche → git et minuterie → dessins → choix de l'utilisateur → register (événements du moteur).
+
+// ——— État ———
+// Deux mémoires : les atoms valent pour la session (une écriture redessine ce qui les lit) ; $.store garde entre les
+// sessions les clés 'bandeau' et 'ttl' (choix de /sonar) et 'releve' (CLE_GARDE). Un atom et une clé du store peuvent
+// porter le même nom (bandeau, ttl) : l'atom est la valeur en cours, le store le choix à reprendre à la session suivante.
 const mesure = atom({ plugin: 'sonar', key: 'mesure' } as const, null as SonarMesure | null)
 const cache = atom({ plugin: 'sonar', key: 'cache' } as const, null as SonarReponse | null)
 const depot = atom({ plugin: 'sonar', key: 'depot' } as const, null as SonarDepot | null)
@@ -28,16 +35,8 @@ const tic = atom({ plugin: 'sonar', key: 'tic' } as const, 0)
 type Morceau = { cle: string; etiquette: string; valeur: string; detail?: string; niveau: 'ok' | 'attention' | 'alerte'; part?: number; repere?: number; releve?: boolean }
 type Vue = ReturnType<EngineInterface['ui']['resolve']>
 
-const COULEUR = { attention: 'warning', alerte: 'error' } as const
-// Le Svg est dessiné comme une image : pas de couleurs du thème, un gris lisible sur fond clair comme sombre.
-const GRIS = '#888'
-const PANNEAU = 'sonar'
-const GIT_DELAI_MS = 3000
-// Fin d'un gros journal lue par tail : sous les 4 Mio que $.process.run rend, et bien plus qu'une réponse.
-const TAILLE_FIN = 3 * 1024 * 1024
-const GIT_ECART_MS = 5000
-
 // Variables du module : repartent de zéro à un rechargement (register et session.start sont rejoués).
+// `cfg` est relu par register, puis par session.start si la langue du système diffère de celle d'Intl.
 let cfg = lireConfig()
 let minuterie: Timer | undefined
 let dernierGit = 0
@@ -46,10 +45,37 @@ let gitEnCours = false
 let cheminReleves: string | undefined
 let derniereCle = ''
 let ecriture: Promise<unknown> = Promise.resolve()
-// Dernier relevé gardé dans le store (session froide, issue #33) : compte de la session (donné par l'appli de bureau,
-// jamais affiché).
-const CLE_GARDE = 'releve'
+// Compte de la session (donné par l'appli de bureau, jamais affiché) : il signe le relevé gardé (CLE_GARDE).
 let compte: string | undefined
+
+// ——— Constantes ———
+const PANNEAU = 'sonar'
+// Dernier relevé gardé dans le store (session froide, issue #33).
+const CLE_GARDE = 'releve'
+const GIT_DELAI_MS = 3000
+const GIT_ECART_MS = 5000
+// Fin d'un gros journal lue par tail : sous les 4 Mio que $.process.run rend, et bien plus qu'une réponse.
+const TAILLE_FIN = 3 * 1024 * 1024
+
+// Couleurs. Trois tables, de la plus concrète à la plus abstraite :
+// - `TEINTES` : les hex des jauges (bureau, VS Code), une seule couleur par jauge pour la barre et la valeur ;
+// - `THEME_TEINTE` : au terminal, sans hex garanti, la clé de thème la plus proche de chaque teinte (`claude`, l'orange
+//   rouille, pour l'orange sanguin) ;
+// - `THEME_NIVEAU` : hors jauge colorée (pied, branche, cache froid), la clé de thème d'un niveau hors norme.
+const TEINTES = { temps: '#5b8def', marge: '#3fa66b', avance: '#e0913a', alerte: '#e5484d', cache: '#d9480f' } as const
+type Teinte = (typeof TEINTES)[keyof typeof TEINTES]
+const THEME_TEINTE: Record<Teinte, string> = {
+  [TEINTES.temps]: 'suggestion', [TEINTES.marge]: 'success', [TEINTES.avance]: 'warning', [TEINTES.alerte]: 'error', [TEINTES.cache]: 'claude',
+}
+const THEME_NIVEAU = { attention: 'warning', alerte: 'error' } as const
+// Le Svg est dessiné comme une image : pas de couleurs du thème, un gris lisible sur fond clair comme sombre.
+const GRIS = '#888'
+// Part restante de la durée de vie sous laquelle le cache chaud passe au bleu (« bientôt froid »).
+const BIENTOT_FROID = 0.2
+// Dessin d'une jauge (svgJauge) : large et sans viewBox, ses rectangles en %.
+const JAUGE = { largeur: 2000, hauteur: 8 }
+
+// ——— Lectures : mesure, relevés, journal de la session, fiche ———
 
 function localeHote(): string {
   try {
@@ -194,6 +220,8 @@ async function lireFiche($: EngineInterface, id: string) {
   return undefined
 }
 
+// ——— Calcul de ce qui s'affiche ———
+
 // Le choix de /sonar (gardé dans le store) l'emporte sur l'option du plugin.
 async function bandeauActif($: EngineInterface): Promise<boolean> {
   return (await read($, avecBandeau)) ?? cfg.bandeau
@@ -222,6 +250,8 @@ async function calculer($: EngineInterface) {
     jauges: jauges(d, maintenant, cfg) as Morceau[],
   }
 }
+
+// ——— Git et minuterie ———
 
 // Git lancé hors du dessin, au plus toutes les 5 s ; en cas d'échec la dernière valeur reste.
 async function rafraichirDepot($: EngineInterface) {
@@ -256,6 +286,8 @@ function demarrerMinuterie($: EngineInterface) {
   })
 }
 
+// ——— Dessins : ligne de texte, jauge, bandeau ———
+
 // Une ligne : étiquette pâle et petite, valeur nette aux chiffres alignés (colorée seulement hors norme), détail pâle.
 // Un seul Text parent : des Text côte à côte dans un Box se partageaient la largeur et, la fenêtre étroite,
 // chacun passait à la ligne dans sa colonne (vu le 28/10). Pas de dimColor sur le parent : les enfants en hériteraient.
@@ -267,8 +299,8 @@ function phrase(u: Vue, els: Morceau[], sep = SEP, hex = false) {
   const { Text } = u
   const couleur = (el: Morceau) => {
     const c = teinte(el)
-    if (c) return hex ? c : THEME[c]
-    return el.niveau === 'ok' ? undefined : COULEUR[el.niveau]
+    if (c) return hex ? c : THEME_TEINTE[c]
+    return el.niveau === 'ok' ? undefined : THEME_NIVEAU[el.niveau]
   }
   return (
     <Text>
@@ -293,34 +325,29 @@ function phrase(u: Vue, els: Morceau[], sep = SEP, hex = false) {
 // (`BIENTOT_FROID`) ; froid, la piste seule ; incertain, pas de jauge.
 // Largeur : le dessin est large (`largeur` px) et sans viewBox, ses rectangles en % ; sans `width`, l'appli le borne à la
 // place de sa colonne, et les % se calculent sur la largeur dessinée (coins ronds non déformés).
-const JAUGE = { largeur: 2000, hauteur: 8 }
-const COULEURS = { temps: '#5b8def', marge: '#3fa66b', avance: '#e0913a', alerte: '#e5484d', cache: '#d9480f' } as const
-type Teinte = (typeof COULEURS)[keyof typeof COULEURS]
-// Au terminal, sans hex garanti : les clés de thème les plus proches (`claude`, l'orange rouille, pour l'orange sanguin).
-const THEME: Record<Teinte, string> = { '#5b8def': 'suggestion', '#3fa66b': 'success', '#e0913a': 'warning', '#e5484d': 'error', '#d9480f': 'claude' }
-const BIENTOT_FROID = 0.2
 // La couleur d'une jauge ; undefined hors jauge colorée (pied, branche, cache froid ou incertain, fenêtre remise).
 function teinte(el: Morceau): Teinte | undefined {
   if (el.part === undefined) return undefined
-  const seuil = el.niveau === 'alerte' ? COULEURS.alerte : el.niveau === 'attention' ? COULEURS.avance : undefined
-  if (el.releve) return seuil ?? COULEURS.temps
+  const seuil = el.niveau === 'alerte' ? TEINTES.alerte : el.niveau === 'attention' ? TEINTES.avance : undefined
+  if (el.releve) return seuil ?? TEINTES.temps
   // Le rythme sur les valeurs brutes ; seuls les dessins sont arrondis.
-  if (el.repere !== undefined) return seuil ?? (el.part > el.repere ? COULEURS.avance : COULEURS.marge)
-  if (el.cle === 'cache' && el.niveau === 'ok') return el.part <= BIENTOT_FROID ? COULEURS.temps : COULEURS.cache
+  if (el.repere !== undefined) return seuil ?? (el.part > el.repere ? TEINTES.avance : TEINTES.marge)
+  if (el.cle === 'cache' && el.niveau === 'ok') return el.part <= BIENTOT_FROID ? TEINTES.temps : TEINTES.cache
   return undefined
 }
 function svgJauge(el: Morceau) {
   const { largeur: L, hauteur: H } = JAUGE
-  const pc = (x: number) => Math.round(1000 * Math.min(1, Math.max(0, x))) / 10
+  // Une part (0 à 1) en pourcentage de la largeur, bornée et arrondie au dixième.
+  const largeurPc = (x: number) => Math.round(1000 * Math.min(1, Math.max(0, x))) / 10
   const rect = (w: number, fill: string, plus = '') => `<rect y="1" width="${w}%" height="${H - 2}" rx="3" fill="${fill}"${plus}/>`
-  const u = pc(el.part ?? 0)
+  const usage = largeurPc(el.part ?? 0)
   const c = teinte(el)
   let barres: [number, string][] = []
   if (c && el.repere !== undefined && !el.releve) {
-    const t = pc(el.repere)
+    const temps = largeurPc(el.repere)
     // La couleur jusqu'au bout, le bleu par-dessus jusqu'à la part commune : la jonction reste nette malgré les coins ronds.
-    barres = [[Math.max(u, t), c], [Math.min(u, t), COULEURS.temps]]
-  } else if (c) barres = [[u, c]]
+    barres = [[Math.max(usage, temps), c], [Math.min(usage, temps), TEINTES.temps]]
+  } else if (c) barres = [[usage, c]]
   const dessin = rect(100, GRIS, ' fill-opacity="0.25"') + barres.filter(([w]) => w > 0).map(([w, col]) => rect(w, col)).join('')
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${L}" height="${H}">${el.releve ? `<g opacity="0.5">${dessin}</g>` : dessin}</svg>`
 }
@@ -377,6 +404,8 @@ async function bandeau($: EngineInterface, e: RenderInput) {
   )
 }
 
+// ——— Choix de l'utilisateur et notes de /sonar ———
+
 // Bandeau retiré, par « /sonar bandeau off » ou par sa croix : choix gardé dans le store, pour les sessions suivantes.
 // Le store d'abord : s'il refuse, rien ne change à l'écran (pas de bandeau fermé qui reviendrait à la session suivante).
 async function choisirBandeau($: EngineInterface, oui: boolean) {
@@ -393,6 +422,8 @@ async function notes($: EngineInterface) {
   const etat = t.etat(await bandeauActif($), (await read($, ttl)) ?? undefined, force)
   return cfg.journal === null ? etat : `${etat}\n${t.journal(await resoudreJournal($).catch(() => undefined))}`
 }
+
+// ——— Événements du moteur ———
 
 export const register: Register = (on, options) => {
   cfg = lireConfig(options, localeHote())
