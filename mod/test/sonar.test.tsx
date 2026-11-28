@@ -578,6 +578,71 @@ test('/clear : quotas et cache oubliés jusqu’à la prochaine mesure', FR, asy
   expect(await pied($, 'desktop')).toBe('')
 })
 
+// Réponses du fil principal à la suite : `lu` (cache relu) ou `ecrit` (cache réécrit), dans l'ordre donné.
+function reponses(on: On, suite: ('lu' | 'ecrit')[]) {
+  let i = 0
+  on('turn.step', async function* (_, e) {
+    const lu = (suite[i++] ?? 'lu') === 'lu'
+    return {
+      turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn' as const,
+      usage: { input_tokens: 4, output_tokens: 1, cache_read_input_tokens: lu ? 92 : 0, cache_creation_input_tokens: lu ? 4 : 96, model: 'claude-opus-5-5' },
+    }
+  })
+}
+const tour = async ($: Moteur, id: string) => {
+  for await (const _ of $.turn.step({ turnId: id, index: 0, model: 'claude-opus-5-5', messageCount: 3 })) { /* rien */ }
+}
+const changerModele = ($: Moteur, cacheTtl: '5m' | '1h') => $.classic.PostModelSwitch({
+  from_model: 'claude-opus-5-5', to_model: 'claude-opus-5-5', requested_model: null, source: 'command',
+  context_tokens: 0, prompt_cache_warm: true, cache_ttl: cacheTtl,
+} as never)
+// La ligne d'état de /sonar : « Sonar : pied, durée du cache … ».
+const etat = async ($: Moteur) => (await commande($, '')).split('\n').find(l => l.startsWith('Sonar :'))
+
+test('durée du cache : /sonar ttl la force (ni une réponse ni un changement de modèle ne l’écrasent), auto la rend aux déductions', FR, async ($, on) => {
+  const horloge = moteur(on)
+  on('classic.PostModelSwitch', () => ({}) as never)
+  // 1re réponse : cache relu ; 10 min plus tard, réécrit (ce qui prouverait 5 min) ; 10 min encore, relu (1 h).
+  reponses(on, ['lu', 'ecrit', 'lu'])
+  await demarrer($)
+  expect(await etat($)).toBe('Sonar : pied, durée du cache inconnue.')
+  expect(await commande($, 'ttl 1h')).toBe('Durée du cache forcée : 1h.')
+  expect(await etat($)).toBe('Sonar : pied, durée du cache 1h (forcée).')
+  await tour($, 't1')
+  await horloge.advance(10 * 60_000)
+  await tour($, 't2')
+  expect(await etat($)).toBe('Sonar : pied, durée du cache 1h (forcée).')
+  await changerModele($, '5m')
+  expect(await etat($)).toBe('Sonar : pied, durée du cache 1h (forcée).')
+  // auto : plus rien de forcé ; le prochain indice décide (changement de modèle, puis une réponse).
+  expect(await commande($, 'ttl auto')).toBe('Durée du cache : déduite des réponses.')
+  expect(await etat($)).toBe('Sonar : pied, durée du cache inconnue.')
+  await changerModele($, '5m')
+  expect(await etat($)).toBe('Sonar : pied, durée du cache 5m.')
+  await horloge.advance(10 * 60_000)
+  await tour($, 't3')
+  expect(await etat($)).toBe('Sonar : pied, durée du cache 1h.')
+})
+
+test('durée du cache forcée lors d’une session précédente : reprise au démarrage', FR, async ($, on) => {
+  moteur(on, { store: { ttl: '1h' } })
+  await demarrer($)
+  expect(await etat($)).toBe('Sonar : pied, durée du cache 1h (forcée).')
+})
+
+test('compaction : l’ancien cache est oublié jusqu’à la prochaine réponse', FR, async ($, on) => {
+  moteur(on)
+  on('classic.PostCompact', () => ({}) as never)
+  reponses(on, ['lu', 'lu'])
+  await demarrer($)
+  await tour($, 't1')
+  expect(await commande($, '')).toMatch(/Cache chaud/)
+  await $.classic.PostCompact({ trigger: 'auto', compact_summary: '' } as never)
+  expect(await commande($, '')).not.toMatch(/Cache (chaud|froid)/)
+  await tour($, 't2')
+  expect(await commande($, '')).toMatch(/Cache chaud/)
+})
+
 test('quota remis à zéro pendant l’attente : écrit en toutes lettres au tic suivant', FR, async ($, on) => {
   const horloge = moteur(on, { git: 'hors-depot' })
   await demarrer($)
