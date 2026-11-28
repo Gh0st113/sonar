@@ -4,7 +4,7 @@
 const H = 3_600_000;
 // Fenêtres connues : leur durée permet de calculer le rythme. Un autre quota (ex. `spend_limit` d'une passerelle)
 // s'affiche quand même, avec les seuils absolus seulement.
-export const FENETRES = { five_hour: 5 * H, seven_day: 7 * 24 * H };
+const FENETRES = { five_hour: 5 * H, seven_day: 7 * 24 * H };
 const ORDRE_QUOTAS = ['five_hour', 'seven_day'];
 export const TTL = { '5m': 5 * 60_000, '1h': H };
 const TTL_MIN = TTL['5m'];
@@ -33,7 +33,6 @@ export const DEFAUTS = {
 const TEXTES = {
   fr: {
     noms: { five_hour: 'Limite 5 h', seven_day: 'Semaine', spend_limit: 'Budget' },
-    nomsCourts: { seven_day: 'sem.' },
     remis: 'remis à zéro', epuise: 'épuisé',
     parJour: (p) => `${p} %/j`, reste: (p) => `reste ${p} %`, remet: (e) => `reset ${e}`,
     ilYa: (n, jours) => `il y a ${n} ${jours ? 'j' : 'h'}`,
@@ -63,7 +62,6 @@ const TEXTES = {
   },
   en: {
     noms: { five_hour: '5h limit', seven_day: 'Week', spend_limit: 'Budget' },
-    nomsCourts: {},
     remis: 'reset', epuise: 'exhausted',
     parJour: (p) => `${p}%/d`, reste: (p) => `${p}% left`, remet: (e) => `resets ${e}`,
     ilYa: (n, jours) => `${n}${jours ? 'd' : 'h'} ago`,
@@ -463,14 +461,16 @@ export function reponseFiche(texte, id, maintenant) {
 
 // Repli texte (terminal, ligne d'état, réponse de /sonar) : « semaine 41 % (20 %/j, reset ven. 12:00) ».
 // Une étiquette vide (l'icône du cache au pied) ne laisse pas d'espace devant.
-export const texte = (el) => `${el.etiquette ? `${el.etiquette} ` : ''}${el.valeur}${el.detail ? ` (${el.detail})` : ''}`;
-export const ligne = (els, sep = '   ') => els.map(texte).join(sep);
+// `SEP` : trois espaces entre deux éléments (bandeau au terminal, ligne de texte) ; le pied a le sien (SEP_PIED).
+export const SEP = '   ';
+const texte = (el) => `${el.etiquette ? `${el.etiquette} ` : ''}${el.valeur}${el.detail ? ` (${el.detail})` : ''}`;
+export const ligne = (els, sep = SEP) => els.map(texte).join(sep);
 
 // ——— Journal des relevés de quota (option quotaLog, désactivée par défaut) ———
 // Une ligne JSON par changement du % ou de l'heure de remise à zéro de five_hour / seven_day ; aucun appel au modèle.
 // Les noms de champs sont lus par un script d'analyse externe : ne pas les changer.
-export const FENETRES_JOURNAL = ['five_hour', 'seven_day'];
-export const CHEMIN_JOURNAL = '.claude/sonar/quota-log.jsonl';
+const FENETRES_JOURNAL = ['five_hour', 'seven_day'];
+const CHEMIN_JOURNAL = '.claude/sonar/quota-log.jsonl';
 // $.fs lit et écrit au plus 4 Mio d'un coup : à 3 Mio, le journal part en archive et repart de zéro.
 export const TAILLE_MAX_JOURNAL = 3 * 1024 * 1024;
 

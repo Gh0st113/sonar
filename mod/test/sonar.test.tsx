@@ -11,7 +11,7 @@ const T0 = Date.parse('2026-10-27T12:00:00Z')
 // Les textes attendus sont en français ; un test plus bas vérifie l'anglais.
 const FR = { options: { language: 'fr', clock: '24h' } }
 const iso = (ms: number) => new Date(ms).toISOString()
-// Symboles de l'ancien affichage : plus aucun dans un rendu.
+// Symboles de l'ancien affichage : plus aucun dans le détail de /sonar (le pied, lui, garde 🔥 ❄️ ❔ ⎇ et « · »).
 const SYMBOLES = /[⚠🔥❄❔⎇●→≈↺·]/u
 
 const QUOTAS = [
@@ -25,10 +25,11 @@ const BANDEAU = {
   plugin: 'sonar', component: 'AbovePrompt',
   props: { hasSurvey: false, isWorking: false, maxRows: 4, bodyColumns: 120, scroll: { offset: 0, bodyRows: 4 }, view: {} },
 } as const
-// Chaque <rect> d'une jauge : position et largeur (en % ou en px), couleur, masque (la fente).
+// Chaque <rect> d'une jauge : largeur (en % ou en px) et couleur. Tous partent de 0, sans masque : un rectangle décalé
+// (`x=`) ou masqué (`mask=`) porte `inattendu`, ce qui fait échouer la comparaison.
 const rects = (s: string) => [...s.matchAll(/<rect ([^>]*)\/>/g)].map(([, a]) => {
   const n = (k: string) => Number((new RegExp(`(?:^| )${k}="([\\d.]+)%?"`).exec(a!) ?? [])[1] ?? 0)
-  return { x: n('x'), w: n('width'), fill: /fill="([^"]+)"/.exec(a!)?.[1], masque: a!.includes('mask=') }
+  return { w: n('width'), fill: /fill="([^"]+)"/.exec(a!)?.[1], ...(/(?:^| )x=|mask=/.test(a!) ? { inattendu: true } : {}) }
 })
 const INDICE = { plugin: 'sonar', component: 'PromptHint', props: { isDraft: false, isWorking: false, hint: '? for shortcuts' } } as const
 const PANNEAU = {
@@ -77,6 +78,21 @@ function moteur(on: On, opts: { git?: 'ok' | 'main' | 'panne' | 'hors-depot'; pa
     return <Text>(moteur)</Text>
   })
   return horloge
+}
+
+// Store du mod visible du test (avec `storeLibre`) : ce que le mod y écrit, et ce qu'une autre session y mettrait.
+function storeVisible(on: On, depart: Record<string, unknown> = {}) {
+  const store: Record<string, unknown> = { ...depart }
+  on('store.get' as never, ((_: unknown, e: { key: string }) => ({ value: store[e.key] })) as never)
+  on('store.set' as never, ((_: unknown, e: { key: string; value: unknown }) => {
+    store[e.key] = e.value
+    return { value: undefined }
+  }) as never)
+  on('store.delete' as never, ((_: unknown, e: { key: string }) => {
+    delete store[e.key]
+    return { value: undefined }
+  }) as never)
+  return store
 }
 
 async function demarrer($: Moteur) {
@@ -165,17 +181,22 @@ test('jauge du cache chaud : orange sanguin, bleue sur les 20 derniers % de sa d
     const s = (await ui.findAll({ type: 'Svg' } as never) as { props?: { source?: string; alt?: string } }[]).map(x => x.props ?? {}).find(x => x.alt?.startsWith('Cache'))
     const texte = (await ui.find({ type: 'Text', text: /^(chaud|froid)$/ }))?.props.color
     await ui.unmount()
-    return { texte, barre: rects(s?.source ?? '').slice(1) }
+    // Au terminal, sans hex : la clé de thème la plus proche de la même couleur.
+    const term = await $.ui.mount({ ...BANDEAU, surface: 'terminal' })
+    const theme = (await term.find({ type: 'Text', text: /^(chaud|froid)$/ }))?.props.color
+    await term.unmount()
+    return { texte, theme, barre: rects(s?.source ?? '').slice(1) }
   }
-  // Durée de vie encore inconnue : 5 min au moins. 3 min plus tard, 40 % restent : orange sanguin, « chaud » aussi.
+  // Durée de vie encore inconnue : 5 min au moins. 3 min plus tard, 40 % restent : orange sanguin, « chaud » aussi
+  // (au terminal, « claude », l'orange rouille).
   await horloge.advance(3 * 60_000)
-  expect(await barre()).toEqual({ texte: '#d9480f', barre: [{ x: 0, w: 40, fill: '#d9480f', masque: false }] })
-  // 4 min 30 : 10 % restent, sous le seuil des 20 % : bleu, « bientôt froid ».
+  expect(await barre()).toEqual({ texte: '#d9480f', theme: 'claude', barre: [{ w: 40, fill: '#d9480f' }] })
+  // 4 min 30 : 10 % restent, sous le seuil des 20 % : bleu, « bientôt froid » (au terminal, « suggestion »).
   await horloge.advance(90_000)
-  expect(await barre()).toEqual({ texte: '#5b8def', barre: [{ x: 0, w: 10, fill: '#5b8def', masque: false }] })
+  expect(await barre()).toEqual({ texte: '#5b8def', theme: 'suggestion', barre: [{ w: 10, fill: '#5b8def' }] })
   // Au-delà, le cache n'est plus chaud : plus de barre colorée, « froid » garde la couleur du thème.
   await horloge.advance(H)
-  expect(await barre()).toEqual({ texte: 'warning', barre: [] })
+  expect(await barre()).toEqual({ texte: 'warning', theme: 'warning', barre: [] })
 })
 
 test('cache : la réponse du fil principal compte, celle d’un sous-agent non ; froid après 1 h, alors au pied', FR, async ($, on) => {
@@ -387,8 +408,8 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   const svgs = (await bureau.findAll({ type: 'Svg' } as never) as { props?: { source?: string; height?: number; width?: number } }[]).map(s => s.props ?? {})
   expect(svgs).toHaveLength(2)
   const [v5h, vSem] = [svgs[0]!.source ?? '', svgs[1]!.source ?? '']
-  expect(rects(v5h).slice(1)).toEqual([{ x: 0, w: 60, fill: '#3fa66b', masque: false }, { x: 0, w: 23, fill: '#5b8def', masque: false }])
-  expect(rects(vSem).slice(1)).toEqual([{ x: 0, w: 90, fill: '#e5484d', masque: false }, { x: 0, w: 57.1, fill: '#5b8def', masque: false }])
+  expect(rects(v5h).slice(1)).toEqual([{ w: 60, fill: '#3fa66b' }, { w: 23, fill: '#5b8def' }])
+  expect(rects(vSem).slice(1)).toEqual([{ w: 90, fill: '#e5484d' }, { w: 57.1, fill: '#5b8def' }])
   for (const s of [v5h, vSem]) expect(s).not.toMatch(/mask|#d4a017/)
   // Largeur : celle de la colonne (pas de `width` : le dessin, en %, est borné par la place) ; une seule hauteur.
   for (const s of svgs) {
@@ -415,8 +436,12 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   expect((await avance.find({ type: 'Text', text: /^65 %$/ }))?.props.color).toBe('#e0913a')
   expect(s5h).toContain('#e0913a')
   expect(s5h).not.toMatch(/#3fa66b|#e5484d/)
-  expect(rects(s5h).slice(1)).toEqual([{ x: 0, w: 65, fill: '#e0913a', masque: false }, { x: 0, w: 60, fill: '#5b8def', masque: false }])
+  expect(rects(s5h).slice(1)).toEqual([{ w: 65, fill: '#e0913a' }, { w: 60, fill: '#5b8def' }])
   await avance.unmount()
+  // Au terminal, l'orange de l'avance devient « warning ».
+  const avanceTerm = await $.ui.mount({ ...BANDEAU, surface: 'terminal' })
+  expect((await avanceTerm.find({ type: 'Text', text: /^65 %$/ }))?.props.color).toBe('warning')
+  await avanceTerm.unmount()
   // Niveau « attention » (72 % pour 60 %) : orange, texte et barre ; plus de jaune.
   await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 72 }, QUOTAS[1]!] })
   const attention = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
@@ -433,8 +458,8 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   expect((await marge.find({ type: 'Text', text: /^92 %$/ }))?.props.color).toBe('#e5484d')
   expect((await marge.find({ type: 'Text', text: /^70 %$/ }))?.props.color).toBe('#e0913a')
   await marge.unmount()
-  expect(rects(sMarge!).slice(1)).toEqual([{ x: 0, w: 96, fill: '#e5484d', masque: false }, { x: 0, w: 92, fill: '#5b8def', masque: false }])
-  expect(rects(sSem70!).slice(1)).toEqual([{ x: 0, w: 85.7, fill: '#e0913a', masque: false }, { x: 0, w: 70, fill: '#5b8def', masque: false }])
+  expect(rects(sMarge!).slice(1)).toEqual([{ w: 96, fill: '#e5484d' }, { w: 92, fill: '#5b8def' }])
+  expect(rects(sSem70!).slice(1)).toEqual([{ w: 85.7, fill: '#e0913a' }, { w: 70, fill: '#5b8def' }])
   await $.session.measure({ ...MESURE, rateLimits: [QUOTAS[0]!, { ...QUOTAS[1]!, percentUsed: 90 }] })
   const terminal = await $.ui.mount({ ...BANDEAU, surface: 'terminal' })
   expect((await terminal.find({ type: 'Text', text: /^Limite 5 h/ }))?.text).toMatch(/^Limite 5 h 23 % \(reset \d\d:\d\d\) {3}Semaine 90 % \(.+\)$/)
@@ -739,7 +764,7 @@ test('session froide : la valeur vive remplace le relevé même plus basse ; jau
   expect(sources[0]).toContain('<g opacity="0.5">')
   expect(sources[0]).not.toMatch(/#3fa66b|#e5484d|#5b8def|mask/)
   // Relevé gardé à 87 % (au-delà du seuil de 70 %) : usage seul, sans temps ; barre et texte orange, tous deux pâles.
-  expect(rects(sources[0]!).slice(1)).toEqual([{ x: 0, w: 87, fill: '#e0913a', masque: false }])
+  expect(rects(sources[0]!).slice(1)).toEqual([{ w: 87, fill: '#e0913a' }])
   expect(texte).toMatchObject({ dimColor: true, color: '#e0913a' })
   await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 30 }, QUOTAS[1]!] })
   const r = await commande($, '')
@@ -760,17 +785,8 @@ test('relevé gardé : une session sans compte connu (terminal) n’écrase pas 
 
 // Issue #37 : une croix pour fermer le bandeau depuis le bandeau lui-même, sur le bureau seulement.
 test('bandeau : la croix du bureau le ferme comme « bandeau off », le dit en toast, le choix est gardé ; pas de croix au terminal', FR, async ($, on) => {
-  const store: Record<string, unknown> = { emplacement: 'bandeau' }
   moteur(on, { storeLibre: true })
-  on('store.get' as never, ((_: unknown, e: { key: string }) => ({ value: store[e.key] })) as never)
-  on('store.set' as never, ((_: unknown, e: { key: string; value: unknown }) => {
-    store[e.key] = e.value
-    return { value: undefined }
-  }) as never)
-  on('store.delete' as never, ((_: unknown, e: { key: string }) => {
-    delete store[e.key]
-    return { value: undefined }
-  }) as never)
+  const store = storeVisible(on, { emplacement: 'bandeau' })
   const toasts: string[] = []
   on('ui.toast', (_, e) => {
     toasts.push(e.text)
@@ -831,13 +847,8 @@ test('bandeau en anglais : toast en anglais', { options: { language: 'en', clock
 // Session chaude silencieuse (issue #35) : une autre session écrit un relevé plus récent dans le store partagé.
 test('session silencieuse : le relevé plus récent d’une autre session remplace sa valeur vive, sans « ≥ », avec son âge', FR, async ($, on) => {
   // Store partagé visible du test : ce qu'une autre session y écrit, la session le lit au dessin suivant.
-  const store: Record<string, unknown> = {}
   const horloge = moteur(on, { git: 'hors-depot', storeLibre: true })
-  on('store.get' as never, ((_: unknown, e: { key: string }) => ({ value: store[e.key] })) as never)
-  on('store.set' as never, ((_: unknown, e: { key: string; value: unknown }) => {
-    store[e.key] = e.value
-    return { value: undefined }
-  }) as never)
+  const store = storeVisible(on)
   mock.env(on, { CLAUDE_CODE_ACCOUNT_UUID: 'compte-a' })
   await demarrer($)
   await attendre()
