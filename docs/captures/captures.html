@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- Captures reconstituées du README, fidèles au dessin du mod (register.tsx : svgJauge, COULEURS, COLONNE).
+     Une vue par ancre : #bandeau-fr, #pied-en, #barres-fr, #panneau-en… Mode d'emploi : docs/details.fr.md, « Captures ». -->
+<html><head><meta charset="utf-8"><title>Captures sonar</title>
+<style>
+html,body{margin:0;background:#1f1e1d;font-family:"Segoe UI",system-ui,sans-serif;color:#c3c2b7;font-size:13px}
+.cadre{padding:6px 8px 8px}
+.bandeau{display:flex;flex-wrap:wrap;column-gap:24px;row-gap:8px;padding:8px 10px 10px;margin-bottom:8px;background:#272725;border-radius:12px}
+.col{width:30%;flex-grow:1;min-width:190px;display:flex;flex-direction:column;justify-content:space-between}
+.l{white-space:nowrap;margin-bottom:3px}
+.v{font-weight:700}
+svg{display:block;width:100%;height:8px}
+.saisie{border:1px solid #3a3936;background:#2a2927;border-radius:12px;height:40px;display:flex;align-items:center;padding:0 14px;color:#7d7b73;font-size:14px}
+.plus{color:#c3c2b7;font-size:20px;margin-right:14px}
+.micro{margin-left:auto;width:auto;height:18px}
+.pied{display:flex;justify-content:flex-end;column-gap:14px;padding:8px 10px 2px;font-size:12px}
+.dim{color:#7d7b73}.orange{color:#e0913a}
+.etats{display:grid;grid-template-columns:1fr auto;column-gap:18px;row-gap:9px;align-items:center;padding:6px 6px 4px}
+.pane{background:#262624;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;row-gap:12px}
+.titre{display:flex;justify-content:space-between;font-weight:700;font-size:14px}
+.note{font-size:11px}
+</style></head><body><div class="cadre" id="vue"></div>
+<script>
+const C = { temps:'#5b8def', marge:'#3fa66b', avance:'#e0913a', alerte:'#e5484d', cache:'#d9480f' }
+// Comme svgJauge : la couleur jusqu'au plus avancé de l'usage et du temps, le bleu jusqu'au moins avancé.
+function barre(usage, temps, couleur) {
+  const r = (w, f) => `<rect y="1" width="${w}%" height="6" rx="3" fill="${f}"/>`
+  const fond = '<rect y="1" width="100%" height="6" rx="3" fill="#888" fill-opacity="0.25"/>'
+  const haut = temps === undefined ? r(usage, couleur) : r(Math.max(usage, temps), couleur) + r(Math.min(usage, temps), C.temps)
+  return `<svg xmlns="http://www.w3.org/2000/svg" height="8">${fond}${haut}</svg>`
+}
+const jauge = (nom, val, coul, detail, barreHtml, col = true) =>
+  `<div class="${col ? 'col' : ''}"><div class="l">${nom} <span class="v" style="color:${coul}">${val}</span> (${detail})</div>${barreHtml}</div>`
+const T = {
+  fr: { h5:'Limite 5 h', sem:'Semaine', cache:'Cache', chaud:'chaud', saisie:'Tapez / pour les commandes.',
+    r5:'reset 21:10', rs:'17 %/j, reset dim. 11:00', rc:"99 % relu, jusqu'à 18:32", cout:'0,75 $', cout2:'2,40 $', p:(n)=>`${n} %`,
+    marge:'de la marge', avance:'un peu trop vite', alerte:'limite en vue', froid:'cache bientôt froid',
+    p5:'reset 15:00', ps:'20 %/j, reset ven. 13:00', pc:"92 % relu, jusqu'à 13:42", branche:'branche', depot:'mon-depot, 2 modifiés',
+    nomCout:'coût', cout3:'12,84 $', effort:'Moyen', etat:'Sonar : pied + bandeau, durée du cache 1h.' },
+  en: { h5:'5h limit', sem:'Week', cache:'Cache', chaud:'warm', saisie:'Type / for commands.',
+    r5:'resets 9:10 PM', rs:'17%/d, resets Sun 11:00 AM', rc:'99% reused, until 6:32 PM', cout:'$0.75', cout2:'$2.40', p:(n)=>`${n}%`,
+    marge:'room to spare', avance:'a bit too fast', alerte:'limit ahead', froid:'cache cooling soon',
+    p5:'resets 3:00 PM', ps:'20%/d, resets Fri 1:00 PM', pc:'92% reused, until 1:42 PM', branche:'branch', depot:'my-repo, 2 modified',
+    nomCout:'cost', cout3:'$12.84', effort:'Medium', etat:'Sonar: footer + banner, cache lifetime 1h.' },
+}
+const [nom, langue] = (location.hash.slice(1) || 'bandeau-fr').split('-')
+const t = T[langue] ?? T.fr
+// Le micro au bout de la saisie et, au pied, sonar devant le modèle, l'effort et le mode : comme l'appli (capture du 28/11).
+const micro = '<svg class="micro" viewBox="0 0 24 24" fill="none" stroke="#c3c2b7" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>'
+const saisie = `<div class="saisie"><span class="plus">+</span>${t.saisie}${micro}</div>`
+const natifs = `<span class="dim">Opus 5.5 · ${t.effort}</span><span class="dim">Auto</span>`
+const VUES = {
+  bandeau: () => `<div class="bandeau">
+    ${jauge(t.h5, t.p(53), C.alerte, t.r5, barre(53, 27, C.alerte))}
+    ${jauge(t.sem, t.p(22), C.marge, t.rs, barre(22, 40, C.marge))}
+    ${jauge(t.cache, t.chaud, C.cache, t.rc, barre(70, undefined, C.cache))}
+  </div>${saisie}<div class="pied"><span>${t.cout} · ⎇ <span class="orange">main</span></span>${natifs}</div>`,
+  pied: () => `${saisie}<div class="pied"><span>🔥 ${t.cout2} · ⎇ <span class="orange">main</span></span>${natifs}</div>`,
+  barres: () => `<div class="etats">
+    ${barre(22, 40, C.marge)}<span><b style="color:${C.marge}">${t.marge}</b></span>
+    ${barre(48, 38, C.avance)}<span><b style="color:${C.avance}">${t.avance}</b></span>
+    ${barre(53, 27, C.alerte)}<span><b style="color:${C.alerte}">${t.alerte}</b></span>
+    ${barre(15, undefined, C.temps)}<span><b style="color:${C.temps}">${t.froid}</b></span>
+  </div>`,
+  panneau: () => `<div class="pane"><div class="titre"><span>Sonar</span><span class="dim">×</span></div>
+    ${jauge(t.h5, t.p(23), C.marge, t.p5, barre(23, 40, C.marge), false)}
+    ${jauge(t.sem, t.p(41), C.avance, t.ps, barre(41, 33, C.avance), false)}
+    ${jauge(t.cache, t.chaud, C.cache, t.pc, barre(60, undefined, C.cache), false)}
+    <div class="l">${t.branche} <b>feat/x</b> (${t.depot})</div>
+    <div class="l">${t.nomCout} <b>${t.cout3}</b></div>
+    <div class="dim note">${t.etat}</div></div>`,
+}
+document.getElementById('vue').innerHTML = (VUES[nom] ?? VUES.bandeau)()
+</script></body></html>
