@@ -4,7 +4,7 @@
 const H = 3_600_000;
 // Fenêtres connues : leur durée permet de calculer le rythme. Un autre quota (ex. `spend_limit` d'une passerelle)
 // s'affiche quand même, avec les seuils absolus seulement.
-export const FENETRES = { five_hour: 5 * H, seven_day: 7 * 24 * H };
+const FENETRES = { five_hour: 5 * H, seven_day: 7 * 24 * H };
 const ORDRE_QUOTAS = ['five_hour', 'seven_day'];
 export const TTL = { '5m': 5 * 60_000, '1h': H };
 const TTL_MIN = TTL['5m'];
@@ -469,8 +469,8 @@ export const ligne = (els, sep = '   ') => els.map(texte).join(sep);
 // ——— Journal des relevés de quota (option quotaLog, désactivée par défaut) ———
 // Une ligne JSON par changement du % ou de l'heure de remise à zéro de five_hour / seven_day ; aucun appel au modèle.
 // Les noms de champs sont lus par un script d'analyse externe : ne pas les changer.
-export const FENETRES_JOURNAL = ['five_hour', 'seven_day'];
-export const CHEMIN_JOURNAL = '.claude/sonar/quota-log.jsonl';
+const FENETRES_JOURNAL = ['five_hour', 'seven_day'];
+const CHEMIN_JOURNAL = '.claude/sonar/quota-log.jsonl';
 // $.fs lit et écrit au plus 4 Mio d'un coup : à 3 Mio, le journal part en archive et repart de zéro.
 export const TAILLE_MAX_JOURNAL = 3 * 1024 * 1024;
 

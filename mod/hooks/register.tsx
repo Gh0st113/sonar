@@ -69,9 +69,12 @@ const versMesure = (u: { rateLimits?: SessionRateLimit[]; cost?: { usd: number }
   a,
 })
 
+// Dossier personnel : USERPROFILE sous Windows, HOME ailleurs.
+const dossierPersonnel = async ($: EngineInterface) => (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
+
 async function resoudreJournal($: EngineInterface): Promise<string | undefined> {
   if (cfg.journal === null) return undefined
-  const maison = besoinMaison(cfg.journal) ? (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) : undefined
+  const maison = besoinMaison(cfg.journal) ? await dossierPersonnel($) : undefined
   cheminReleves ??= cheminJournal(cfg.journal, maison)
   return cheminReleves
 }
@@ -127,7 +130,7 @@ async function reprendreCache($: EngineInterface) {
   const id = await $.session.id()
   if (!/^[\w-]+$/.test(id)) return
   const conf = await $.env.get('CLAUDE_CONFIG_DIR')
-  const maison = conf ? undefined : (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
+  const maison = conf ? undefined : await dossierPersonnel($)
   const base = conf || (maison ? `${maison}/.claude` : undefined)
   if (!base) return
   const projets = `${base.replace(/[\\/]+$/, '')}/projects`
@@ -270,11 +273,14 @@ function phrase(u: Vue, els: Morceau[], sep = SEP, hex = false) {
   }
   return (
     <Text>
-      {els.flatMap((el, i) => [
-        <Text key={`${el.cle}-e`} dimColor size="caption">{`${i > 0 ? sep : ''}${el.etiquette ? `${el.etiquette} ` : ''}`}</Text>,
-        <Text key={`${el.cle}-v`} weight="medium" tabular {...(couleur(el) ? { color: couleur(el) } : {})} {...(el.releve ? { dimColor: true } : {})}>{el.valeur}</Text>,
-        ...(el.detail ? [<Text key={`${el.cle}-d`} dimColor size="caption">{` (${el.detail})`}</Text>] : []),
-      ])}
+      {els.flatMap((el, i) => {
+        const c = couleur(el)
+        return [
+          <Text key={`${el.cle}-e`} dimColor size="caption">{`${i > 0 ? sep : ''}${el.etiquette ? `${el.etiquette} ` : ''}`}</Text>,
+          <Text key={`${el.cle}-v`} weight="medium" tabular {...(c ? { color: c } : {})} {...(el.releve ? { dimColor: true } : {})}>{el.valeur}</Text>,
+          ...(el.detail ? [<Text key={`${el.cle}-d`} dimColor size="caption">{` (${el.detail})`}</Text>] : []),
+        ]
+      })}
     </Text>
   )
 }
@@ -304,11 +310,11 @@ function teinte(el: Morceau): Teinte | undefined {
   if (el.cle === 'cache' && el.niveau === 'ok') return el.part <= BIENTOT_FROID ? COULEURS.temps : COULEURS.cache
   return undefined
 }
-function svgJauge(el: Morceau, part: number) {
+function svgJauge(el: Morceau) {
   const { largeur: L, hauteur: H } = JAUGE
   const pc = (x: number) => Math.round(1000 * Math.min(1, Math.max(0, x))) / 10
   const rect = (w: number, fill: string, plus = '') => `<rect y="1" width="${w}%" height="${H - 2}" rx="3" fill="${fill}"${plus}/>`
-  const u = pc(part)
+  const u = pc(el.part ?? 0)
   const c = teinte(el)
   let barres: [number, string][] = []
   if (c && el.repere !== undefined && !el.releve) {
@@ -333,7 +339,7 @@ function bloc(u: Vue, el: Morceau, Svg: ReturnType<typeof svgDe>, colonne = fals
   return (
     <Box key={el.cle} flexDirection="column" {...(colonne ? COLONNE : {})}>
       {phrase(u, [el], SEP, Boolean(Svg))}
-      {Svg && el.part !== undefined ? <Svg source={svgJauge(el, el.part)} alt={`${el.etiquette} ${el.valeur}`} height={JAUGE.hauteur} /> : null}
+      {Svg && el.part !== undefined ? <Svg source={svgJauge(el)} alt={`${el.etiquette} ${el.valeur}`} height={JAUGE.hauteur} /> : null}
     </Box>
   )
 }
@@ -404,8 +410,9 @@ export const register: Register = (on, options) => {
         await lire(() => $.env.get('LC_MESSAGES')),
         await lire(() => $.env.get('LANG')),
       )
-      const langue = langueHote(localeHote(), systeme)
-      if (langue !== localeHote()) {
+      const intl = localeHote()
+      const langue = langueHote(intl, systeme)
+      if (langue !== intl) {
         cfg = lireConfig(options, langue)
         t = textes(cfg.langue)
       }

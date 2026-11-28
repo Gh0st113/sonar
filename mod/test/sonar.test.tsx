@@ -79,6 +79,21 @@ function moteur(on: On, opts: { git?: 'ok' | 'main' | 'panne' | 'hors-depot'; pa
   return horloge
 }
 
+// Store du mod visible du test (avec `storeLibre`) : ce que le mod y écrit, et ce qu'une autre session y mettrait.
+function storeVisible(on: On, depart: Record<string, unknown> = {}) {
+  const store: Record<string, unknown> = { ...depart }
+  on('store.get' as never, ((_: unknown, e: { key: string }) => ({ value: store[e.key] })) as never)
+  on('store.set' as never, ((_: unknown, e: { key: string; value: unknown }) => {
+    store[e.key] = e.value
+    return { value: undefined }
+  }) as never)
+  on('store.delete' as never, ((_: unknown, e: { key: string }) => {
+    delete store[e.key]
+    return { value: undefined }
+  }) as never)
+  return store
+}
+
 async function demarrer($: Moteur) {
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
   await $.session.measure(MESURE)
@@ -760,17 +775,8 @@ test('relevé gardé : une session sans compte connu (terminal) n’écrase pas 
 
 // Issue #37 : une croix pour fermer le bandeau depuis le bandeau lui-même, sur le bureau seulement.
 test('bandeau : la croix du bureau le ferme comme « bandeau off », le dit en toast, le choix est gardé ; pas de croix au terminal', FR, async ($, on) => {
-  const store: Record<string, unknown> = { emplacement: 'bandeau' }
   moteur(on, { storeLibre: true })
-  on('store.get' as never, ((_: unknown, e: { key: string }) => ({ value: store[e.key] })) as never)
-  on('store.set' as never, ((_: unknown, e: { key: string; value: unknown }) => {
-    store[e.key] = e.value
-    return { value: undefined }
-  }) as never)
-  on('store.delete' as never, ((_: unknown, e: { key: string }) => {
-    delete store[e.key]
-    return { value: undefined }
-  }) as never)
+  const store = storeVisible(on, { emplacement: 'bandeau' })
   const toasts: string[] = []
   on('ui.toast', (_, e) => {
     toasts.push(e.text)
@@ -831,13 +837,8 @@ test('bandeau en anglais : toast en anglais', { options: { language: 'en', clock
 // Session chaude silencieuse (issue #35) : une autre session écrit un relevé plus récent dans le store partagé.
 test('session silencieuse : le relevé plus récent d’une autre session remplace sa valeur vive, sans « ≥ », avec son âge', FR, async ($, on) => {
   // Store partagé visible du test : ce qu'une autre session y écrit, la session le lit au dessin suivant.
-  const store: Record<string, unknown> = {}
   const horloge = moteur(on, { git: 'hors-depot', storeLibre: true })
-  on('store.get' as never, ((_: unknown, e: { key: string }) => ({ value: store[e.key] })) as never)
-  on('store.set' as never, ((_: unknown, e: { key: string; value: unknown }) => {
-    store[e.key] = e.value
-    return { value: undefined }
-  }) as never)
+  const store = storeVisible(on)
   mock.env(on, { CLAUDE_CODE_ACCOUNT_UUID: 'compte-a' })
   await demarrer($)
   await attendre()
