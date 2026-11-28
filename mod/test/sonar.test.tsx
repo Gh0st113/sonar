@@ -789,9 +789,9 @@ test('bandeau : la croix du bureau le ferme comme « bandeau off », le dit en t
   // Bureau : une seule croix, le bouton de fermeture de la zone (l'appli le pose à son bord), discrète, nommée.
   const bureau = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
   const boutons = await bureau.findAll({ type: 'Button' }) as { props: { role?: string; label?: string; dimColor?: boolean; plain?: boolean } }[]
-  expect(boutons.map(b => [b.props.role, b.props.label, b.props.dimColor, b.props.plain])).toEqual([['dismiss', 'Fermer le bandeau', true, true]])
-  // Dessinée « × » seule : le libellé n'est que son nom (vu le 28/11, le libellé écrit en toutes lettres prenait une colonne).
-  expect((boutons[0] as { text?: string }).text).toBe('×')
+  // Le libellé est le glyphe : l'appli dessine toujours le libellé (vu le 28/11, « Fermer le bandeau » en toutes lettres
+  // prenait une colonne, même avec role="dismiss" ou un « × » en enfant).
+  expect(boutons.map(b => [b.props.label, b.props.dimColor, b.props.plain, b.props.role])).toEqual([['×', true, true, undefined]])
   // La croix reste à part des jauges : une rangée [jauges | croix], la croix en haut, les jauges prennent la place.
   const rangees = await bureau.findAll({ type: 'Box' }) as { props: { flexWrap?: unknown; flexGrow?: unknown; alignItems?: unknown; flexDirection?: unknown } }[]
   const rangeeJauges = rangees.find(b => b.props.flexWrap === 'wrap')?.props as { flexGrow?: unknown; minWidth?: unknown } | undefined
@@ -814,7 +814,7 @@ test('bandeau : la croix du bureau le ferme comme « bandeau off », le dit en t
   await rouvert.unmount()
 })
 
-test('bandeau en anglais : croix nommée et toast en anglais', { options: { language: 'en', clock: '24h', banner: true } }, async ($, on) => {
+test('bandeau en anglais : toast en anglais', { options: { language: 'en', clock: '24h', banner: true } }, async ($, on) => {
   moteur(on)
   const toasts: string[] = []
   on('ui.toast', (_, e) => {
@@ -823,7 +823,6 @@ test('bandeau en anglais : croix nommée et toast en anglais', { options: { lang
   })
   await demarrer($)
   const bureau = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
-  expect(((await bureau.find({ type: 'Button' })) as { props: { label?: string } } | undefined)?.props.label).toBe('Close the banner')
   await bureau.press({ key: 'fermer' })
   await bureau.unmount()
   expect(toasts).toEqual(['Banner removed. /sonar banner to bring it back.'])

@@ -350,16 +350,16 @@ async function bandeau($: EngineInterface, e: RenderInput) {
   const bureau = e.surface === 'desktop'
   const jauges = <Box flexDirection="row" flexWrap="wrap" alignItems="stretch" {...(bureau ? { flexGrow: 1, flexShrink: 1, minWidth: 0 } : {})} columnGap={3} rowGap={1}>{js.map(el => bloc(u, el, Svg, true))}</Box>
   // La croix (issue #37), sur le bureau seulement : en haut à droite, loin de la saisie juste dessous, à part des jauges
-  // (elles se partagent le reste de la rangée et passent à la ligne sans elle). Le bouton dessine « × » seul ; le libellé
-  // n'en est que le nom (vu le 28/11 : avec le libellé seul, l'appli écrivait « Fermer le bandeau » en toutes lettres, une
-  // colonne de plus ; `role="dismiss"` reste un indice de dessin). `minWidth={0}` : à côté de la croix, la rangée des jauges
+  // (elles se partagent le reste de la rangée et passent à la ligne sans elle). Le libellé est le glyphe « × » lui-même :
+  // l'appli de bureau dessine toujours le libellé, ni `role="dismiss"` ni des enfants n'y changent rien (vu le 28/11 :
+  // « Fermer le bandeau » écrit en toutes lettres, une colonne de plus). `minWidth={0}` : à côté de la croix, la rangée des jauges
   // rétrécit au lieu de garder la largeur de ses dessins (2000 px).
   if (!bureau) return jauges
   const t = textes(cfg.langue)
   return (
     <Box flexDirection="row" alignItems="flex-start" columnGap={2}>
       {jauges}
-      <Button key="fermer" label={t.fermer} role="dismiss" plain dimColor onPress={async () => {
+      <Button key="fermer" label="×" plain dimColor onPress={async () => {
         // Une écriture refusée : le bandeau reste, sans toast (rien d'annoncé qui ne soit fait).
         try {
           await choisirBandeau($, false)
@@ -367,7 +367,7 @@ async function bandeau($: EngineInterface, e: RenderInput) {
           return
         }
         $.ui.toast(t.bandeauFerme)
-      }}>×</Button>
+      }} />
     </Box>
   )
 }
