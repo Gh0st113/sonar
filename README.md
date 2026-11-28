@@ -47,8 +47,8 @@ detail, one line per item:
 
 ```
 5h limit 23% (resets 15:00)
-week 41% (20%/d, resets Fri 13:00)
-cache warm (92% reused, until 13:42)
+Week 41% (20%/d, resets Fri 13:00)
+Cache warm (92% reused, until 13:42)
 branch feat/x (my-repo, 2 modified)
 cost $12.84
 ```

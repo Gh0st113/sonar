@@ -47,9 +47,9 @@ de lecture du cache, la branche et les fichiers modifiés, le coût et le fichie
 Quand le panneau ne peut pas s'ouvrir, `/sonar` écrit ce détail, une ligne par élément :
 
 ```
-limite 5 h 23 % (reset 15:00)
-semaine 41 % (20 %/j, reset ven. 13:00)
-cache chaud (92 % relu, jusqu'à 13:42)
+Limite 5 h 23 % (reset 15:00)
+Semaine 41 % (20 %/j, reset ven. 13:00)
+Cache chaud (92 % relu, jusqu'à 13:42)
 branche feat/x (mon-depot, 2 modifiés)
 coût 12,84 $
 ```
@@ -99,7 +99,7 @@ Systèmes : Windows (appli et terminal) et Linux (terminal, essayé sous Ubuntu)
 | Élément | Source | Pied | Couleur |
 |---|---|---|---|
 | `semaine` (quota sur 7 jours), heure de remise, budget par jour | `session.measure` | jamais, même en alerte | selon le **rythme** : consommation comparée à la part de la fenêtre déjà écoulée — orange à plus de `paceWarn` (5) points d'avance, rouge à plus de `paceAlert` (15) ; et orange dès `quotaWarn` (70 %), rouge dès `quotaAlert` (90 %) quel que soit le rythme ; à l'heure, vert (temps devant) ou orange (usage devant) ; la même couleur pour la valeur et sa barre |
-| `limite 5 h`, heure de remise | `session.measure` | jamais, même en alerte | comme `semaine` |
+| `Limite 5 h`, heure de remise | `session.measure` | jamais, même en alerte | comme `semaine` |
 | autres limites (ex. `budget` d'une passerelle) | `session.measure` | jamais | seuils absolus seulement (durée de fenêtre inconnue) |
 | `cache` chaud (taux de lecture, heure où il refroidit), incertain, froid | dernière requête du fil principal (`turn.step`, sous-agents exclus) ; à l'ouverture d'une session déjà commencée, sa dernière réponse lue dans le journal local de la session (voir plus bas) | 1ᵉʳ : l'icône, collée au coût (🔥 chaud, ❄️ froid, ❔ incertain) ; au bandeau quand il est actif | chaud en orange sanguin (bleu sur les 20 derniers % de sa durée de vie) au bandeau et au panneau ; froid en orange |
 | `branche`, dépôt, fichiers modifiés | `$.session.repo()` + `git status` (au plus toutes les 5 s, délai 3 s) | 2ᵉ : `⎇` et le nom raccourci | orange sur une branche protégée |
@@ -130,14 +130,14 @@ cache reste inconnu jusqu'au prochain message.
 Session neuve (aucune réponse encore) : le moteur ne donne les quotas qu'avec la première réponse. Le mod garde donc
 le dernier relevé vu dans n'importe quelle session (le % et l'heure de remise de `5 h` et `semaine`, dans le stockage
 local du plugin, même sans `quotaLog`) et l'affiche en attendant, en pâle et comme un minimum, puisque le % ne fait que
-monter jusqu'à la remise : `limite 5 h ≥ 87 % (reset 03:30)`, avec son âge au-delà d'une heure (`il y a 3 h, reset 03:30`).
+monter jusqu'à la remise : `Limite 5 h ≥ 87 % (reset 03:30)`, avec son âge au-delà d'une heure (`il y a 3 h, reset 03:30`).
 Une fenêtre déjà remise à zéro n'est pas affichée ; un relevé pris sous un autre compte non plus (Claude Desktop donne
 le compte au moteur ; il n'est jamais affiché). La première réponse remet la valeur vive.
 
 Session ouverte mais silencieuse : ses quotas datent de sa dernière réponse. Si une autre session du même compte a reçu
 un relevé plus récent depuis, il remplace la valeur de la session, fenêtre par fenêtre, sans « ≥ » ni pâle puisqu'il
 était exact à son heure ; sauf s'il est plus bas dans la même fenêtre (le % ne fait que monter : il n'est pas plus frais).
-Toute valeur lue il y a plus d'une heure porte son âge (`limite 5 h 75 % (il y a 2 h, reset 15:00)`), sauf une fenêtre déjà
+Toute valeur lue il y a plus d'une heure porte son âge (`Limite 5 h 75 % (il y a 2 h, reset 15:00)`), sauf une fenêtre déjà
 remise à zéro. La réponse suivante de la session reprend la main. Seuls les relevés reçus avec une réponse sont gardés :
 les quotas que le moteur redonne à l'ouverture d'une session déjà commencée datent de sa dernière réponse, d'heure
 inconnue ; ils s'affichent sans âge et cèdent à tout relevé gardé.
