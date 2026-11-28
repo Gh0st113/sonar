@@ -36,8 +36,10 @@ type Morceau = { cle: string; etiquette: string; valeur: string; detail?: string
 type Vue = ReturnType<EngineInterface['ui']['resolve']>
 
 // Variables du module : repartent de zéro à un rechargement (register et session.start sont rejoués).
-// `cfg` est relu par register, puis par session.start si la langue du système diffère de celle d'Intl.
+// `cfg` (réglages) et `txt` (textes dans leur langue) sont relus par register, puis par session.start si la langue du
+// système diffère de celle d'Intl (regler).
 let cfg = lireConfig()
+let txt = textes(cfg.langue)
 let minuterie: Timer | undefined
 let dernierGit = 0
 let gitEnCours = false
@@ -77,6 +79,12 @@ const JAUGE = { largeur: 2000, hauteur: 8 }
 
 // ——— Lectures : mesure, relevés, journal de la session, fiche ———
 
+// Une lecture qui ne doit rien casser, que le moteur lève l'erreur tout de suite ou par la promesse : undefined.
+const sansErreur = <T,>(f: () => Promise<T>) => Promise.resolve().then(f).catch(() => undefined)
+
+// Durée du cache forcée par « /sonar ttl 5m|1h » (gardée dans le store) : aucune déduction ne la remplace.
+const ttlForce = async ($: EngineInterface) => (await $.store.get('ttl')) !== undefined
+
 function localeHote(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().locale ?? ''
@@ -107,14 +115,13 @@ async function resoudreJournal($: EngineInterface): Promise<string | undefined> 
 // Relevé de quota (option quotaLog) : une ligne ajoutée au journal quand un % ou une heure de remise change.
 // Jamais attendu par l'affichage ; erreurs avalées. Le fichier est relu juste avant d'écrire : deux sessions ouvertes
 // qui voient le même changement ne l'écrivent qu'une fois (sauf écritures à la même milliseconde, sans verrou possible).
-function journaliser($: EngineInterface, m: SonarMesure) {
+// `r` : le relevé de la mesure (session.measure le calcule une fois pour journaliser et garder).
+type Releve = NonNullable<ReturnType<typeof releve>>
+function journaliser($: EngineInterface, r: Releve, maintenant: number) {
   if (cfg.journal === null) return
-  // L'heure du relevé est celle de la mesure, pas celle où la file arrive à l'écriture.
-  const quand = $.clock.now()
+  // L'heure du relevé est celle de la mesure (`maintenant`), pas celle où la file arrive à l'écriture.
   ecriture = ecriture.then(async () => {
-    const maintenant = await quand
-    const r = releve(m.quotas, m.a ?? maintenant)
-    if (!r || cleReleve(r) === derniereCle) return
+    if (cleReleve(r) === derniereCle) return
     const chemin = await resoudreJournal($)
     if (!chemin) return
     const maj = majJournal((await $.fs.exists(chemin)) ? String(await $.fs.read(chemin)) : '', r)
@@ -131,11 +138,8 @@ function journaliser($: EngineInterface, m: SonarMesure) {
 // Réécrit à chaque mesure, même chiffres : l'âge affiché est celui de la dernière lecture, pas du dernier changement.
 // Une session qui ne connaît pas son compte (terminal) n'écrase pas un relevé qui en porte un : il pourrait être d'un
 // autre compte, et la protection « autre compte » sauterait.
-function garder($: EngineInterface, m: SonarMesure) {
+function garder($: EngineInterface, r: Releve) {
   void (async () => {
-    // Daté de la mesure : la session ne prend jamais son propre relevé pour un plus récent (quotasFrais).
-    const r = releve(m.quotas, m.a ?? await $.clock.now())
-    if (!r) return
     if (!compte) {
       const avant = await $.store.get(CLE_GARDE) as { compte?: unknown } | undefined
       if (avant?.compte) return
@@ -175,17 +179,23 @@ async function reprendreCache($: EngineInterface) {
     }
   }
   const chemin = `${projets}/${nom}/${id}.jsonl`
-  const r = nom && s && s.size <= TAILLE_MAX_SESSION
-    ? derniereReponse(String(await $.fs.read(chemin)))
-    : (nom && s ? await lireFin($, chemin) : undefined)
-      ?? await lireFiche($, id).then(reponse => (reponse ? { reponse, ttl: undefined } : undefined), () => undefined)
+  const trouve = nom !== undefined && s !== undefined
+  let r: ReturnType<typeof derniereReponse>
+  if (trouve && s!.size <= TAILLE_MAX_SESSION) {
+    // Petit journal, lu en entier : sa réponse, ou rien (pas de repli sur la fiche, plus vague).
+    r = derniereReponse(String(await $.fs.read(chemin)))
+  } else {
+    // Gros journal : sa fin par tail. Sans réponse lue (introuvable, Windows, fin sans réponse) : l'heure de la fiche.
+    if (trouve) r = await lireFin($, chemin)
+    r ??= await lireFiche($, id).then(reponse => (reponse ? { reponse, ttl: undefined } : undefined), () => undefined)
+  }
   // Un /clear ou une reprise pendant la lecture : la conversation n'est plus la même, on n'écrit rien.
   if (!r || (await $.session.id()) !== id) return
   // Une réponse arrivée pendant la lecture l'emporte : l'écriture ne remplit qu'un cache encore vide (update compare
   // et réessaie, sans fenêtre entre le test et l'écriture).
   await update($, cache, cur => cur ?? r.reponse)
   const duree = r.ttl
-  if (duree && (await $.store.get('ttl')) === undefined) await update($, ttl, cur => cur ?? duree)
+  if (duree && !(await ttlForce($))) await update($, ttl, cur => cur ?? duree)
 }
 
 // Journal de plus de 4 Mio : sa fin par `tail -c` (Linux, macOS ; $.fs.read ne lit pas une partie de fichier, et
@@ -227,28 +237,33 @@ async function bandeauActif($: EngineInterface): Promise<boolean> {
   return (await read($, avecBandeau)) ?? cfg.bandeau
 }
 
-// Ce que le sonar sait à l'instant : `pied` (le minimum, pour le pied ; sans le cache quand le bandeau le montre) et
-// `jauges` (tout le détail).
-async function calculer($: EngineInterface) {
+// Ce que le sonar sait à l'instant (`d`), pour logique.mjs : `piedDe` en tire le minimum (le pied ; sans le cache quand
+// le bandeau le montre), `jaugesDe` tout le détail. Chaque dessin ne demande que ce qu'il montre.
+async function donnees($: EngineInterface) {
   const m = await read($, mesure)
-  const t = await read($, ttl)
+  const duree = await read($, ttl)
   const maintenant = await $.clock.now()
   // Rien du moteur (session froide) : le dernier relevé gardé, revérifié à chaque dessin (une fenêtre se remet en route).
   // Valeur vive : remplacée fenêtre par fenêtre par un relevé plus récent d'une autre session (issue #35).
-  const garde = await Promise.resolve().then(() => $.store.get(CLE_GARDE)).catch(() => undefined)
+  const garde = await sansErreur(() => $.store.get(CLE_GARDE))
   const quotas = m?.quotas.length ? quotasFrais(m.quotas, m.a, garde, maintenant, compte) : quotasGardes(garde, maintenant, compte)
   const d = {
     quotas,
     cout: m?.cout,
     cache: (await read($, cache)) ?? undefined,
-    ttlMs: t ? TTL[t] : undefined,
+    ttlMs: duree ? TTL[duree] : undefined,
     modele: (await read($, modele)) ?? undefined,
     depot: (await read($, depot)) ?? undefined,
   }
-  return {
-    pied: elementsPied(d, maintenant, cfg, { sansCache: await bandeauActif($) }) as Morceau[],
-    jauges: jauges(d, maintenant, cfg) as Morceau[],
-  }
+  return { d, maintenant }
+}
+async function piedDe($: EngineInterface): Promise<Morceau[]> {
+  const { d, maintenant } = await donnees($)
+  return elementsPied(d, maintenant, cfg, { sansCache: await bandeauActif($) })
+}
+async function jaugesDe($: EngineInterface): Promise<Morceau[]> {
+  const { d, maintenant } = await donnees($)
+  return jauges(d, maintenant, cfg)
 }
 
 // ——— Git et minuterie ———
@@ -373,7 +388,7 @@ function bloc(u: Vue, el: Morceau, Svg: ReturnType<typeof svgDe>, colonne = fals
 // Bandeau : les jauges côte à côte (elles passent à la ligne si la place manque) ; sur le terminal, une ligne de texte.
 // Branche et coût n'y sont pas : le pied les montre.
 async function bandeau($: EngineInterface, e: RenderInput) {
-  const js = (await calculer($)).jauges.filter(el => !DANS_LE_PIED.includes(el.cle))
+  const js = (await jaugesDe($)).filter(el => !DANS_LE_PIED.includes(el.cle))
   if (js.length === 0) return undefined
   const u = $.ui.resolve(e)
   const Svg = svgDe(u, e.surface)
@@ -387,7 +402,6 @@ async function bandeau($: EngineInterface, e: RenderInput) {
   // « Fermer le bandeau » écrit en toutes lettres, une colonne de plus). `minWidth={0}` : à côté de la croix, la rangée des jauges
   // rétrécit au lieu de garder la largeur de ses dessins (2000 px).
   if (!bureau) return jauges
-  const t = textes(cfg.langue)
   return (
     <Box flexDirection="row" alignItems="flex-start" columnGap={2}>
       {jauges}
@@ -398,7 +412,7 @@ async function bandeau($: EngineInterface, e: RenderInput) {
         } catch {
           return
         }
-        $.ui.toast(t.bandeauFerme)
+        $.ui.toast(txt.bandeauFerme)
       }} />
     </Box>
   )
@@ -417,35 +431,34 @@ async function choisirBandeau($: EngineInterface, oui: boolean) {
 
 // Sous le détail (panneau ou réponse de /sonar) : bandeau ou non, durée du cache, fichier des relevés.
 async function notes($: EngineInterface) {
-  const t = textes(cfg.langue)
-  const force = (await $.store.get('ttl')) !== undefined
-  const etat = t.etat(await bandeauActif($), (await read($, ttl)) ?? undefined, force)
-  return cfg.journal === null ? etat : `${etat}\n${t.journal(await resoudreJournal($).catch(() => undefined))}`
+  const etat = txt.etat(await bandeauActif($), (await read($, ttl)) ?? undefined, await ttlForce($))
+  return cfg.journal === null ? etat : `${etat}\n${txt.journal(await resoudreJournal($).catch(() => undefined))}`
+}
+
+// Réglages et textes, dans la langue donnée (Intl, ou celle du système en terminal) : `cfg` et `txt` ensemble.
+function regler(options: Parameters<Register>[1], locale: string) {
+  cfg = lireConfig(options, locale)
+  txt = textes(cfg.langue)
 }
 
 // ——— Événements du moteur ———
 
 export const register: Register = (on, options) => {
-  cfg = lireConfig(options, localeHote())
-  let t = textes(cfg.langue)
+  regler(options, localeHote())
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
     try {
       // Linux, macOS en terminal : la langue est dans LC_ALL / LC_MESSAGES / LANG, Intl y répond en-US (langueHote).
       // Une variable refusée ou absente ne doit rien casser, que le moteur lève l'erreur tout de suite ou par la promesse.
-      const lire = (f: () => Promise<string | undefined>) => Promise.resolve().then(f).catch(() => undefined)
       const systeme = localeSysteme(
-        await lire(() => $.env.get('LC_ALL')),
-        await lire(() => $.env.get('LC_MESSAGES')),
-        await lire(() => $.env.get('LANG')),
+        await sansErreur(() => $.env.get('LC_ALL')),
+        await sansErreur(() => $.env.get('LC_MESSAGES')),
+        await sansErreur(() => $.env.get('LANG')),
       )
       const intl = localeHote()
       const langue = langueHote(intl, systeme)
-      if (langue !== intl) {
-        cfg = lireConfig(options, langue)
-        t = textes(cfg.langue)
-      }
+      if (langue !== intl) regler(options, langue)
       // Le menu ne propose pas de sous-commandes : `argumentHint` les rappelle en gris après le nom.
       await $.command.register({
         name: 'sonar',
@@ -459,7 +472,7 @@ export const register: Register = (on, options) => {
       else if (typeof ancien === 'string') await update($, avecBandeau, () => ancien === 'bandeau')
       const ttlGarde = await $.store.get('ttl')
       if (ttlGarde === '5m' || ttlGarde === '1h') await update($, ttl, () => ttlGarde)
-      const id = await lire(() => $.env.get('CLAUDE_CODE_ACCOUNT_UUID'))
+      const id = await sansErreur(() => $.env.get('CLAUDE_CODE_ACCOUNT_UUID'))
       compte = id && /^[\w-]+$/.test(id) ? id : undefined
       await update($, mesure, () => null)
       const u = await $.session.usage().catch(() => undefined)
@@ -479,10 +492,16 @@ export const register: Register = (on, options) => {
 
   on('session.measure', async ($, e, next) => {
     try {
-      const m = versMesure(e, await $.clock.now())
+      const maintenant = await $.clock.now()
+      const m = versMesure(e, maintenant)
       await update($, mesure, () => m)
-      journaliser($, m)
-      garder($, m)
+      // Un relevé par mesure, daté de la mesure : la session ne prend jamais son propre relevé pour un plus récent
+      // (quotasFrais). Sans quota (hors abonnement), rien à journaliser ni à garder.
+      const r = releve(m.quotas, maintenant)
+      if (r) {
+        journaliser($, r, maintenant)
+        garder($, r)
+      }
     } catch { /* idem */ }
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -504,7 +523,7 @@ export const register: Register = (on, options) => {
           modele: r.usage.model,
         }
         // Seule la 1re requête d'un tour suit un vrai silence : c'est elle qui renseigne sur la durée de vie.
-        if (e.index === 0 && debut !== undefined && (await $.store.get('ttl')) === undefined) {
+        if (e.index === 0 && debut !== undefined && !(await ttlForce($))) {
           const deduit = deduireTtl(avant ?? undefined, apres)
           if (deduit) await update($, ttl, () => deduit)
         }
@@ -528,7 +547,7 @@ export const register: Register = (on, options) => {
   on('classic.PostModelSwitch', async ($, e, next) => {
     try {
       await update($, modele, () => e.to_model)
-      if ((await $.store.get('ttl')) === undefined) await update($, ttl, () => e.cache_ttl)
+      if (!(await ttlForce($))) await update($, ttl, () => e.cache_ttl)
     } catch { /* idem */ }
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -549,30 +568,30 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'sonar' }, async ($, e) => {
     const c = lireCommande(e.args)
-    if (c.erreur !== undefined) return { text: `${t.inconnu(c.erreur)}\n${t.aide}` }
+    if (c.erreur !== undefined) return { text: `${txt.inconnu(c.erreur)}\n${txt.aide}` }
     if (c.aide) {
       // Le détail complet va dans le panneau ; s'il ne peut pas s'ouvrir, il est écrit ici, une ligne par élément.
       const ouvert = await $.ui.open({ id: PANNEAU, title: 'Sonar' }).then(r => r.isPlaced, () => false)
-      const detail = ouvert ? '' : ligne((await calculer($)).jauges, '\n')
-      return { text: `${detail ? `${detail}\n` : ''}${await notes($)}\n${t.aide}` }
+      const detail = ouvert ? '' : ligne(await jaugesDe($), '\n')
+      return { text: `${detail ? `${detail}\n` : ''}${await notes($)}\n${txt.aide}` }
     }
+    // lireCommande rend `bandeau` en booléen : true pour « bandeau » ou « bandeau on », false pour « bandeau off ».
     if (c.bandeau !== undefined) {
-      const oui = Boolean(c.bandeau)
-      await choisirBandeau($, oui)
-      return { text: oui ? t.bandeauOui : t.bandeauNon }
+      await choisirBandeau($, c.bandeau)
+      return { text: c.bandeau ? txt.bandeauOui : txt.bandeauNon }
     }
     if (c.ttl) {
       if (c.ttl === 'auto') {
         await $.store.delete('ttl')
         await update($, ttl, () => null)
-        return { text: t.ttlAuto }
+        return { text: txt.ttlAuto }
       }
       await $.store.set('ttl', c.ttl)
       await update($, ttl, () => c.ttl as '5m' | '1h')
-      return { text: t.ttlForce(c.ttl) }
+      return { text: txt.ttlForce(c.ttl) }
     }
     await update($, masque, () => Boolean(c.masque))
-    return { text: c.masque ? t.masquee : t.remise }
+    return { text: c.masque ? txt.masquee : txt.remise }
   })
 
   // ——— Dessins ———
@@ -582,7 +601,7 @@ export const register: Register = (on, options) => {
     await read($, tic)
     // Le pied, toujours là et court (logique.mjs, elementsPied) : cas normal « 🔥 2,40 $ · ⎇ master ».
     if (await read($, masque)) return next(e)
-    const { pied } = await calculer($)
+    const pied = await piedDe($)
     if (pied.length === 0) return next(e)
     // L'appli de bureau ne dessine pas les `modes` ajoutés (essai du 27/10) : on y dessine notre propre arbre,
     // les modes natifs devant, joints comme le moteur le fait.
@@ -615,12 +634,12 @@ export const register: Register = (on, options) => {
   // Panneau ouvert par /sonar : tout le détail, jauges comprises sur le bureau ; fermé par sa croix.
   on('ui.render', { component: 'Pane', requestId: PANNEAU }, async ($, e) => {
     await read($, tic)
-    const { jauges: js } = await calculer($)
+    const js = await jaugesDe($)
     const u = $.ui.resolve(e)
     const { Box, Text } = u
     return (
       <Box flexDirection="column" rowGap={1}>
-        {js.length > 0 ? js.map(el => bloc(u, el, svgDe(u, e.surface))) : <Text dimColor>{t.vide}</Text>}
+        {js.length > 0 ? js.map(el => bloc(u, el, svgDe(u, e.surface))) : <Text dimColor>{txt.vide}</Text>}
         <Text dimColor size="caption">{await notes($)}</Text>
       </Box>
     )
