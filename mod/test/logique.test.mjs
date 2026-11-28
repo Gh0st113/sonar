@@ -54,11 +54,9 @@ test('config : défauts, langue auto selon la locale, valeurs invalides ignorée
   assert.deepEqual(lireConfig({ protectedBranches: '' }).branches, []);
   assert.equal(lireConfig({ banner: true }).bandeau, true);
   assert.equal(lireConfig({ banner: 'oui' }).bandeau, false);
-  // Ancienne option `placement` : banner / bandeau active le bandeau, le reste non.
-  assert.equal(lireConfig({ placement: 'banner' }).bandeau, true);
-  assert.equal(lireConfig({ placement: 'banner', banner: false }).bandeau, true); // false = défaut rempli par le moteur
-  assert.equal(lireConfig({ placement: 'hint' }).bandeau, false);
-  assert.equal(lireConfig({ placement: 'nulle-part' }).bandeau, false);
+  // Ancienne option `placement` (d'avant la 0.8.0) : plus lue depuis la 0.9.0, seule `banner` décide.
+  assert.equal(lireConfig({ placement: 'banner' }).bandeau, false);
+  assert.equal(lireConfig({ placement: 'bandeau', banner: false }).bandeau, false);
 });
 
 test('rythme 7 j : à l’heure, en avance, très en avance', () => {
