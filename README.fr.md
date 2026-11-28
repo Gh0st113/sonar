@@ -2,211 +2,156 @@
 
 *[English version](README.md)*
 
-Un **mod** Claude Code qui donne à **l'onglet Code de Claude Desktop** ce que la *status line* montre dans le terminal —
-**sans dépenser un seul token** : il lit les chiffres que le moteur a déjà et lance `git status` en local.
+**Vos limites Claude d'un coup d'œil, dans Claude Desktop.** Sonar affiche sous la zone de saisie où vous en êtes :
+limite de 5 heures, semaine, cache, coût de la session et branche git. Il ne consomme **aucun token** : il lit des
+chiffres que Claude Code connaît déjà.
 
-Il ne répète pas ce que Claude Code affiche déjà (remplissage du contexte, pourcentage des 5 h) et ne montre que ce qui
-mérite un coup d'œil. Trois niveaux de lecture :
+![Bandeau : limite 5 h en rouge, semaine en vert, cache chaud en orange sanguin ; au pied, le coût et la branche](docs/bandeau.png)
 
-**Le pied** de la zone de saisie (toujours affiché), entre le mode de permission et le nom du modèle. Court (l'appli coupe un
-pied trop long par « … ») :
+*Rendu reconstitué à partir du dessin du mod.*
 
-```
-🔥 2,40 $ · ⎇ master
-```
+## Installer
 
-Dans cet ordre, séparés par « · », chacun seulement s'il est connu :
+Il suffit de taper quelques commandes, une seule fois, dans un terminal. Aucune connaissance en programmation n'est
+nécessaire : copiez-collez les lignes une par une et appuyez sur Entrée après chacune.
 
-1. l'état du cache collé au coût de la session : 🔥 chaud, ❄️ froid (orange, la prochaine réponse réécrira tout le cache),
-   ❔ incertain (orange), puis le montant ; avec le bandeau, le cache y passe et le pied n'a plus que le montant ;
-2. la branche (`⎇`), raccourcie : dernier segment après « / », sans suffixe d'empreinte, 20 caractères au plus
-   (`claude/mod-pied-cache-79d924` → `mod-pied-cache`) ; orange sur une branche protégée ; `détachée` pour une tête détachée.
+**1. Ouvrir un terminal.**
+- Windows : appuyez sur la touche Windows, tapez `PowerShell`, puis Entrée.
+- macOS : appuyez sur Cmd + Espace, tapez `Terminal`, puis Entrée.
+- Linux : ouvrez votre terminal habituel.
 
-Les limites (5 h, semaine) n'y sont jamais, même en alerte : elles sont dans le bandeau, le panneau et `/sonar`.
-Une seule couleur d'alerte au pied, l'orange, sur la valeur (le rouge est réservé au bandeau et au panneau).
+**2. Installer la commande `claude`.** Claude Desktop ne l'ajoute pas au terminal. Tapez d'abord `claude --version` :
+si un numéro de version s'affiche, passez à l'étape 3. Sinon, installez-la :
 
-**Le bandeau** (`/sonar bandeau`, en option, en plus du pied) au-dessus de la saisie : une barre par fenêtre et pour le cache, à la même hauteur,
-chacune dans sa colonne, sur toute la largeur du bandeau (elles passent à la ligne si la fenêtre est étroite). Pour un
-quota, la barre est bleue jusqu'où usage et temps concordent, puis colorée jusqu'au plus avancé des deux. Chaque jauge a
-une seule couleur, la même pour sa valeur et le bout de sa barre : verte quand le temps est devant (de la marge), orange
-quand l'usage est devant (vous consommez plus vite que le rythme régulier) ; les seuils l'emportent : orange en attention,
-rouge en alerte (dès 70 % et 90 % par défaut, ou trop d'avance sur le rythme), même quand le bout de la barre est de la
-marge. Un relevé gardé d'une autre session est dessiné pâle, l'usage seul, en bleu sous les seuils. La barre du cache
-montre le temps qui lui reste, en orange sanguin comme « chaud », et passe au bleu sur les 20 derniers % de sa durée de vie
-(bientôt froid). La barre suit le temps réellement écoulé ; le niveau accorde une marge en début de fenêtre (1 h sur 5 h,
-1 jour sur 7). Au terminal, les couleurs du thème les plus proches.
-Branche et coût restent au pied.
+- Windows :
+  ```powershell
+  irm https://claude.ai/install.ps1 | iex
+  ```
+- macOS et Linux :
+  ```sh
+  curl -fsSL https://claude.ai/install.sh | bash
+  ```
 
-![Bandeau : 5 h en rouge (usage très en avance sur le temps), semaine, cache chaud ; au pied, coût et branche protégée en orange](docs/bandeau.png)
+L'installation n'affiche rien pendant le téléchargement : patientez jusqu'au retour de l'invite. Fermez ensuite le
+terminal et rouvrez-en un, pour qu'il trouve la nouvelle commande, puis vérifiez avec `claude --version`. En cas de
+souci : [guide d'installation officiel](https://code.claude.com/docs/en/setup) (en anglais).
 
-*Ci-dessus : 53 % des 5 h consommés pour un peu plus d'un quart de la fenêtre écoulé, plus de 15 points d'avance → rouge
-(au-delà de 5 points, ce serait orange). Au pied, `main` en orange : branche protégée.*
-
-**Le panneau** (`/sonar`) : tout le détail, jauges comprises, avec les heures de remise à zéro, le budget par jour, le taux
-de lecture du cache, la branche et les fichiers modifiés, le coût et le fichier des relevés. Il se ferme par sa croix.
-Quand le panneau ne peut pas s'ouvrir, `/sonar` écrit ce détail, une ligne par élément :
-
-```
-Limite 5 h 23 % (reset 15:00)
-Semaine 41 % (20 %/j, reset ven. 13:00)
-Cache chaud (92 % relu, jusqu'à 13:42)
-branche feat/x (mon-depot, 2 modifiés)
-coût 12,84 $
-```
-
-Dans le terminal, le bandeau et le panneau s'écrivent en texte (le terminal ne dessine pas de jauge). Les emplacements
-`indice` et `ligne` des versions d'avant la 0.8.0 n'existent plus : le pied et le bandeau les remplacent.
-
-**L'extension sonar pour Windows et macOS n'existe plus** (retirée avec le mod 0.7.0) : depuis la version 6.28899 de
-Claude Desktop (novembre 2026), l'appli ne charge plus d'extension par `REACT_PROFILE`. Pour la retirer d'une machine où
-elle était installée, téléchargez le dépôt à son dernier état ([commit `c86aecb`](https://github.com/Gh0st113/sonar/tree/c86aecb)) et lancez
-`windows\desinstaller.cmd` (Windows) ou `sh mac/installer.sh desinstaller` (macOS).
-
-*(Comme le sonar d'un navire : il sonde en continu ce qui vous entoure — quotas, cache, branche — pour ne jamais toucher le fond par surprise.)*
-
-Licence : [MIT](LICENSE).
-
-Rien n'est propre à un abonnement ni à une personne : un chiffre que le moteur n'a pas (quotas hors abonnement,
-coût quand il n'est pas suivi) n'est simplement pas affiché ; seuils, langue, segments et branches protégées sont des options.
-
-## Installation
-
-Depuis GitHub :
+**3. Installer sonar.** La première ligne ajoute le catalogue de sonar, la seconde installe le mod :
 
 ```sh
 claude plugin marketplace add Gh0st113/sonar
+```
+```sh
 claude plugin install sonar@sonar-mods
 ```
 
-Puis `/reload-plugins` dans une session ouverte (ou une nouvelle session). La ligne apparaît après la première réponse :
-avant, le moteur n'a encore rien mesuré. Le mod tourne dans les sessions locales : une session cloud ne le charge pas
-(elle s'exécute dans un conteneur qui n'a pas vos plugins).
+**4. L'afficher.** Dans Claude Desktop (onglet **Code**), tapez `/reload-plugins` dans une session ouverte, ou ouvrez une
+nouvelle session. Sans Claude Desktop (sous Linux, par exemple), lancez `claude` dans le terminal. Les chiffres
+apparaissent après la première réponse de Claude.
 
-Depuis un clone local (pour le modifier) :
+**Mettre à jour** (les nouvelles versions ne s'installent pas seules) : dans un terminal, tapez ces deux lignes, puis
+`/reload-plugins` dans Claude.
 
 ```sh
-claude plugin marketplace add <chemin-du-depot>
-claude plugin install sonar@sonar-mods
+claude plugin marketplace update sonar-mods
+```
+```sh
+claude plugin update sonar@sonar-mods
 ```
 
-Le mod est alors lu **depuis ce dossier** : après une modification, `/reload-plugins` dans la session suffit.
+**Désinstaller** : `claude plugin uninstall sonar@sonar-mods`.
 
-Systèmes : Windows (appli et terminal) et Linux (terminal, essayé sous Ubuntu) ; macOS attendu, pas encore essayé
-([issue #22](https://github.com/Gh0st113/sonar/issues/22)).
+## Ce que vous voyez
 
-## Ce qui est affiché
+### Le pied, toujours là
 
-| Élément | Source | Pied | Couleur |
-|---|---|---|---|
-| `semaine` (quota sur 7 jours), heure de remise, budget par jour | `session.measure` | jamais, même en alerte | selon le **rythme** : consommation comparée à la part de la fenêtre déjà écoulée — orange à plus de `paceWarn` (5) points d'avance, rouge à plus de `paceAlert` (15) ; et orange dès `quotaWarn` (70 %), rouge dès `quotaAlert` (90 %) quel que soit le rythme ; à l'heure, vert (temps devant) ou orange (usage devant) ; la même couleur pour la valeur et sa barre |
-| `Limite 5 h`, heure de remise | `session.measure` | jamais, même en alerte | comme `semaine` |
-| autres limites (ex. `budget` d'une passerelle) | `session.measure` | jamais | seuils absolus seulement (durée de fenêtre inconnue) |
-| `cache` chaud (taux de lecture, heure où il refroidit), incertain, froid | dernière requête du fil principal (`turn.step`, sous-agents exclus) ; à l'ouverture d'une session déjà commencée, sa dernière réponse lue dans le journal local de la session (voir plus bas) | 1ᵉʳ : l'icône, collée au coût (🔥 chaud, ❄️ froid, ❔ incertain) ; au bandeau quand il est actif | chaud en orange sanguin (bleu sur les 20 derniers % de sa durée de vie) au bandeau et au panneau ; froid en orange |
-| `branche`, dépôt, fichiers modifiés | `$.session.repo()` + `git status` (au plus toutes les 5 s, délai 3 s) | 2ᵉ : `⎇` et le nom raccourci | orange sur une branche protégée |
-| `coût` estimé de la session (prix catalogue) | `session.measure` | 1ᵉʳ, après l'icône du cache (`🔥 2,40 $`) ; rien s'il vaut 0 (session neuve, ou ancienne session dont le moteur n'a pas gardé le coût) | — |
+![Pied : cache chaud, coût de la session, branche main en orange](docs/pied.png)
 
-Le mod n'affiche le contexte nulle part : Claude Code le montre déjà.
+Sous la zone de saisie, à droite, devant le nom du modèle :
+- 🔥 le cache est **chaud**. ❄️ signifie qu'il est **froid** : le prochain message coûtera plus cher ;
+- le **coût** de la session, au prix catalogue ;
+- la **branche** git, en orange si elle est protégée (`main`, `master`…).
 
-Durée de vie du cache : déduite des réponses (une lecture du cache après plus de 6 minutes prouve 1 h ; une réécriture complète
-indique 5 min), donnée par le moteur lors d'un changement de modèle, ou forcée par `/sonar ttl`. Tant qu'elle est inconnue,
-le cache est affiché chaud pendant 5 minutes (« au moins jusqu'à »), incertain jusqu'à une heure, puis froid.
+### Le bandeau, en option
 
-Session déjà commencée (reprise, appli relancée) : le mod n'a encore vu passer aucune réponse. Au chargement, il lit donc
-la dernière réponse du fil principal dans le journal local que Claude Code tient pour chaque session
-(`~/.claude/projects/<projet>/<id de session>.jsonl`, ou sous `CLAUDE_CONFIG_DIR`) : son heure, son usage du cache et
-la durée qu'elle a écrite (5 min ou 1 h). Lecture seule, aucun token. L'heure retenue est celle de l'envoi de la requête
-quand le journal la donne, sinon celle de la réponse moins une minute (prudence : le cache court depuis l'envoi).
+Tapez `/sonar bandeau` pour afficher au-dessus de la saisie une barre par limite et une pour le cache.
 
-Journal de plus de 4 Mio (une très longue session : sur le poste de l'auteur, environ une session sur cinq) : le moteur
-ne lit pas un tel fichier. Le mod en lit alors la fin avec `tail -c` (3 Mo, de quoi contenir la dernière réponse),
-avec le même résultat qu'un petit journal, là où `tail` existe (Linux, macOS ; Windows seulement s'il est dans le PATH).
-Sinon, dans Claude Desktop, il prend l'heure de dernière activité que l'appli garde dans
-sa fiche de la session (`%LOCALAPPDATA%\Claude-Data\claude_*\claude-code-sessions\…\<id>.json`, trouvée par les
-variables que l'appli passe au moteur), moins la même minute. L'heure seule, sans taux ni durée du cache : chaud 5 min
-« au moins », incertain jusqu'à une heure, puis froid. Elle suit la dernière réponse à quelques secondes près dans la
-plupart des sessions, mais une activité sans réponse peut la décaler. Sans `tail` ni fiche (terminal Windows) : le
-cache reste inconnu jusqu'au prochain message.
+Chaque barre est une course entre **votre consommation** et **le temps qui passe** dans la fenêtre (5 heures ou la
+semaine). Le **bleu** est le chemin que les deux ont déjà fait ensemble. Ensuite, la couleur dit qui mène :
 
-Session neuve (aucune réponse encore) : le moteur ne donne les quotas qu'avec la première réponse. Le mod garde donc
-le dernier relevé vu dans n'importe quelle session (le % et l'heure de remise de `5 h` et `semaine`, dans le stockage
-local du plugin, même sans `quotaLog`) et l'affiche en attendant, en pâle et comme un minimum, puisque le % ne fait que
-monter jusqu'à la remise : `Limite 5 h ≥ 87 % (reset 03:30)`, avec son âge au-delà d'une heure (`il y a 3 h, reset 03:30`).
-Une fenêtre déjà remise à zéro n'est pas affichée ; un relevé pris sous un autre compte non plus (Claude Desktop donne
-le compte au moteur ; il n'est jamais affiché). La première réponse remet la valeur vive.
+![États d'une barre : vert, orange, rouge, puis cache bientôt froid en bleu](docs/barres.png)
 
-Session ouverte mais silencieuse : ses quotas datent de sa dernière réponse. Si une autre session du même compte a reçu
-un relevé plus récent depuis, il remplace la valeur de la session, fenêtre par fenêtre, sans « ≥ » ni pâle puisqu'il
-était exact à son heure ; sauf s'il est plus bas dans la même fenêtre (le % ne fait que monter : il n'est pas plus frais).
-Toute valeur lue il y a plus d'une heure porte son âge (`Limite 5 h 75 % (il y a 2 h, reset 15:00)`), sauf une fenêtre déjà
-remise à zéro. La réponse suivante de la session reprend la main. Seuls les relevés reçus avec une réponse sont gardés :
-les quotas que le moteur redonne à l'ouverture d'une session déjà commencée datent de sa dernière réponse, d'heure
-inconnue ; ils s'affichent sans âge et cèdent à tout relevé gardé.
+- **vert** : le temps mène, vous consommez moins vite que prévu ;
+- **orange** : votre consommation mène, un peu trop vite ;
+- **rouge** : à ce rythme, la limite sera atteinte avant la remise à zéro ;
+- quel que soit le rythme, la barre passe aussi à l'**orange** dès 70 % de la limite et au **rouge** dès 90 % ;
+- la barre du **cache** se vide avec le temps qu'il lui reste et passe au **bleu** juste avant de refroidir :
+  envoyer un message avant évite de payer plus cher.
 
-## Commande `/sonar` (mots français ou anglais)
+### Le détail, avec `/sonar`
 
-| Commande | Effet |
+![Panneau /sonar : limites, cache, branche et coût](docs/panneau.png)
+
+`/sonar` ouvre un panneau qui montre tout le détail : heures de remise à zéro, budget par jour, part du cache relue,
+fichiers modifiés et coût. Il se ferme par sa croix.
+
+## Commandes
+
+| Tapez | Pour |
 |---|---|
-| `/sonar` | ouvre le panneau de détail ; répond par l'affichage actuel (pied, ou pied + bandeau), la durée du cache et l'aide |
-| `/sonar bandeau` (`banner`) | ajoute le bandeau (quotas et cache en jauges) au-dessus de la saisie ; le pied garde coût et branche |
-| `/sonar bandeau off` (`banner off`) | retire le bandeau : le pied seul (par défaut) |
-| `/sonar ttl 5m` / `1h` / `auto` | durée de vie du cache ; `auto` la déduit |
-| `/sonar masquer` / `afficher` (`hide` / `show`) | masquer pied et bandeau / les réafficher ; `/sonar bandeau` réaffiche aussi |
+| `/sonar` | ouvrir le détail |
+| `/sonar bandeau` | ajouter le bandeau |
+| `/sonar bandeau off` | retirer le bandeau |
+| `/sonar masquer` / `/sonar afficher` | tout cacher / tout réafficher |
 
-Le choix du bandeau et une `ttl` forcée sont gardés d'une session à l'autre ; l'emplacement choisi avant la 0.8.0
-est repris (`bandeau` → bandeau actif, les autres → pied seul).
+## Questions fréquentes
 
-## Options
+<details>
+<summary>Rien ne s'affiche ?</summary>
 
-Dans `settings.json`, sous `pluginConfigs["sonar@sonar-mods"].options` (la clé est `<plugin>@<catalogue>` une fois installé ; ou le menu de configuration quand l'hôte en a un) :
-`language` (`auto` / `en` / `fr`), `clock` (`auto` / `24h` / `12h`), `banner` (`true` : bandeau actif par défaut ; l'ancienne
-option `placement` à `banner` vaut aussi), `segments` (séparés par des virgules :
-`quotas,cache,repo,cost`), `paceWarn`, `paceAlert`, `quotaWarn`, `quotaAlert`, `protectedBranches`.
-Une valeur invalide revient à sa valeur par défaut ; `contextWarn`, `contextAlert` et le segment `context` des versions
-précédentes sont ignorés.
-`language` et `clock` à `auto` suivent la langue du système : français pour `fr`, anglais ailleurs, 12 h pour `en-US`.
-Quand le moteur ne la connaît pas (sous Linux, il répond toujours `en-US`), elle est prise dans `LC_ALL`, `LC_MESSAGES`
-ou `LANG` (`C` et `POSIX` ne comptent pas).
+C'est normal avant la première réponse de Claude : Claude Code n'a encore rien mesuré. Si rien n'apparaît après une
+réponse, tapez `/reload-plugins`. Le mod fonctionne dans les sessions sur votre ordinateur, pas dans les sessions cloud.
+</details>
 
-## Journal des relevés de quota (désactivé par défaut)
+<details>
+<summary>Pourquoi un chiffre pâle, avec « ≥ » ?</summary>
 
-Pour suivre l'évolution de vos quotas dans le temps, `quotaLog: true` ajoute une ligne JSON à un fichier local chaque fois
-que le pourcentage `5 h` ou `7 j` — ou son heure de remise à zéro — change. Aucune ligne si rien n'a bougé, aucun appel au
-modèle (zéro token) ; l'écriture ne retarde jamais l'affichage et une erreur disque est ignorée.
+Dans une nouvelle session, Claude Code ne donne vos limites qu'avec la première réponse. En attendant, sonar affiche le
+dernier relevé connu, en pâle : le vrai chiffre est au moins celui-là. Une indication comme « il y a 3 h » donne son âge.
+</details>
 
-```json
-{"ts":"2026-10-27T22:42:00.000Z","five_hour":{"pct":66,"resets_at":"2026-10-27T23:00:00Z"},"seven_day":{"pct":67,"resets_at":"2026-11-01T10:00:00Z"}}
-```
+<details>
+<summary>Ça coûte des tokens ?</summary>
 
-`pct` est le pourcentage utilisé tel que le moteur le donne, `resets_at` l'heure de remise en UTC ; une fenêtre inconnue est omise.
-Le fichier est `quotaLogPath` (`~/…` accepté), par défaut `~/.claude/sonar/quota-log.jsonl` ; `/sonar` affiche le chemin
-utilisé. Au-delà de 3 Mio, son contenu part dans une archive à côté (`quota-log.<date>.jsonl`) et le fichier repart de zéro.
+Non. Sonar n'envoie rien au modèle : il lit les chiffres que Claude Code reçoit déjà et lance `git status` sur votre
+ordinateur.
+</details>
 
-```json
-"pluginConfigs": { "sonar@sonar-mods": { "options": { "quotaLog": true } } }
-```
+<details>
+<summary>Sur quels systèmes ?</summary>
 
-## Fonctionnement
+Windows (Claude Desktop et terminal) et Linux (terminal). macOS devrait fonctionner mais n'a pas encore été essayé :
+[testeurs bienvenus](https://github.com/Gh0st113/sonar/issues/22). Dans le terminal, les barres sont remplacées par du
+texte.
+</details>
 
-Un plugin Claude Code en **TypeScript/JSX** (`mod/hooks/register.tsx`), chargé tel quel par le moteur : ni npm, ni build.
+<details>
+<summary>Je ne vois pas la limite de 5 heures ou de la semaine.</summary>
 
-- **Données** : le mod s'abonne aux événements du moteur — `session.measure` (quotas, coût) et `turn.step` (usage du
-  cache de chaque requête) — et garde les derniers chiffres dans des `atom()`.
-- **Affichage** : des crochets `ui.render` sur les emplacements de l'appli — `SessionMode` (pied), `AbovePrompt` (bandeau),
-  `Pane` (panneau) — renvoient du JSX avec les composants fournis par l'appli (`Box`, `Text`, `Svg` pour les jauges).
-  Dans le terminal, pas de `Svg` : le même contenu sort en texte.
-- **Logique pure** (rythme, seuils, textes) dans `mod/hooks/logique.mjs`, testée à part.
+Ces limites n'existent qu'avec un abonnement Claude. Sonar n'affiche que les chiffres que Claude Code connaît :
+le reste n'apparaît pas.
+</details>
 
-## Tests
+## Pour aller plus loin
 
-```sh
-node --test mod/test/
-claude plugin validate mod
-claude plugin test mod
-```
+Le fonctionnement complet, les réglages (seuils, langue, branches protégées…), le journal des limites et les tests
+sont décrits dans [docs/details.fr.md](docs/details.fr.md).
 
-GitHub Actions lance les tests de la logique du mod à chaque push.
+*(Comme le sonar d'un navire : il sonde en continu ce qui vous entoure pour ne jamais toucher le fond par surprise.)*
 
-## Crédits et sources
+## Crédits et licence
+
+Licence : [MIT](LICENSE).
 
 - **[UI+ for Claude](https://github.com/LukasvanUden/ui-plus-for-claude)**, de Lukas van Uden (support Windows par
   DarkstarDEV), sous licence MIT : la ligne de temps des jauges en reprend l'idée et les couleurs. Jusqu'à la 0.7.0, l'extension
