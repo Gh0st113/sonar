@@ -163,18 +163,19 @@ test('jauge du cache chaud : orange sanguin, bleue sur les 20 derniers % de sa d
   const barre = async () => {
     const ui = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
     const s = (await ui.findAll({ type: 'Svg' } as never) as { props?: { source?: string; alt?: string } }[]).map(x => x.props ?? {}).find(x => x.alt?.startsWith('cache'))
+    const texte = (await ui.find({ type: 'Text', text: /^(chaud|froid)$/ }))?.props.color
     await ui.unmount()
-    return rects(s?.source ?? '').slice(1)
+    return { texte, barre: rects(s?.source ?? '').slice(1) }
   }
-  // Durée de vie encore inconnue : 5 min au moins. 3 min plus tard, 40 % restent : orange sanguin.
+  // Durée de vie encore inconnue : 5 min au moins. 3 min plus tard, 40 % restent : orange sanguin, « chaud » aussi.
   await horloge.advance(3 * 60_000)
-  expect(await barre()).toEqual([{ x: 0, w: 40, fill: '#d9480f', masque: false }])
+  expect(await barre()).toEqual({ texte: '#d9480f', barre: [{ x: 0, w: 40, fill: '#d9480f', masque: false }] })
   // 4 min 30 : 10 % restent, sous le seuil des 20 % : bleu, « bientôt froid ».
   await horloge.advance(90_000)
-  expect(await barre()).toEqual([{ x: 0, w: 10, fill: '#5b8def', masque: false }])
-  // Au-delà, le cache n'est plus chaud : plus de barre colorée.
+  expect(await barre()).toEqual({ texte: '#5b8def', barre: [{ x: 0, w: 10, fill: '#5b8def', masque: false }] })
+  // Au-delà, le cache n'est plus chaud : plus de barre colorée, « froid » garde la couleur du thème.
   await horloge.advance(H)
-  expect(await barre()).toEqual([])
+  expect(await barre()).toEqual({ texte: 'warning', barre: [] })
 })
 
 test('cache : la réponse du fil principal compte, celle d’un sous-agent non ; froid après 1 h, alors au pied', FR, async ($, on) => {
@@ -375,7 +376,9 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   await commande($, 'bandeau')
   const bureau = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
   expect((await bureau.find({ type: 'Text', text: /^semaine/ }))?.text).toMatch(/^semaine 90 % \(.+\)$/)
-  expect((await bureau.find({ type: 'Text', text: /^90 %$/ }))?.props.color).toBe('error')
+  // Une couleur par jauge, la même pour la valeur et le bout de la barre : rouge en alerte, vert pour un quota à l'heure.
+  expect((await bureau.find({ type: 'Text', text: /^90 %$/ }))?.props.color).toBe('#e5484d')
+  expect((await bureau.find({ type: 'Text', text: /^23 %$/ }))?.props.color).toBe('#3fa66b')
   const svg = await bureau.find({ type: 'Svg' } as never) as { props?: { source?: string } } | undefined
   expect(svg?.props?.source).toMatch(/^<svg [^>]*>.*<\/svg>$/)
   // Une barre par quota : bleue de 0 jusqu'où usage et temps concordent, puis colorée jusqu'au plus avancé des deux, verte
@@ -408,28 +411,35 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 65 }, QUOTAS[1]!] })
   const avance = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
   const s5h = ((await avance.findAll({ type: 'Svg' } as never))[0] as { props?: { source?: string } }).props?.source ?? ''
+  expect((await avance.find({ type: 'Text', text: /^65 %$/ }))?.props.color).toBe('#e0913a')
   expect(s5h).toContain('#e0913a')
   expect(s5h).not.toMatch(/#3fa66b|#e5484d/)
   expect(rects(s5h).slice(1)).toEqual([{ x: 0, w: 65, fill: '#e0913a', masque: false }, { x: 0, w: 60, fill: '#5b8def', masque: false }])
   await avance.unmount()
-  // Niveau « attention » (72 % pour 60 %) : la barre suit le rythme, orange ; le jaune reste sur la valeur en texte.
+  // Niveau « attention » (72 % pour 60 %) : orange, texte et barre ; plus de jaune.
   await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 72 }, QUOTAS[1]!] })
   const attention = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
   const sAtt = ((await attention.findAll({ type: 'Svg' } as never))[0] as { props?: { source?: string } }).props?.source ?? ''
-  expect((await attention.find({ type: 'Text', text: /^72 %$/ }))?.props.color).toBe('warning')
+  expect((await attention.find({ type: 'Text', text: /^72 %$/ }))?.props.color).toBe('#e0913a')
   await attention.unmount()
   expect(sAtt).toContain('#e0913a')
   expect(sAtt).not.toContain('#d4a017')
-  // Alerte par le seuil absolu (92 %) mais temps devant (96 % écoulé) : la marge reste verte, jamais rouge.
-  await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 92, resetsAt: iso(T0 + 0.2 * H) }, QUOTAS[1]!] })
+  // Les seuils absolus l'emportent sur le rythme, même quand le bout de la barre est de la marge (longueurs inchangées) :
+  // 92 % pour 96 % écoulé, rouge ; semaine 70 % pour 85,7 % écoulé, orange.
+  await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 92, resetsAt: iso(T0 + 0.2 * H) }, { ...QUOTAS[1]!, percentUsed: 70, resetsAt: iso(T0 + 24 * H) }] })
   const marge = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
-  const sMarge = ((await marge.findAll({ type: 'Svg' } as never))[0] as { props?: { source?: string } }).props?.source ?? ''
-  expect((await marge.find({ type: 'Text', text: /^92 %$/ }))?.props.color).toBe('error')
+  const [sMarge, sSem70] = (await marge.findAll({ type: 'Svg' } as never) as { props?: { source?: string } }[]).map(s => s.props?.source ?? '')
+  expect((await marge.find({ type: 'Text', text: /^92 %$/ }))?.props.color).toBe('#e5484d')
+  expect((await marge.find({ type: 'Text', text: /^70 %$/ }))?.props.color).toBe('#e0913a')
   await marge.unmount()
-  expect(rects(sMarge).slice(1)).toEqual([{ x: 0, w: 96, fill: '#3fa66b', masque: false }, { x: 0, w: 92, fill: '#5b8def', masque: false }])
+  expect(rects(sMarge!).slice(1)).toEqual([{ x: 0, w: 96, fill: '#e5484d', masque: false }, { x: 0, w: 92, fill: '#5b8def', masque: false }])
+  expect(rects(sSem70!).slice(1)).toEqual([{ x: 0, w: 85.7, fill: '#e0913a', masque: false }, { x: 0, w: 70, fill: '#5b8def', masque: false }])
   await $.session.measure({ ...MESURE, rateLimits: [QUOTAS[0]!, { ...QUOTAS[1]!, percentUsed: 90 }] })
   const terminal = await $.ui.mount({ ...BANDEAU, surface: 'terminal' })
   expect((await terminal.find({ type: 'Text', text: /^limite 5 h/ }))?.text).toMatch(/^limite 5 h 23 % \(reset \d\d:\d\d\) {3}semaine 90 % \(.+\)$/)
+  // Au terminal, les clés de thème les plus proches : vert « success », rouge « error ».
+  expect((await terminal.find({ type: 'Text', text: /^23 %$/ }))?.props.color).toBe('success')
+  expect((await terminal.find({ type: 'Text', text: /^90 %$/ }))?.props.color).toBe('error')
   expect(await terminal.find({ type: 'Svg' } as never)).toBeUndefined()
   await terminal.unmount()
   expect(await pied($, 'terminal')).toBe('1,23 $ · ⎇ x')
@@ -688,7 +698,8 @@ test('session froide : le dernier relevé d’une autre session s’affiche comm
   expect(await commande($, '')).toMatch(/limite 5 h ≥ 23 % \(reset \d\d:\d\d\)\nsemaine ≥ 41 % \(reset /)
   await commande($, 'bandeau')
   const bureau = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
-  expect((await bureau.find({ type: 'Text', text: /^≥ 23 %$/ }))?.props.dimColor).toBe(true)
+  // Pâle, et dans la couleur de sa barre : sous les seuils, le bleu.
+  expect((await bureau.find({ type: 'Text', text: /^≥ 23 %$/ }))?.props).toMatchObject({ dimColor: true, color: '#5b8def' })
   await bureau.unmount()
   // La 1re réponse : la valeur vive, sans « ≥ ».
   await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 30 }, QUOTAS[1]!] })
@@ -722,11 +733,13 @@ test('session froide : la valeur vive remplace le relevé même plus basse ; jau
   await commande($, 'bandeau')
   const bureau = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
   const sources = (await bureau.findAll({ type: 'Svg' } as never) as { props?: { source?: string } }[]).map(s => s.props?.source ?? '')
+  const texte = (await bureau.find({ type: 'Text', text: /^≥ 87 %$/ }))?.props
   await bureau.unmount()
   expect(sources[0]).toContain('<g opacity="0.5">')
-  expect(sources[0]).not.toMatch(/#3fa66b|#e0913a|#e5484d|mask/)
-  // Relevé gardé (87 %, niveau attention) : une barre bleue d'usage seule ; le jaune reste sur la valeur en texte.
-  expect(rects(sources[0]!).slice(1)).toEqual([{ x: 0, w: 87, fill: '#5b8def', masque: false }])
+  expect(sources[0]).not.toMatch(/#3fa66b|#e5484d|#5b8def|mask/)
+  // Relevé gardé à 87 % (au-delà du seuil de 70 %) : usage seul, sans temps ; barre et texte orange, tous deux pâles.
+  expect(rects(sources[0]!).slice(1)).toEqual([{ x: 0, w: 87, fill: '#e0913a', masque: false }])
+  expect(texte).toMatchObject({ dimColor: true, color: '#e0913a' })
   await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 30 }, QUOTAS[1]!] })
   const r = await commande($, '')
   expect(r).toContain('limite 5 h 30 %')

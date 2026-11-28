@@ -27,12 +27,13 @@ A single warning colour in the footer, orange, on the value (red is kept for the
 
 **The banner** (`/sonar banner`, optional, on top of the footer) above the prompt: one bar per window and for the cache, all the same height,
 each in its own column across the width of the banner (they wrap in a narrow window). For a limit, the bar is
-blue up to where usage and time agree, then coloured up to whichever is further: green when time is ahead (room to spare),
-orange when usage is ahead (you are using it faster than an even pace), red when, on top of that, the limit is in alert. A reading kept from
-another session is drawn faded, usage alone, in blue. The cache bar shows the time it has left, in blood orange, turning
-blue over the last 20 % of its lifetime (soon cold). The bar follows the time actually elapsed; the value's colour
-allows some slack at the start of a window (1 h of 5 h, 1 day of 7) and also follows the absolute thresholds (70 % and 90 % by
-default).
+blue up to where usage and time agree, then coloured up to whichever is further. Each gauge has a single colour, the same
+for its value and the end of its bar: green when time is ahead (room to spare), orange when usage is ahead (you are using
+it faster than an even pace); thresholds win: orange on warning, red on alert (from 70 % and 90 % by default, or too far
+ahead of pace), even when the end of the bar is spare time. A reading kept from another session is drawn faded, usage
+alone, in blue below the thresholds. The cache bar shows the time it has left, in blood orange like "warm", turning blue
+over the last 20 % of its lifetime (soon cold). The bar follows the time actually elapsed; the level allows some slack at
+the start of a window (1 h of 5 h, 1 day of 7). In the terminal, the closest theme colours.
 Branch and cost stay in the footer.
 
 ![Banner: 5h in red (usage well ahead of time), week, warm cache; footer with cost and a protected branch in orange](docs/bandeau.png)
@@ -96,10 +97,10 @@ Systems: Windows (desktop app and terminal) and Linux (terminal, tried on Ubuntu
 
 | Item | Source | Footer | Colour |
 |---|---|---|---|
-| `week` (7-day limit), reset time, daily budget | `session.measure` | never, even in alert | by **pace**: usage compared with the share of the window already elapsed — orange more than `paceWarn` (5) points ahead, red more than `paceAlert` (15) ahead; and orange from `quotaWarn` (70 %), red from `quotaAlert` (90 %) whatever the pace |
-| `5h`, reset time | `session.measure` | never, even in alert | orange (red in the banner and pane past `paceAlert`) |
+| `week` (7-day limit), reset time, daily budget | `session.measure` | never, even in alert | by **pace**: usage compared with the share of the window already elapsed — orange more than `paceWarn` (5) points ahead, red more than `paceAlert` (15) ahead; and orange from `quotaWarn` (70 %), red from `quotaAlert` (90 %) whatever the pace; on pace, green (time ahead) or orange (usage ahead); the same colour for the value and its bar |
+| `5h limit`, reset time | `session.measure` | never, even in alert | as `week` |
 | other limits (e.g. a gateway's `budget`) | `session.measure` | never | absolute thresholds only (no known window length) |
-| `cache` warm (hit ratio, when it goes cold), uncertain, cold | last request of the main thread (`turn.step`, subagents excluded); when a session already under way is opened, its last response read from the session's local transcript (see below) | 1st: the icon, stuck to the cost (🔥 warm, ❄️ cold, ❔ uncertain); in the banner when it is on | cold in orange |
+| `cache` warm (hit ratio, when it goes cold), uncertain, cold | last request of the main thread (`turn.step`, subagents excluded); when a session already under way is opened, its last response read from the session's local transcript (see below) | 1st: the icon, stuck to the cost (🔥 warm, ❄️ cold, ❔ uncertain); in the banner when it is on | warm in blood orange (blue over the last 20 % of its lifetime) in the banner and pane; cold in orange |
 | `branch`, repo, changed files | `$.session.repo()` + `git status` (at most every 5 s, 3 s timeout) | 2nd: `⎇` and the shortened name | orange on a protected branch |
 | session `cost` estimate (list price) | `session.measure` | 1st, after the cache icon (`🔥 $2.40`); nothing when 0 (new session, or an old one whose cost the engine did not keep) | — |
 

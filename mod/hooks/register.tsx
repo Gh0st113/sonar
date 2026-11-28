@@ -259,47 +259,64 @@ function demarrerMinuterie($: EngineInterface) {
 // chacun passait à la ligne dans sa colonne (vu le 28/10). Pas de dimColor sur le parent : les enfants en hériteraient.
 // `sep` : sur le bureau, le texte est dessiné comme du HTML et des espaces à la suite n'en font qu'un (vu le 28/10) :
 // on y sépare par un espace cadratin, qui ne se fond pas.
-function phrase(u: Vue, els: Morceau[], sep = SEP) {
+// Valeur d'une jauge : la couleur de sa barre (`teinte`), en hex là où la jauge est dessinée, sinon (terminal) la clé de
+// thème la plus proche ; les autres éléments (pied, branche, cache froid) gardent les couleurs du thème.
+function phrase(u: Vue, els: Morceau[], sep = SEP, hex = false) {
   const { Text } = u
+  const couleur = (el: Morceau) => {
+    const c = teinte(el)
+    if (c) return hex ? c : THEME[c]
+    return el.niveau === 'ok' ? undefined : COULEUR[el.niveau]
+  }
   return (
     <Text>
       {els.flatMap((el, i) => [
         <Text key={`${el.cle}-e`} dimColor size="caption">{`${i > 0 ? sep : ''}${el.etiquette ? `${el.etiquette} ` : ''}`}</Text>,
-        <Text key={`${el.cle}-v`} weight="medium" tabular {...(el.niveau === 'ok' ? {} : { color: COULEUR[el.niveau] })} {...(el.releve ? { dimColor: true } : {})}>{el.valeur}</Text>,
+        <Text key={`${el.cle}-v`} weight="medium" tabular {...(couleur(el) ? { color: couleur(el) } : {})} {...(el.releve ? { dimColor: true } : {})}>{el.valeur}</Text>,
         ...(el.detail ? [<Text key={`${el.cle}-d`} dimColor size="caption">{` (${el.detail})`}</Text>] : []),
       ])}
     </Text>
   )
 }
 
-// Jauge : une barre. Quota (`repere` = part de la fenêtre écoulée) : bleue de 0 jusqu'où usage et temps concordent, puis
-// colorée jusqu'au plus avancé des deux, verte quand le temps est devant (la marge), orange quand l'usage est devant, rouge
-// si en plus le quota est en alerte ; au-delà, la piste. Relevé gardé (session froide, sans temps) : l'usage en bleu, toute la
-// jauge à demi-teinte. Cache chaud : le temps qui lui reste, orange sanguin, bleu sur la fin (`BIENTOT_FROID`) ;
-// froid, la piste seule.
+// Jauge : une barre, et UNE couleur (`teinte`) pour la valeur en texte et le bout coloré de la barre.
+// Quota (`repere` = part de la fenêtre écoulée) : bleue de 0 jusqu'où usage et temps concordent, puis colorée jusqu'au plus
+// avancé des deux ; au-delà, la piste. Couleur : le niveau d'abord (logique.mjs, rythme : seuils absolus et avance, grâce
+// comprise), rouge en alerte, orange en attention, même quand le bout de la barre est de la marge ; sinon le rythme, vert
+// quand le temps est devant, orange quand l'usage est devant. Relevé gardé (session froide, sans temps) : l'usage seul,
+// bleu sous les seuils, toute la jauge à demi-teinte. Cache chaud : le temps qui lui reste, orange sanguin, bleu sur la fin
+// (`BIENTOT_FROID`) ; froid, la piste seule ; incertain, pas de jauge.
 // Largeur : le dessin est large (`largeur` px) et sans viewBox, ses rectangles en % ; sans `width`, l'appli le borne à la
 // place de sa colonne, et les % se calculent sur la largeur dessinée (coins ronds non déformés).
 const JAUGE = { largeur: 2000, hauteur: 8 }
 const COULEURS = { temps: '#5b8def', marge: '#3fa66b', avance: '#e0913a', alerte: '#e5484d', cache: '#d9480f' } as const
+type Teinte = (typeof COULEURS)[keyof typeof COULEURS]
+// Au terminal, sans hex garanti : les clés de thème les plus proches (`claude`, l'orange rouille, pour l'orange sanguin).
+const THEME: Record<Teinte, string> = { '#5b8def': 'suggestion', '#3fa66b': 'success', '#e0913a': 'warning', '#e5484d': 'error', '#d9480f': 'claude' }
 const BIENTOT_FROID = 0.2
+// La couleur d'une jauge ; undefined hors jauge colorée (pied, branche, cache froid ou incertain, fenêtre remise).
+function teinte(el: Morceau): Teinte | undefined {
+  if (el.part === undefined) return undefined
+  const seuil = el.niveau === 'alerte' ? COULEURS.alerte : el.niveau === 'attention' ? COULEURS.avance : undefined
+  if (el.releve) return seuil ?? COULEURS.temps
+  // Le rythme sur les valeurs brutes ; seuls les dessins sont arrondis.
+  if (el.repere !== undefined) return seuil ?? (el.part > el.repere ? COULEURS.avance : COULEURS.marge)
+  if (el.cle === 'cache' && el.niveau === 'ok') return el.part <= BIENTOT_FROID ? COULEURS.temps : COULEURS.cache
+  return undefined
+}
 function svgJauge(el: Morceau, part: number) {
   const { largeur: L, hauteur: H } = JAUGE
   const pc = (x: number) => Math.round(1000 * Math.min(1, Math.max(0, x))) / 10
   const rect = (w: number, fill: string, plus = '') => `<rect y="1" width="${w}%" height="${H - 2}" rx="3" fill="${fill}"${plus}/>`
   const u = pc(part)
-  let barres: [number, string][]
-  if (el.releve) barres = [[u, COULEURS.temps]]
-  else if (el.repere !== undefined) {
+  const c = teinte(el)
+  let barres: [number, string][] = []
+  if (c && el.repere !== undefined && !el.releve) {
     const t = pc(el.repere)
-    // Le rythme sur les valeurs brutes ; seuls les dessins sont arrondis. Le rouge seulement quand l'usage est devant :
-    // en alerte par le seuil absolu, une marge de temps reste verte.
-    const devant = part > el.repere
-    const teinte = !devant ? COULEURS.marge : el.niveau === 'alerte' ? COULEURS.alerte : COULEURS.avance
     // La couleur jusqu'au bout, le bleu par-dessus jusqu'à la part commune : la jonction reste nette malgré les coins ronds.
-    barres = [[Math.max(u, t), teinte], [Math.min(u, t), COULEURS.temps]]
-  }
-  else barres = [[u, part <= BIENTOT_FROID ? COULEURS.temps : COULEURS.cache]]
-  const dessin = rect(100, GRIS, ' fill-opacity="0.25"') + barres.filter(([w]) => w > 0).map(([w, c]) => rect(w, c)).join('')
+    barres = [[Math.max(u, t), c], [Math.min(u, t), COULEURS.temps]]
+  } else if (c) barres = [[u, c]]
+  const dessin = rect(100, GRIS, ' fill-opacity="0.25"') + barres.filter(([w]) => w > 0).map(([w, col]) => rect(w, col)).join('')
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${L}" height="${H}">${el.releve ? `<g opacity="0.5">${dessin}</g>` : dessin}</svg>`
 }
 
@@ -315,7 +332,7 @@ function bloc(u: Vue, el: Morceau, Svg: ReturnType<typeof svgDe>, colonne = fals
   const { Box } = u
   return (
     <Box key={el.cle} flexDirection="column" {...(colonne ? COLONNE : {})}>
-      {phrase(u, [el])}
+      {phrase(u, [el], SEP, Boolean(Svg))}
       {Svg && el.part !== undefined ? <Svg source={svgJauge(el, el.part)} alt={`${el.etiquette} ${el.valeur}`} height={JAUGE.hauteur} /> : null}
     </Box>
   )

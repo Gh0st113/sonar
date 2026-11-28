@@ -27,12 +27,14 @@ Une seule couleur d'alerte au pied, l'orange, sur la valeur (le rouge est réser
 
 **Le bandeau** (`/sonar bandeau`, en option, en plus du pied) au-dessus de la saisie : une barre par fenêtre et pour le cache, à la même hauteur,
 chacune dans sa colonne, sur toute la largeur du bandeau (elles passent à la ligne si la fenêtre est étroite). Pour un
-quota, la barre est bleue jusqu'où usage et temps concordent, puis colorée jusqu'au plus avancé des deux : verte quand le
-temps est devant (de la marge), orange quand l'usage est devant (vous consommez plus vite que le rythme régulier), rouge si,
-en plus, le quota est en alerte. Un relevé gardé d'une autre session est dessiné pâle, l'usage seul, en bleu. La barre du cache
-montre le temps qui lui reste, en orange sanguin, et passe au bleu sur les 20 derniers % de sa durée de vie (bientôt
-froid). La barre suit le temps réellement écoulé ; la couleur de la valeur
-accorde une marge en début de fenêtre (1 h sur 5 h, 1 jour sur 7) et tient compte des seuils absolus (70 % et 90 % par défaut).
+quota, la barre est bleue jusqu'où usage et temps concordent, puis colorée jusqu'au plus avancé des deux. Chaque jauge a
+une seule couleur, la même pour sa valeur et le bout de sa barre : verte quand le temps est devant (de la marge), orange
+quand l'usage est devant (vous consommez plus vite que le rythme régulier) ; les seuils l'emportent : orange en attention,
+rouge en alerte (dès 70 % et 90 % par défaut, ou trop d'avance sur le rythme), même quand le bout de la barre est de la
+marge. Un relevé gardé d'une autre session est dessiné pâle, l'usage seul, en bleu sous les seuils. La barre du cache
+montre le temps qui lui reste, en orange sanguin comme « chaud », et passe au bleu sur les 20 derniers % de sa durée de vie
+(bientôt froid). La barre suit le temps réellement écoulé ; le niveau accorde une marge en début de fenêtre (1 h sur 5 h,
+1 jour sur 7). Au terminal, les couleurs du thème les plus proches.
 Branche et coût restent au pied.
 
 ![Bandeau : 5 h en rouge (usage très en avance sur le temps), semaine, cache chaud ; au pied, coût et branche protégée en orange](docs/bandeau.png)
@@ -96,10 +98,10 @@ Systèmes : Windows (appli et terminal) et Linux (terminal, essayé sous Ubuntu)
 
 | Élément | Source | Pied | Couleur |
 |---|---|---|---|
-| `semaine` (quota sur 7 jours), heure de remise, budget par jour | `session.measure` | jamais, même en alerte | selon le **rythme** : consommation comparée à la part de la fenêtre déjà écoulée — orange à plus de `paceWarn` (5) points d'avance, rouge à plus de `paceAlert` (15) ; et orange dès `quotaWarn` (70 %), rouge dès `quotaAlert` (90 %) quel que soit le rythme |
-| `5 h`, heure de remise | `session.measure` | jamais, même en alerte | orange (rouge au bandeau et au panneau au-delà de `paceAlert`) |
+| `semaine` (quota sur 7 jours), heure de remise, budget par jour | `session.measure` | jamais, même en alerte | selon le **rythme** : consommation comparée à la part de la fenêtre déjà écoulée — orange à plus de `paceWarn` (5) points d'avance, rouge à plus de `paceAlert` (15) ; et orange dès `quotaWarn` (70 %), rouge dès `quotaAlert` (90 %) quel que soit le rythme ; à l'heure, vert (temps devant) ou orange (usage devant) ; la même couleur pour la valeur et sa barre |
+| `limite 5 h`, heure de remise | `session.measure` | jamais, même en alerte | comme `semaine` |
 | autres limites (ex. `budget` d'une passerelle) | `session.measure` | jamais | seuils absolus seulement (durée de fenêtre inconnue) |
-| `cache` chaud (taux de lecture, heure où il refroidit), incertain, froid | dernière requête du fil principal (`turn.step`, sous-agents exclus) ; à l'ouverture d'une session déjà commencée, sa dernière réponse lue dans le journal local de la session (voir plus bas) | 1ᵉʳ : l'icône, collée au coût (🔥 chaud, ❄️ froid, ❔ incertain) ; au bandeau quand il est actif | froid en orange |
+| `cache` chaud (taux de lecture, heure où il refroidit), incertain, froid | dernière requête du fil principal (`turn.step`, sous-agents exclus) ; à l'ouverture d'une session déjà commencée, sa dernière réponse lue dans le journal local de la session (voir plus bas) | 1ᵉʳ : l'icône, collée au coût (🔥 chaud, ❄️ froid, ❔ incertain) ; au bandeau quand il est actif | chaud en orange sanguin (bleu sur les 20 derniers % de sa durée de vie) au bandeau et au panneau ; froid en orange |
 | `branche`, dépôt, fichiers modifiés | `$.session.repo()` + `git status` (au plus toutes les 5 s, délai 3 s) | 2ᵉ : `⎇` et le nom raccourci | orange sur une branche protégée |
 | `coût` estimé de la session (prix catalogue) | `session.measure` | 1ᵉʳ, après l'icône du cache (`🔥 2,40 $`) ; rien s'il vaut 0 (session neuve, ou ancienne session dont le moteur n'a pas gardé le coût) | — |
 
