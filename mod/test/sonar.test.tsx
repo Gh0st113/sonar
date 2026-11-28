@@ -380,6 +380,18 @@ test('journal de plus de 4 Mio dont la fin ne contient aucune réponse : repli s
   expect(await pied($, 'desktop')).toBe('❔ 1,23 $')
 })
 
+// Le repli sur la fiche ne vaut que pour un journal trop gros ou introuvable : un petit journal lu en entier, sans réponse,
+// dit qu'il n'y a encore rien (la fiche, plus vague, ne le contredit pas).
+test('petit journal sans aucune réponse : pas de repli sur la fiche de Claude Desktop', FR, async ($, on) => {
+  moteur(on, { git: 'hors-depot' })
+  mock.env(on, APPLI)
+  const f = `${PROJETS}/C--Code-projet-a/${SESSION}.jsonl`
+  projets(on, { [f]: '{"type":"user"}\n', [FICHE]: fiche(SESSION, T0 - 10 * 60_000) })
+  await demarrer($)
+  await attendre()
+  expect(await pied($, 'desktop')).toBe('1,23 $')
+})
+
 test('fiche de Claude Desktop d’une autre session : rien', FR, async ($, on) => {
   moteur(on, { git: 'hors-depot' })
   mock.env(on, APPLI)
