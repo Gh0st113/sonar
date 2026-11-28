@@ -790,6 +790,8 @@ test('bandeau : la croix du bureau le ferme comme « bandeau off », le dit en t
   const bureau = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
   const boutons = await bureau.findAll({ type: 'Button' }) as { props: { role?: string; label?: string; dimColor?: boolean; plain?: boolean } }[]
   expect(boutons.map(b => [b.props.role, b.props.label, b.props.dimColor, b.props.plain])).toEqual([['dismiss', 'Fermer le bandeau', true, true]])
+  // Dessinée « × » seule : le libellé n'est que son nom (vu le 28/11, le libellé écrit en toutes lettres prenait une colonne).
+  expect((boutons[0] as { text?: string }).text).toBe('×')
   // La croix reste à part des jauges : une rangée [jauges | croix], la croix en haut, les jauges prennent la place.
   const rangees = await bureau.findAll({ type: 'Box' }) as { props: { flexWrap?: unknown; flexGrow?: unknown; alignItems?: unknown; flexDirection?: unknown } }[]
   const rangeeJauges = rangees.find(b => b.props.flexWrap === 'wrap')?.props as { flexGrow?: unknown; minWidth?: unknown } | undefined
