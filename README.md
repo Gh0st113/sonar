@@ -36,10 +36,21 @@ over the last 20 % of its lifetime (soon cold). The bar follows the time actuall
 the start of a window (1 h of 5 h, 1 day of 7). In the terminal, the closest theme colours.
 Branch and cost stay in the footer.
 
-![Banner: 5h in red (usage well ahead of time), week, warm cache; footer with cost and a protected branch in orange](docs/bandeau.png)
+![Banner: 5h limit in red (usage well ahead of time), week in green, warm cache in blood orange; footer with cost and a protected branch in orange](docs/bandeau.png)
 
-*Above (French UI): 53 % of the 5h limit used with just over a quarter of the window elapsed, more than 15 points ahead
-→ red (past 5 points it would be orange). In the footer, `main` in orange: protected branch.*
+*Above (French UI, rendered from the mod's own drawing):*
+
+> **Reading a bar in 10 seconds.** Picture a race between two runners: **your usage** and **the time going by** in the
+> window (5 hours or the week).
+> - **Blue** is the distance both have already covered together.
+> - If **time** is ahead, the rest is **green**: you are using less than an even pace, all good.
+>   *Semaine (week) 22 %*: 22 % of the limit used while 40 % of the week has gone by.
+> - If **your usage** is ahead, the rest is **orange**, then **red** when the gap grows (or from 70 % / 90 % of the
+>   limit): at this pace you will hit the limit before it resets. *Limite 5 h (5h limit) 53 %*: over half used while barely
+>   a quarter of the 5 hours has gone by.
+> - The **cache** bar empties with the time it has left (blood orange = warm) and turns **blue** just before it goes
+>   cold: sending a message before then avoids rewriting it all, which costs more.
+> - In the footer, `main` in orange: you are on a protected branch.
 
 **The pane** (`/sonar`): the full detail, gauges included, with reset times, daily budget, cache hit ratio, branch and
 changed files, cost and the usage log file. Close it with its cross. When the pane cannot open, `/sonar` writes that

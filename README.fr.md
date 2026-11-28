@@ -37,10 +37,21 @@ montre le temps qui lui reste, en orange sanguin comme « chaud », et passe au 
 1 jour sur 7). Au terminal, les couleurs du thème les plus proches.
 Branche et coût restent au pied.
 
-![Bandeau : 5 h en rouge (usage très en avance sur le temps), semaine, cache chaud ; au pied, coût et branche protégée en orange](docs/bandeau.png)
+![Bandeau : limite 5 h en rouge (usage très en avance sur le temps), semaine en vert, cache chaud en orange sanguin ; au pied, coût et branche protégée en orange](docs/bandeau.png)
 
-*Ci-dessus : 53 % des 5 h consommés pour un peu plus d'un quart de la fenêtre écoulé, plus de 15 points d'avance → rouge
-(au-delà de 5 points, ce serait orange). Au pied, `main` en orange : branche protégée.*
+*Ci-dessus (rendu reconstitué à partir du dessin du mod) :*
+
+> **Lire une barre en 10 secondes.** Imaginez une course entre deux coureurs : **votre consommation** et **le temps qui
+> passe** dans la fenêtre (5 h ou la semaine).
+> - Le **bleu**, c'est le chemin que les deux ont déjà fait ensemble.
+> - Si le **temps** a de l'avance, la suite est **verte** : vous consommez moins vite que prévu, tout va bien.
+>   *Semaine 22 %* : 22 % du quota utilisé alors que 40 % de la semaine est passée.
+> - Si **votre consommation** a de l'avance, la suite est **orange**, puis **rouge** si l'écart devient grand (ou dès 70 % /
+>   90 % du quota) : à ce rythme, vous atteindrez la limite avant la remise à zéro. *Limite 5 h 53 %* : plus de la moitié
+>   consommée alors qu'à peine un quart des 5 h est écoulé.
+> - La barre du **cache** se vide avec le temps qu'il lui reste (orange sanguin = chaud) et passe au **bleu** juste avant
+>   de refroidir : envoyer un message avant évite de tout réécrire, donc de payer plus cher.
+> - Au pied, `main` en orange : vous êtes sur une branche protégée.
 
 **Le panneau** (`/sonar`) : tout le détail, jauges comprises, avec les heures de remise à zéro, le budget par jour, le taux
 de lecture du cache, la branche et les fichiers modifiés, le coût et le fichier des relevés. Il se ferme par sa croix.
