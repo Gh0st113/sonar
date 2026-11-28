@@ -101,7 +101,7 @@ fichiers modifiés et coût. Il se ferme par sa croix.
 |---|---|
 | `/sonar` | ouvrir le détail |
 | `/sonar bandeau` | ajouter le bandeau |
-| `/sonar bandeau off` | retirer le bandeau |
+| `/sonar bandeau off` | retirer le bandeau (dans l’appli de bureau, sa croix en haut à droite fait pareil) |
 | `/sonar masquer` / `/sonar afficher` | tout cacher / tout réafficher |
 
 ## Questions fréquentes
