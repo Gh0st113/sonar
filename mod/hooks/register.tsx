@@ -424,7 +424,6 @@ async function bandeau($: EngineInterface, e: RenderInput) {
 // Le store d'abord : s'il refuse, rien ne change à l'écran (pas de bandeau fermé qui reviendrait à la session suivante).
 async function choisirBandeau($: EngineInterface, oui: boolean) {
   await $.store.set('bandeau', oui)
-  await $.store.delete('emplacement')
   await update($, avecBandeau, () => oui)
   await update($, masque, () => false)
 }
@@ -465,11 +464,10 @@ export const register: Register = (on, options) => {
         description: cfg.langue === 'fr' ? 'Sonar : détail complet, bandeau, durée du cache, masquer / afficher' : 'Sonar: full detail, banner, cache lifetime, hide / show',
         argumentHint: cfg.langue === 'fr' ? '[bandeau | bandeau off | ttl 5m|1h|auto | masquer | afficher]' : '[banner | banner off | ttl 5m|1h|auto | hide | show]',
       })
-      // Avant la 0.8.0, le store gardait un emplacement : « bandeau » vaut bandeau actif, un autre le pied seul.
+      // Le choix de /sonar bandeau, gardé d'une session à l'autre. L'emplacement des versions d'avant la 0.8.0 n'est plus
+      // lu depuis la 0.9.0 : sans choix gardé, l'option du plugin décide.
       const garde = await $.store.get('bandeau')
-      const ancien = await $.store.get('emplacement')
       if (typeof garde === 'boolean') await update($, avecBandeau, () => garde)
-      else if (typeof ancien === 'string') await update($, avecBandeau, () => ancien === 'bandeau')
       const ttlGarde = await $.store.get('ttl')
       if (ttlGarde === '5m' || ttlGarde === '1h') await update($, ttl, () => ttlGarde)
       const id = await sansErreur(() => $.env.get('CLAUDE_CODE_ACCOUNT_UUID'))

@@ -522,22 +522,22 @@ test('pied, indice, ligne : plus des choix de /sonar (aide affichée) ; ligne d�
   expect(statuts).toBe(0)
 })
 
-test('choix gardé d’une version d’avant : emplacement « bandeau » → bandeau actif ; un autre → pied seul', FR, async ($, on) => {
+// 0.9.0 : l'emplacement gardé par les versions d'avant la 0.8.0 n'est plus lu (annoncé dans la release v0.9.0).
+test('ancien emplacement « bandeau » d’avant la 0.8.0 : plus lu, pied seul', FR, async ($, on) => {
   moteur(on, { store: { emplacement: 'bandeau' } })
-  await demarrer($)
-  const ui = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /^Limite 5 h/ }))).toBeDefined()
-  await ui.unmount()
-  expect(await commande($, '')).toContain('Sonar : pied + bandeau')
-})
-
-test('choix gardé d’une version d’avant : emplacement « indice » → pied seul, même avec l’option bandeau', { options: { ...FR.options, banner: true } }, async ($, on) => {
-  moteur(on, { store: { emplacement: 'indice' } })
   await demarrer($)
   const ui = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
   expect((await ui.find({ type: 'Text' }))?.text).toBe('(moteur)')
   await ui.unmount()
-  expect(await pied($, 'desktop')).toBe('1,23 $ · ⎇ x')
+  expect(await commande($, '')).toContain('Sonar : pied, ')
+})
+
+test('ancien emplacement « indice » avec l’option bandeau : l’option décide, bandeau actif', { options: { ...FR.options, banner: true } }, async ($, on) => {
+  moteur(on, { store: { emplacement: 'indice' } })
+  await demarrer($)
+  const ui = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Limite 5 h/ })).toBeDefined()
+  await ui.unmount()
 })
 
 test('git en panne ou hors dépôt : pas de branche, le reste s’affiche', FR, async ($, on) => {
@@ -680,11 +680,11 @@ test('options : anglais, segments choisis (« context » ignoré), bandeau actif
   expect(await commande($, 'banner')).toBe('Banner shown: limits and cache above the prompt, cost and branch in the footer.')
 })
 
-test('ancienne option placement = banner : bandeau actif', { options: { ...FR.options, placement: 'banner' } }, async ($, on) => {
+test('ancienne option placement = banner : plus lue (0.9.0), pied seul', { options: { ...FR.options, placement: 'banner' } }, async ($, on) => {
   moteur(on)
   await demarrer($)
   const ui = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /^Limite 5 h/ })).toBeDefined()
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('(moteur)')
   await ui.unmount()
 })
 
@@ -863,7 +863,7 @@ test('relevé gardé : une session sans compte connu (terminal) n’écrase pas 
 // Issue #37 : une croix pour fermer le bandeau depuis le bandeau lui-même, sur le bureau seulement.
 test('bandeau : la croix du bureau le ferme comme « bandeau off », le dit en toast, le choix est gardé ; pas de croix au terminal', FR, async ($, on) => {
   moteur(on, { storeLibre: true })
-  const store = storeVisible(on, { emplacement: 'bandeau' })
+  const store = storeVisible(on)
   const toasts: string[] = []
   on('ui.toast', (_, e) => {
     toasts.push(e.text)
@@ -899,7 +899,6 @@ test('bandeau : la croix du bureau le ferme comme « bandeau off », le dit en t
   expect(await pied($, 'desktop')).toBe('1,23 $ · ⎇ x')
   expect(toasts).toEqual(['Bandeau retiré. /sonar bandeau pour le rouvrir.'])
   expect(store.bandeau).toBe(false)
-  expect('emplacement' in store).toBe(false)
   // Rouvert par la commande, la croix revient.
   await commande($, 'bandeau')
   const rouvert = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })

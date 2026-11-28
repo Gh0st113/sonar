@@ -126,14 +126,14 @@ inconnue ; ils s'affichent sans âge et cèdent à tout relevé gardé.
 | `/sonar ttl 5m` / `1h` / `auto` | durée de vie du cache ; `auto` la déduit |
 | `/sonar masquer` / `afficher` (`hide` / `show`) | masquer pied et bandeau / les réafficher ; `/sonar bandeau` réaffiche aussi |
 
-Le choix du bandeau et une `ttl` forcée sont gardés d'une session à l'autre ; l'emplacement choisi avant la 0.8.0
-est repris (`bandeau` → bandeau actif, les autres → pied seul).
+Le choix du bandeau et une `ttl` forcée sont gardés d'une session à l'autre. Depuis la 0.9.0, l'emplacement choisi
+avant la 0.8.0 n'est plus repris : sans choix gardé, l'option `banner` décide (`/sonar bandeau` pour rouvrir le bandeau).
 
 ## Options
 
 Dans `settings.json`, sous `pluginConfigs["sonar@sonar-mods"].options` (la clé est `<plugin>@<catalogue>` une fois installé ; ou le menu de configuration quand l'hôte en a un) :
 `language` (`auto` / `en` / `fr`), `clock` (`auto` / `24h` / `12h`), `banner` (`true` : bandeau actif par défaut ; l'ancienne
-option `placement` à `banner` vaut aussi), `segments` (séparés par des virgules :
+option `placement` n'est plus lue depuis la 0.9.0), `segments` (séparés par des virgules :
 `quotas,cache,repo,cost`), `paceWarn`, `paceAlert`, `quotaWarn`, `quotaAlert`, `protectedBranches`.
 Une valeur invalide revient à sa valeur par défaut ; `contextWarn`, `contextAlert` et le segment `context` des versions
 précédentes sont ignorés.

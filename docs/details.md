@@ -124,14 +124,14 @@ without an age and give way to any kept reading.
 | `/sonar ttl 5m` / `1h` / `auto` | prompt cache lifetime; `auto` infers it |
 | `/sonar hide` / `show` (`masquer` / `afficher`) | hide footer and banner / bring them back; `/sonar banner` brings them back too |
 
-The banner choice and a forced `ttl` are kept across sessions; a placement chosen before 0.8.0 is carried over
-(`banner` → banner on, the others → footer only).
+The banner choice and a forced `ttl` are kept across sessions. Since 0.9.0, a placement chosen before 0.8.0 is no
+longer carried over: without a saved choice, the `banner` option decides (`/sonar banner` to bring the banner back).
 
 ## Options
 
 Set in `settings.json` under `pluginConfigs["sonar@sonar-mods"].options` (the key is `<plugin>@<marketplace>` once installed; or the config menu where the host has one):
 `language` (`auto` / `en` / `fr`), `clock` (`auto` / `24h` / `12h`), `banner` (`true`: banner on by default; the old
-`placement` option set to `banner` works too), `segments` (comma-separated:
+`placement` option is no longer read since 0.9.0), `segments` (comma-separated:
 `quotas,cache,repo,cost`), `paceWarn`, `paceAlert`, `quotaWarn`, `quotaAlert`, `protectedBranches`.
 An invalid value falls back to its default; `contextWarn`, `contextAlert` and the `context` segment of earlier versions
 are ignored.
