@@ -346,8 +346,38 @@ async function bandeau($: EngineInterface, e: RenderInput) {
   const u = $.ui.resolve(e)
   const Svg = svgDe(u, e.surface)
   if (!Svg) return phrase(u, js)
-  const { Box } = u
-  return <Box flexDirection="row" flexWrap="wrap" alignItems="stretch" columnGap={3} rowGap={1}>{js.map(el => bloc(u, el, Svg, true))}</Box>
+  const { Box, Button } = u
+  const bureau = e.surface === 'desktop'
+  const jauges = <Box flexDirection="row" flexWrap="wrap" alignItems="stretch" {...(bureau ? { flexGrow: 1, flexShrink: 1, minWidth: 0 } : {})} columnGap={3} rowGap={1}>{js.map(el => bloc(u, el, Svg, true))}</Box>
+  // La croix (issue #37), sur le bureau seulement : en haut à droite, loin de la saisie juste dessous, à part des jauges
+  // (elles se partagent le reste de la rangée et passent à la ligne sans elle). `role="dismiss"` : l'appli y dessine
+  // sa propre croix au bord de la zone, le libellé en est le nom. `minWidth={0}` : à côté de la croix, la rangée des jauges
+  // rétrécit au lieu de garder la largeur de ses dessins (2000 px).
+  if (!bureau) return jauges
+  const t = textes(cfg.langue)
+  return (
+    <Box flexDirection="row" alignItems="flex-start" columnGap={2}>
+      {jauges}
+      <Button key="fermer" label={t.fermer} role="dismiss" plain dimColor onPress={async () => {
+        // Une écriture refusée : le bandeau reste, sans toast (rien d'annoncé qui ne soit fait).
+        try {
+          await choisirBandeau($, false)
+        } catch {
+          return
+        }
+        $.ui.toast(t.bandeauFerme)
+      }} />
+    </Box>
+  )
+}
+
+// Bandeau retiré, par « /sonar bandeau off » ou par sa croix : choix gardé dans le store, pour les sessions suivantes.
+// Le store d'abord : s'il refuse, rien ne change à l'écran (pas de bandeau fermé qui reviendrait à la session suivante).
+async function choisirBandeau($: EngineInterface, oui: boolean) {
+  await $.store.set('bandeau', oui)
+  await $.store.delete('emplacement')
+  await update($, avecBandeau, () => oui)
+  await update($, masque, () => false)
 }
 
 // Sous le détail (panneau ou réponse de /sonar) : bandeau ou non, durée du cache, fichier des relevés.
@@ -490,10 +520,7 @@ export const register: Register = (on, options) => {
     }
     if (c.bandeau !== undefined) {
       const oui = Boolean(c.bandeau)
-      await update($, avecBandeau, () => oui)
-      await $.store.set('bandeau', oui)
-      await $.store.delete('emplacement')
-      await update($, masque, () => false)
+      await choisirBandeau($, oui)
       return { text: oui ? t.bandeauOui : t.bandeauNon }
     }
     if (c.ttl) {

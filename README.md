@@ -100,7 +100,7 @@ Close it with its cross.
 |---|---|
 | `/sonar` | open the details |
 | `/sonar banner` | add the banner |
-| `/sonar banner off` | remove the banner |
+| `/sonar banner off` | remove the banner (in the desktop app, its × top right does the same) |
 | `/sonar hide` / `/sonar show` | hide everything / show it again |
 
 ## FAQ

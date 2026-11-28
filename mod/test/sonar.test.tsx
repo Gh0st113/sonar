@@ -402,7 +402,8 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   const colonnes = boites.filter(b => b.props.width === '30%')
   expect(colonnes.map(b => [b.props.flexGrow, b.props.minWidth, b.props.justifyContent])).toEqual([[1, 24, 'space-between'], [1, 24, 'space-between']])
   expect(boites.find(b => b.props.flexWrap === 'wrap')?.props.alignItems).toBe('stretch')
-  expect(await bureau.find({ type: 'Button' })).toBeUndefined()
+  // Un seul bouton : la croix de fermeture (test dédié plus bas).
+  expect(await bureau.findAll({ type: 'Button' })).toHaveLength(1)
   // Branche et coût sont au pied, plus dans le bandeau.
   expect(await bureau.find({ type: 'Text', text: /branche|coût|1,23/ })).toBeUndefined()
   await bureau.unmount()
@@ -755,6 +756,75 @@ test('relevé gardé : une session sans compte connu (terminal) n’écrase pas 
   // Session froide : toujours le relevé du compte A (87 %), pas les 30 % de la session sans compte.
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
   expect(await commande($, '')).toMatch(/Limite 5 h ≥ 87 % \(il y a 2 h, reset /)
+})
+
+// Issue #37 : une croix pour fermer le bandeau depuis le bandeau lui-même, sur le bureau seulement.
+test('bandeau : la croix du bureau le ferme comme « bandeau off », le dit en toast, le choix est gardé ; pas de croix au terminal', FR, async ($, on) => {
+  const store: Record<string, unknown> = { emplacement: 'bandeau' }
+  moteur(on, { storeLibre: true })
+  on('store.get' as never, ((_: unknown, e: { key: string }) => ({ value: store[e.key] })) as never)
+  on('store.set' as never, ((_: unknown, e: { key: string; value: unknown }) => {
+    store[e.key] = e.value
+    return { value: undefined }
+  }) as never)
+  on('store.delete' as never, ((_: unknown, e: { key: string }) => {
+    delete store[e.key]
+    return { value: undefined }
+  }) as never)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  await demarrer($)
+  await commande($, 'bandeau')
+  // Terminal : le texte seul, sans bouton. VS Code a le Svg (jauges dessinées) mais pas la croix : bureau seulement.
+  const terminal = await $.ui.mount({ ...BANDEAU, surface: 'terminal' })
+  expect(await terminal.find({ type: 'Button' })).toBeUndefined()
+  await terminal.unmount()
+  const vscode = await $.ui.mount({ ...BANDEAU, surface: 'vscode' })
+  expect((await vscode.findAll({ type: 'Svg' } as never)).length).toBeGreaterThan(0)
+  expect(await vscode.find({ type: 'Button' })).toBeUndefined()
+  await vscode.unmount()
+  // Bureau : une seule croix, le bouton de fermeture de la zone (l'appli le pose à son bord), discrète, nommée.
+  const bureau = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
+  const boutons = await bureau.findAll({ type: 'Button' }) as { props: { role?: string; label?: string; dimColor?: boolean; plain?: boolean } }[]
+  expect(boutons.map(b => [b.props.role, b.props.label, b.props.dimColor, b.props.plain])).toEqual([['dismiss', 'Fermer le bandeau', true, true]])
+  // La croix reste à part des jauges : une rangée [jauges | croix], la croix en haut, les jauges prennent la place.
+  const rangees = await bureau.findAll({ type: 'Box' }) as { props: { flexWrap?: unknown; flexGrow?: unknown; alignItems?: unknown; flexDirection?: unknown } }[]
+  const rangeeJauges = rangees.find(b => b.props.flexWrap === 'wrap')?.props as { flexGrow?: unknown; minWidth?: unknown } | undefined
+  expect([rangeeJauges?.flexGrow, rangeeJauges?.minWidth]).toEqual([1, 0])
+  expect(rangees.some(b => b.props.flexDirection === 'row' && b.props.alignItems === 'flex-start')).toBe(true)
+  await bureau.press({ key: 'fermer' })
+  await bureau.unmount()
+  // Fermé : la zone revient au moteur, le pied reste, un toast dit comment le rouvrir, le choix est dans le store.
+  const ferme = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
+  expect((await ferme.find({ type: 'Text' }))?.text).toBe('(moteur)')
+  await ferme.unmount()
+  expect(await pied($, 'desktop')).toBe('1,23 $ · ⎇ x')
+  expect(toasts).toEqual(['Bandeau retiré. /sonar bandeau pour le rouvrir.'])
+  expect(store.bandeau).toBe(false)
+  expect('emplacement' in store).toBe(false)
+  // Rouvert par la commande, la croix revient.
+  await commande($, 'bandeau')
+  const rouvert = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
+  expect(await rouvert.find({ type: 'Button' })).toBeDefined()
+  await rouvert.unmount()
+})
+
+test('bandeau en anglais : croix nommée et toast en anglais', { options: { language: 'en', clock: '24h', banner: true } }, async ($, on) => {
+  moteur(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  await demarrer($)
+  const bureau = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
+  expect(((await bureau.find({ type: 'Button' })) as { props: { label?: string } } | undefined)?.props.label).toBe('Close the banner')
+  await bureau.press({ key: 'fermer' })
+  await bureau.unmount()
+  expect(toasts).toEqual(['Banner removed. /sonar banner to bring it back.'])
 })
 
 // Session chaude silencieuse (issue #35) : une autre session écrit un relevé plus récent dans le store partagé.
