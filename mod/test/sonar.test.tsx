@@ -25,6 +25,11 @@ const BANDEAU = {
   plugin: 'sonar', component: 'AbovePrompt',
   props: { hasSurvey: false, isWorking: false, maxRows: 4, bodyColumns: 120, scroll: { offset: 0, bodyRows: 4 }, view: {} },
 } as const
+// Chaque <rect> d'une jauge : position et largeur (en % ou en px), couleur, masque (la fente).
+const rects = (s: string) => [...s.matchAll(/<rect ([^>]*)\/>/g)].map(([, a]) => {
+  const n = (k: string) => Number((new RegExp(`(?:^| )${k}="([\\d.]+)%?"`).exec(a!) ?? [])[1] ?? 0)
+  return { x: n('x'), w: n('width'), fill: /fill="([^"]+)"/.exec(a!)?.[1], masque: a!.includes('mask=') }
+})
 const INDICE = { plugin: 'sonar', component: 'PromptHint', props: { isDraft: false, isWorking: false, hint: '? for shortcuts' } } as const
 const PANNEAU = {
   plugin: 'sonar', component: 'Pane', requestId: 'sonar',
@@ -111,7 +116,7 @@ test('pied : branche protégée en orange, les limites (5 h, semaine) jamais mê
   expect(await ui.find({ type: 'Text', text: /rapide|80/ })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: /95/ })).toBeUndefined()
   await ui.unmount()
-  expect(await commande($, '')).toContain('semaine 95 %')
+  expect(await commande($, '')).toContain('Semaine 95 %')
 })
 
 test('/sonar : le panneau s’ouvre (jauges sur le bureau, texte sur le terminal) ; sinon le détail en texte', FR, async ($, on) => {
@@ -121,8 +126,8 @@ test('/sonar : le panneau s’ouvre (jauges sur le bureau, texte sur le terminal
   expect(r).not.toContain('semaine')
   expect(r).toContain('Sonar : pied')
   const bureau = await $.ui.mount({ ...PANNEAU, surface: 'desktop' })
-  expect((await bureau.find({ type: 'Text', text: /^semaine/ }))?.text).toMatch(/^semaine 41 % \(20 %\/j, remise \S+ \d\d:\d\d\)$/)
-  expect((await bureau.find({ type: 'Svg' } as never) as { props?: { alt?: string } } | undefined)?.props?.alt).toBe('5 h 23 %')
+  expect((await bureau.find({ type: 'Text', text: /^Semaine/ }))?.text).toMatch(/^Semaine 41 % \(20 %\/j, reset \S+ \d\d:\d\d\)$/)
+  expect((await bureau.find({ type: 'Svg' } as never) as { props?: { alt?: string } } | undefined)?.props?.alt).toBe('Limite 5 h 23 %')
   expect(await bureau.find({ type: 'Text', text: /ctx|contexte/ })).toBeUndefined()
   expect((await bureau.find({ type: 'Text', text: /Sonar : pied/ }))?.text).toContain('durée du cache inconnue')
   await bureau.unmount()
@@ -136,12 +141,41 @@ test('/sonar sans panneau placé : une ligne par élément, sans contexte ni anc
   await demarrer($)
   const r = await commande($, '')
   const [l5, l7, branche, cout] = r.split('\n')
-  expect(l5).toMatch(/^5 h 23 % \(remise \d\d:\d\d\)$/)
-  expect(l7).toMatch(/^semaine 41 % \(20 %\/j, remise \S+ \d\d:\d\d\)$/)
+  expect(l5).toMatch(/^Limite 5 h 23 % \(reset \d\d:\d\d\)$/)
+  expect(l7).toMatch(/^Semaine 41 % \(20 %\/j, reset \S+ \d\d:\d\d\)$/)
   expect(branche).toBe('branche feat/x (projet-a, 2 modifiés)')
   expect(cout).toBe('coût 1,23 $')
   expect(r).not.toMatch(/ctx|contexte|undefined|NaN/)
   expect(r).not.toMatch(SYMBOLES)
+})
+
+test('jauge du cache chaud : orange sanguin, bleue sur les 20 derniers % de sa durée de vie ; froid, piste vide', FR, async ($, on) => {
+  const horloge = moteur(on)
+  on('turn.step', async function* (_, e) {
+    return {
+      turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn' as const,
+      usage: { input_tokens: 4, output_tokens: 1, cache_read_input_tokens: 92, cache_creation_input_tokens: 4, model: 'claude-opus-5-5' },
+    }
+  })
+  await demarrer($)
+  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', messageCount: 3 })) { /* rien */ }
+  await commande($, 'bandeau')
+  const barre = async () => {
+    const ui = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
+    const s = (await ui.findAll({ type: 'Svg' } as never) as { props?: { source?: string; alt?: string } }[]).map(x => x.props ?? {}).find(x => x.alt?.startsWith('Cache'))
+    const texte = (await ui.find({ type: 'Text', text: /^(chaud|froid)$/ }))?.props.color
+    await ui.unmount()
+    return { texte, barre: rects(s?.source ?? '').slice(1) }
+  }
+  // Durée de vie encore inconnue : 5 min au moins. 3 min plus tard, 40 % restent : orange sanguin, « chaud » aussi.
+  await horloge.advance(3 * 60_000)
+  expect(await barre()).toEqual({ texte: '#d9480f', barre: [{ x: 0, w: 40, fill: '#d9480f', masque: false }] })
+  // 4 min 30 : 10 % restent, sous le seuil des 20 % : bleu, « bientôt froid ».
+  await horloge.advance(90_000)
+  expect(await barre()).toEqual({ texte: '#5b8def', barre: [{ x: 0, w: 10, fill: '#5b8def', masque: false }] })
+  // Au-delà, le cache n'est plus chaud : plus de barre colorée, « froid » garde la couleur du thème.
+  await horloge.advance(H)
+  expect(await barre()).toEqual({ texte: 'warning', barre: [] })
 })
 
 test('cache : la réponse du fil principal compte, celle d’un sous-agent non ; froid après 1 h, alors au pied', FR, async ($, on) => {
@@ -160,7 +194,7 @@ test('cache : la réponse du fil principal compte, celle d’un sous-agent non ;
   for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'claude-haiku-5-5', messageCount: 1, agentId: 'a1' })) { /* rien */ }
   // Cache chaud : 🔥 devant le coût ; le détail (durée de vie encore inconnue : « au moins ») dans /sonar.
   expect(await pied($, 'desktop')).toBe('🔥 1,23 $ · ⎇ x')
-  expect(await commande($, '')).toMatch(/cache chaud \(92 % relu, au moins jusqu'à \d\d:\d\d\)/)
+  expect(await commande($, '')).toMatch(/Cache chaud \(92 % relu, au moins jusqu'à \d\d:\d\d\)/)
   await horloge.advance(H + 60_000)
   // Froid : ❄️, en orange.
   expect(await pied($, 'desktop')).toBe('❄️ 1,23 $ · ⎇ x')
@@ -168,23 +202,23 @@ test('cache : la réponse du fil principal compte, celle d’un sous-agent non ;
   const ui = await $.ui.mount({ ...PIED, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /^❄️ 1,23 \$$/ }))?.props.color).toBe('warning')
   await ui.unmount()
-  expect(await commande($, '')).toContain('cache froid')
+  expect(await commande($, '')).toContain('Cache froid')
   // Bandeau actif : le cache y passe, le pied garde coût et branche sans l'icône ; retiré, l'icône revient.
   expect(await commande($, 'bandeau')).toBe('Bandeau affiché : quotas et cache au-dessus de la saisie, coût et branche au pied.')
   expect(await pied($, 'desktop')).toBe('1,23 $ · ⎇ x')
   expect(await pied($, 'terminal')).toBe('1,23 $ · ⎇ x')
   const haut = await $.ui.mount({ ...BANDEAU, surface: 'terminal' })
-  expect((await haut.find({ type: 'Text', text: /^5 h/ }))?.text).toMatch(/ {3}cache froid$/)
+  expect((await haut.find({ type: 'Text', text: /^Limite 5 h/ }))?.text).toMatch(/ {3}Cache froid$/)
   await haut.unmount()
-  // Sur le bureau, la jauge du cache (sans ligne de temps) a la hauteur des quotas : les barres sont alignées.
+  // Sur le bureau, la jauge du cache (sans temps écoulé) a la hauteur des quotas, chacune dans sa colonne.
   const bureau = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
   const svgs = (await bureau.findAll({ type: 'Svg' } as never) as { props?: { source?: string; height?: number; alt?: string } }[]).map(s => s.props ?? {})
+  const colonnes = (await bureau.findAll({ type: 'Box' }) as { props: { width?: unknown } }[]).filter(b => b.props.width === '30%')
   await bureau.unmount()
-  expect(svgs.map(s => s.alt)).toEqual(['5 h 23 %', 'semaine 41 %', 'cache froid'])
-  expect(svgs.map(s => s.height)).toEqual([12, 12, 12])
-  const yBarre = (s: string) => [...s.matchAll(/<rect y="(\d+)"/g)].map(m => Number(m[1]))
-  expect(yBarre(svgs[2]!.source ?? '')).toEqual(yBarre(svgs[0]!.source ?? '').slice(0, 1))
-  expect(svgs[2]!.source).toContain('viewBox="0 0 120 12"')
+  expect(svgs.map(s => s.alt)).toEqual(['Limite 5 h 23 %', 'Semaine 41 %', 'Cache froid'])
+  expect(svgs.map(s => s.height)).toEqual([8, 8, 8])
+  expect(colonnes).toHaveLength(3)
+  expect(svgs[2]!.source).not.toMatch(/#5b8def|mask/)
   expect(await commande($, 'bandeau off')).toBe('Bandeau retiré : le pied seul.')
   expect(await pied($, 'desktop')).toBe('❄️ 1,23 $ · ⎇ x')
 })
@@ -249,7 +283,7 @@ test('session ouverte avant le mod : l’état du cache vient de son journal, sa
   await attendre()
   // Réponse d'il y a 10 min qui a écrit sur 1 h : chaud, durée déduite du journal.
   const r = await commande($, '')
-  expect(r).toMatch(/cache chaud \(90 % relu, jusqu'à \d\d:\d\d\)/)
+  expect(r).toMatch(/Cache chaud \(90 % relu, jusqu'à \d\d:\d\d\)/)
   expect(r).toContain('durée du cache 1h')
   expect(await pied($, 'desktop')).toBe('🔥 1,23 $')
 })
@@ -260,7 +294,7 @@ test('session ouverte avant le mod : le dossier déduit du dossier courant, sans
   const vu = projets(on, { [`${PROJETS}/C--Code-projet-a/${SESSION}.jsonl`]: reponseJsonl(T0 - 10 * 60_000) }, {}, 'C:\\Code\\projet-a')
   await demarrer($)
   await attendre()
-  expect(await commande($, '')).toMatch(/cache chaud/)
+  expect(await commande($, '')).toMatch(/Cache chaud/)
   expect(vu.list).toBe(0)
 })
 
@@ -284,7 +318,7 @@ test('journal de plus de 4 Mio, Linux / macOS : sa fin lue par tail, état compl
   await demarrer($)
   await attendre()
   const r = await commande($, '')
-  expect(r).toMatch(/cache chaud \(90 % relu, jusqu'à \d\d:\d\d\)/)
+  expect(r).toMatch(/Cache chaud \(90 % relu, jusqu'à \d\d:\d\d\)/)
   expect(r).toContain('durée du cache 1h')
   expect(argvTail).toEqual(['tail', '-c', String(3 * 1024 * 1024), '--', f])
 })
@@ -341,39 +375,33 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   await $.session.measure({ ...MESURE, rateLimits: [QUOTAS[0]!, { ...QUOTAS[1]!, percentUsed: 90 }] })
   await commande($, 'bandeau')
   const bureau = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
-  expect((await bureau.find({ type: 'Text', text: /^semaine/ }))?.text).toMatch(/^semaine 90 % \(.+\)$/)
-  expect((await bureau.find({ type: 'Text', text: /^90 %$/ }))?.props.color).toBe('error')
+  expect((await bureau.find({ type: 'Text', text: /^Semaine/ }))?.text).toMatch(/^Semaine 90 % \(.+\)$/)
+  // Une couleur par jauge, la même pour la valeur et le bout de la barre : rouge en alerte, vert pour un quota à l'heure.
+  expect((await bureau.find({ type: 'Text', text: /^90 %$/ }))?.props.color).toBe('#e5484d')
+  expect((await bureau.find({ type: 'Text', text: /^23 %$/ }))?.props.color).toBe('#3fa66b')
   const svg = await bureau.find({ type: 'Svg' } as never) as { props?: { source?: string } } | undefined
   expect(svg?.props?.source).toMatch(/^<svg [^>]*>.*<\/svg>$/)
-  // Ligne de temps au-dessus de chaque quota, comme UI+ : grise jusqu'où usage et temps concordent, puis verte quand le
-  // temps est devant (5 h : 23 % pour 60 % écoulé), orange quand l'usage est devant, rouge s'il est en alerte (semaine).
-  const svgs = (await bureau.findAll({ type: 'Svg' } as never) as { props?: { source?: string; height?: number } }[]).map(s => s.props ?? {})
-  // Chaque <rect> : ses attributs numériques et sa couleur.
-  const rects = (s: string) => [...s.matchAll(/<rect ([^>]*)\/>/g)].map(([, a]) => {
-    const n = (k: string) => Number((new RegExp(`(?:^| )${k}="([\\d.]+)"`).exec(a!) ?? [])[1] ?? 0)
-    return { x: n('x'), y: n('y'), w: n('width'), h: n('height'), fill: /fill="([^"]+)"/.exec(a!)?.[1], pale: a!.includes('fill-opacity') }
-  })
-  for (const [i, couleur] of [[0, '#3fa66b'], [1, '#e5484d']] as const) {
-    const r = rects(svgs[i]!.source ?? '')
-    const ligneTemps = r.filter(x => x.h === 3)
-    const gris = ligneTemps.find(x => x.fill === '#888' && !x.pale)
-    const teinte = ligneTemps.find(x => x.fill !== '#888')
-    const barre = r.find(x => x.h === 6 && !x.pale) ?? r.find(x => x.h === 6 && x.w < 120)
-    // Gris de 0 à min(usage, temps), teinte de là jusqu'au max ; l'usage est la barre.
-    expect(teinte?.fill).toBe(couleur)
-    expect(teinte?.x).toBe(gris?.w ?? 0)
-    // Temps devant (vert) : le gris s'arrête à l'usage, la teinte va au temps ; usage devant : la teinte finit à l'usage.
-    const usage = barre!.w
-    const gw = gris?.w ?? 0
-    const bout = teinte!.x + teinte!.w
-    if (couleur === '#3fa66b') expect([gw, bout > usage]).toEqual([usage, true])
-    else expect([bout, gw < usage]).toEqual([usage, true])
-    // Géométrie : ligne en haut (y 0), 2 px d'écart, barre dessous, hauteur annoncée = viewBox.
-    expect(ligneTemps.every(x => x.y === 0)).toBe(true)
-    expect(barre!.y - 3).toBe(2)
-    expect(svgs[i]!.height).toBe(12)
-    expect(svgs[i]!.source).toContain('viewBox="0 0 120 12"')
+  // Une barre par quota : bleue de 0 jusqu'où usage et temps concordent, puis colorée jusqu'au plus avancé des deux, verte
+  // quand le temps est devant (5 h : 23 % pour 60 % écoulé), orange quand l'usage est devant, rouge en alerte (semaine :
+  // 90 % pour 57,1 %). Après la piste, la couleur va de 0 au bout et le bleu par-dessus : la jonction reste nette.
+  const svgs = (await bureau.findAll({ type: 'Svg' } as never) as { props?: { source?: string; height?: number; width?: number } }[]).map(s => s.props ?? {})
+  expect(svgs).toHaveLength(2)
+  const [v5h, vSem] = [svgs[0]!.source ?? '', svgs[1]!.source ?? '']
+  expect(rects(v5h).slice(1)).toEqual([{ x: 0, w: 60, fill: '#3fa66b', masque: false }, { x: 0, w: 23, fill: '#5b8def', masque: false }])
+  expect(rects(vSem).slice(1)).toEqual([{ x: 0, w: 90, fill: '#e5484d', masque: false }, { x: 0, w: 57.1, fill: '#5b8def', masque: false }])
+  for (const s of [v5h, vSem]) expect(s).not.toMatch(/mask|#d4a017/)
+  // Largeur : celle de la colonne (pas de `width` : le dessin, en %, est borné par la place) ; une seule hauteur.
+  for (const s of svgs) {
+    expect([s.width, s.height]).toEqual([undefined, 8])
+    expect(s.source).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="2000" height="8">/)
+    expect(s.source).not.toContain('viewBox')
   }
+  // Un texte qui passe à la ligne ne décale pas sa barre : chaque barre est posée en bas de sa colonne, les colonnes d'une
+  // rangée ont la même hauteur (vu le 28/11 : « semaine … remise dim. » sur deux lignes poussait sa barre plus bas).
+  const boites = await bureau.findAll({ type: 'Box' }) as { props: { width?: unknown; flexGrow?: unknown; minWidth?: unknown; justifyContent?: unknown; alignItems?: unknown; flexWrap?: unknown } }[]
+  const colonnes = boites.filter(b => b.props.width === '30%')
+  expect(colonnes.map(b => [b.props.flexGrow, b.props.minWidth, b.props.justifyContent])).toEqual([[1, 24, 'space-between'], [1, 24, 'space-between']])
+  expect(boites.find(b => b.props.flexWrap === 'wrap')?.props.alignItems).toBe('stretch')
   expect(await bureau.find({ type: 'Button' })).toBeUndefined()
   // Branche et coût sont au pied, plus dans le bandeau.
   expect(await bureau.find({ type: 'Text', text: /branche|coût|1,23/ })).toBeUndefined()
@@ -383,24 +411,47 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 65 }, QUOTAS[1]!] })
   const avance = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
   const s5h = ((await avance.findAll({ type: 'Svg' } as never))[0] as { props?: { source?: string } }).props?.source ?? ''
+  expect((await avance.find({ type: 'Text', text: /^65 %$/ }))?.props.color).toBe('#e0913a')
   expect(s5h).toContain('#e0913a')
   expect(s5h).not.toMatch(/#3fa66b|#e5484d/)
+  expect(rects(s5h).slice(1)).toEqual([{ x: 0, w: 65, fill: '#e0913a', masque: false }, { x: 0, w: 60, fill: '#5b8def', masque: false }])
   await avance.unmount()
+  // Niveau « attention » (72 % pour 60 %) : orange, texte et barre ; plus de jaune.
+  await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 72 }, QUOTAS[1]!] })
+  const attention = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
+  const sAtt = ((await attention.findAll({ type: 'Svg' } as never))[0] as { props?: { source?: string } }).props?.source ?? ''
+  expect((await attention.find({ type: 'Text', text: /^72 %$/ }))?.props.color).toBe('#e0913a')
+  await attention.unmount()
+  expect(sAtt).toContain('#e0913a')
+  expect(sAtt).not.toContain('#d4a017')
+  // Les seuils absolus l'emportent sur le rythme, même quand le bout de la barre est de la marge (longueurs inchangées) :
+  // 92 % pour 96 % écoulé, rouge ; semaine 70 % pour 85,7 % écoulé, orange.
+  await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 92, resetsAt: iso(T0 + 0.2 * H) }, { ...QUOTAS[1]!, percentUsed: 70, resetsAt: iso(T0 + 24 * H) }] })
+  const marge = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
+  const [sMarge, sSem70] = (await marge.findAll({ type: 'Svg' } as never) as { props?: { source?: string } }[]).map(s => s.props?.source ?? '')
+  expect((await marge.find({ type: 'Text', text: /^92 %$/ }))?.props.color).toBe('#e5484d')
+  expect((await marge.find({ type: 'Text', text: /^70 %$/ }))?.props.color).toBe('#e0913a')
+  await marge.unmount()
+  expect(rects(sMarge!).slice(1)).toEqual([{ x: 0, w: 96, fill: '#e5484d', masque: false }, { x: 0, w: 92, fill: '#5b8def', masque: false }])
+  expect(rects(sSem70!).slice(1)).toEqual([{ x: 0, w: 85.7, fill: '#e0913a', masque: false }, { x: 0, w: 70, fill: '#5b8def', masque: false }])
   await $.session.measure({ ...MESURE, rateLimits: [QUOTAS[0]!, { ...QUOTAS[1]!, percentUsed: 90 }] })
   const terminal = await $.ui.mount({ ...BANDEAU, surface: 'terminal' })
-  expect((await terminal.find({ type: 'Text', text: /^5 h/ }))?.text).toMatch(/^5 h 23 % \(remise \d\d:\d\d\) {3}semaine 90 % \(.+\)$/)
+  expect((await terminal.find({ type: 'Text', text: /^Limite 5 h/ }))?.text).toMatch(/^Limite 5 h 23 % \(reset \d\d:\d\d\) {3}Semaine 90 % \(.+\)$/)
+  // Au terminal, les clés de thème les plus proches : vert « success », rouge « error ».
+  expect((await terminal.find({ type: 'Text', text: /^23 %$/ }))?.props.color).toBe('success')
+  expect((await terminal.find({ type: 'Text', text: /^90 %$/ }))?.props.color).toBe('error')
   expect(await terminal.find({ type: 'Svg' } as never)).toBeUndefined()
   await terminal.unmount()
   expect(await pied($, 'terminal')).toBe('1,23 $ · ⎇ x')
   // Masquer cache le bandeau et le pied ; afficher remet les deux.
   await commande($, 'masquer')
   const cache = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
-  expect(await cache.find({ type: 'Text', text: /semaine/ })).toBeUndefined()
+  expect(await cache.find({ type: 'Text', text: /Semaine/ })).toBeUndefined()
   await cache.unmount()
   expect(await pied($, 'desktop')).toBe('')
   await commande($, 'afficher')
   const remis = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
-  expect(await remis.find({ type: 'Text', text: /semaine/ })).toBeDefined()
+  expect(await remis.find({ type: 'Text', text: /Semaine/ })).toBeDefined()
   await remis.unmount()
   expect(await pied($, 'desktop')).toBe('1,23 $ · ⎇ x')
   // Bandeau retiré : la zone revient au moteur, le pied reste ; « bandeau » pendant un masquage réaffiche tout.
@@ -413,7 +464,7 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   await commande($, 'bandeau')
   expect(await pied($, 'desktop')).toBe('1,23 $ · ⎇ x')
   const revenu = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
-  expect(await revenu.find({ type: 'Text', text: /semaine/ })).toBeDefined()
+  expect(await revenu.find({ type: 'Text', text: /Semaine/ })).toBeDefined()
   await revenu.unmount()
 })
 
@@ -437,7 +488,7 @@ test('choix gardé d’une version d’avant : emplacement « bandeau » → ban
   moteur(on, { store: { emplacement: 'bandeau' } })
   await demarrer($)
   const ui = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /^5 h/ }))).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /^Limite 5 h/ }))).toBeDefined()
   await ui.unmount()
   expect(await commande($, '')).toContain('Sonar : pied + bandeau')
 })
@@ -474,7 +525,7 @@ test('bandeau : rien de sonar tant qu’il n’est pas activé (ni image ni cadr
   // Bandeau affiché : les jauges, puis les autres mods ; sonar masqué : le moteur seul.
   await commande($, 'bandeau')
   const affiche = await vue()
-  expect(affiche.texte).toMatch(/^5 h/)
+  expect(affiche.texte).toMatch(/^Limite 5 h/)
   expect(affiche.svgs).toBeGreaterThan(0)
   await commande($, 'masquer')
   expect(await vue()).toEqual({ svgs: 0, texte: '(moteur)' })
@@ -506,7 +557,7 @@ test('quota remis à zéro pendant l’attente : écrit en toutes lettres au tic
   await demarrer($)
   await horloge.advance(2 * H + 60_000)
   expect(await pied($, 'desktop')).toBe('1,23 $')
-  expect(await commande($, '')).toContain('5 h remis à zéro')
+  expect(await commande($, '')).toContain('Limite 5 h remis à zéro')
 })
 
 test('options : anglais, segments choisis (« context » ignoré), bandeau actif par l’option', { options: { language: 'en', clock: '24h', segments: 'context,quotas,cost', banner: true } }, async ($, on) => {
@@ -514,7 +565,7 @@ test('options : anglais, segments choisis (« context » ignoré), bandeau actif
   await demarrer($)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BANDEAU, surface })
-    expect((await ui.find({ type: 'Text', text: /^5h/ }))?.text).toMatch(/^5h 23%/)
+    expect((await ui.find({ type: 'Text', text: /^5h/ }))?.text).toMatch(/^5h limit 23%/)
     expect(await ui.find({ type: 'Text', text: /cost|branch|ctx|34/ })).toBeUndefined()
     await ui.unmount()
   }
@@ -530,7 +581,7 @@ test('ancienne option placement = banner : bandeau actif', { options: { ...FR.op
   moteur(on)
   await demarrer($)
   const ui = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /^5 h/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Limite 5 h/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -629,7 +680,7 @@ test('journal des quotas : chemin choisi, ligne déjà écrite par une autre ses
   await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 30 }] })
   await attendre()
   // L'affichage n'en souffre pas.
-  expect(await commande($, '')).toContain('5 h 30 %')
+  expect(await commande($, '')).toContain('Limite 5 h 30 %')
 })
 
 // Session froide (issue #33) : le moteur ne donne les quotas qu'après la 1re réponse ; le dernier relevé gardé les remplace.
@@ -644,26 +695,27 @@ test('session froide : le dernier relevé d’une autre session s’affiche comm
   await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
   // Une session neuve, sans réponse : le relevé, marqué « ≥ ».
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
-  expect(await commande($, '')).toMatch(/5 h ≥ 23 % \(remise \d\d:\d\d\)\nsemaine ≥ 41 % \(remise /)
+  expect(await commande($, '')).toMatch(/Limite 5 h ≥ 23 % \(reset \d\d:\d\d\)\nSemaine ≥ 41 % \(reset /)
   await commande($, 'bandeau')
   const bureau = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
-  expect((await bureau.find({ type: 'Text', text: /^≥ 23 %$/ }))?.props.dimColor).toBe(true)
+  // Pâle, et dans la couleur de sa barre : sous les seuils, le bleu.
+  expect((await bureau.find({ type: 'Text', text: /^≥ 23 %$/ }))?.props).toMatchObject({ dimColor: true, color: '#5b8def' })
   await bureau.unmount()
   // La 1re réponse : la valeur vive, sans « ≥ ».
   await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 30 }, QUOTAS[1]!] })
   const r = await commande($, '')
-  expect(r).toContain('5 h 30 %')
+  expect(r).toContain('Limite 5 h 30 %')
   expect(r).not.toContain('≥')
 })
 
 test('session froide : relevé vieux de 2 h, son âge affiché ; la fenêtre 5 h se remet pendant l’attente, la semaine reste', FR, async ($, on) => {
   const horloge = moteur(on, { git: 'hors-depot', store: { releve: GARDE } })
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
-  expect(await commande($, '')).toMatch(/5 h ≥ 87 % \(il y a 2 h, remise \d\d:\d\d\)\nsemaine ≥ 47 % \(il y a 2 h, remise /)
+  expect(await commande($, '')).toMatch(/Limite 5 h ≥ 87 % \(il y a 2 h, reset \d\d:\d\d\)\nSemaine ≥ 47 % \(il y a 2 h, reset /)
   await horloge.advance(H + 60_000)
   const r = await commande($, '')
-  expect(r).not.toContain('5 h')
-  expect(r).toMatch(/semaine ≥ 47 % \(il y a 3 h, remise /)
+  expect(r).not.toContain('Limite 5 h')
+  expect(r).toMatch(/Semaine ≥ 47 % \(il y a 3 h, reset /)
 })
 
 test('session froide : relevé d’un autre compte, rien', FR, async ($, on) => {
@@ -671,7 +723,7 @@ test('session froide : relevé d’un autre compte, rien', FR, async ($, on) => 
   mock.env(on, { CLAUDE_CODE_ACCOUNT_UUID: 'compte-a' })
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
   const r = await commande($, '')
-  expect(r).not.toContain('5 h')
+  expect(r).not.toContain('Limite 5 h')
   expect(r).not.toContain('semaine')
 })
 
@@ -681,12 +733,16 @@ test('session froide : la valeur vive remplace le relevé même plus basse ; jau
   await commande($, 'bandeau')
   const bureau = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
   const sources = (await bureau.findAll({ type: 'Svg' } as never) as { props?: { source?: string } }[]).map(s => s.props?.source ?? '')
+  const texte = (await bureau.find({ type: 'Text', text: /^≥ 87 %$/ }))?.props
   await bureau.unmount()
   expect(sources[0]).toContain('<g opacity="0.5">')
-  expect(sources[0]).not.toContain('height="3"')
+  expect(sources[0]).not.toMatch(/#3fa66b|#e5484d|#5b8def|mask/)
+  // Relevé gardé à 87 % (au-delà du seuil de 70 %) : usage seul, sans temps ; barre et texte orange, tous deux pâles.
+  expect(rects(sources[0]!).slice(1)).toEqual([{ x: 0, w: 87, fill: '#e0913a', masque: false }])
+  expect(texte).toMatchObject({ dimColor: true, color: '#e0913a' })
   await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 30 }, QUOTAS[1]!] })
   const r = await commande($, '')
-  expect(r).toContain('5 h 30 %')
+  expect(r).toContain('Limite 5 h 30 %')
   expect(r).not.toContain('≥')
 })
 
@@ -698,7 +754,7 @@ test('relevé gardé : une session sans compte connu (terminal) n’écrase pas 
   await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
   // Session froide : toujours le relevé du compte A (87 %), pas les 30 % de la session sans compte.
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
-  expect(await commande($, '')).toMatch(/5 h ≥ 87 % \(il y a 2 h, remise /)
+  expect(await commande($, '')).toMatch(/Limite 5 h ≥ 87 % \(il y a 2 h, reset /)
 })
 
 // Session chaude silencieuse (issue #35) : une autre session écrit un relevé plus récent dans le store partagé.
@@ -715,24 +771,24 @@ test('session silencieuse : le relevé plus récent d’une autre session rempla
   await demarrer($)
   await attendre()
   // Sa propre écriture ne compte pas pour plus récente.
-  expect(await commande($, '')).toMatch(/5 h 23 % \(remise /)
+  expect(await commande($, '')).toMatch(/Limite 5 h 23 % \(reset /)
   // 3 h plus tard, une autre session (même compte) a écrit 75 % il y a 1 h 30.
   await horloge.advance(3 * H)
   const fin5 = iso(T0 + 4 * H).replace('.000Z', 'Z')
   store.releve = { ts: iso(T0 + 90 * 60_000), compte: 'compte-a', five_hour: { pct: 75, resets_at: fin5 }, seven_day: GARDE.seven_day }
   const r = await commande($, '')
-  expect(r).toMatch(/5 h 75 % \(il y a 1 h, .*remise /)
+  expect(r).toMatch(/Limite 5 h 75 % \(il y a 1 h, .*reset /)
   expect(r).not.toContain('≥')
-  expect(r).toMatch(/semaine 47 % \(il y a 1 h, /)
+  expect(r).toMatch(/Semaine 47 % \(il y a 1 h, /)
   // Un autre compte : retour aux valeurs vives (5 h remise entre-temps, sans âge ; semaine vieille de 3 h).
   store.releve = { ts: iso(T0 + 2 * H), compte: 'compte-b', five_hour: { pct: 99, resets_at: fin5 } }
   const b = await commande($, '')
-  expect(b).toMatch(/5 h remis à zéro\nsemaine 41 % \(il y a 3 h, /)
+  expect(b).toMatch(/Limite 5 h remis à zéro\nSemaine 41 % \(il y a 3 h, /)
   expect(b).not.toContain('99')
   // La mesure vive suivante reprend la main.
   await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 80, resetsAt: fin5 }, QUOTAS[1]!] })
   const v = await commande($, '')
-  expect(v).toContain('5 h 80 %')
+  expect(v).toContain('Limite 5 h 80 %')
   expect(v).not.toContain('il y a')
 })
 
@@ -746,6 +802,6 @@ test('relevé gardé : mêmes chiffres 90 min plus tard, l’âge repart de la d
   await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
   const r = await commande($, '')
-  expect(r).toMatch(/5 h ≥ 23 % \(remise /)
+  expect(r).toMatch(/Limite 5 h ≥ 23 % \(reset /)
   expect(r).not.toContain('il y a')
 })

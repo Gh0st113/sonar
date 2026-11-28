@@ -32,12 +32,12 @@ export const DEFAUTS = {
 
 const TEXTES = {
   fr: {
-    noms: { five_hour: '5 h', seven_day: 'semaine', spend_limit: 'budget' },
+    noms: { five_hour: 'Limite 5 h', seven_day: 'Semaine', spend_limit: 'Budget' },
     nomsCourts: { seven_day: 'sem.' },
     remis: 'remis à zéro', epuise: 'épuisé',
-    parJour: (p) => `${p} %/j`, reste: (p) => `reste ${p} %`, remet: (e) => `remise ${e}`,
+    parJour: (p) => `${p} %/j`, reste: (p) => `reste ${p} %`, remet: (e) => `reset ${e}`,
     ilYa: (n, jours) => `il y a ${n} ${jours ? 'j' : 'h'}`,
-    cache: 'cache', chaud: 'chaud', froid: 'froid', autreModele: 'autre modèle', incertain: 'incertain',
+    cache: 'Cache', chaud: 'chaud', froid: 'froid', autreModele: 'autre modèle', incertain: 'incertain',
     relu: (p) => `${p} relu`, jusqua: (h, auMoins) => `${auMoins ? 'au moins ' : ''}jusqu'à ${h}`,
     branche: 'branche', detachee: 'HEAD détachée', detacheeCourt: 'détachée', modifies: (n) => `${n} modifié${n > 1 ? 's' : ''}`,
     nomCout: 'coût', vide: 'Pas encore de mesure : elle arrive avec la prochaine réponse.',
@@ -61,12 +61,12 @@ const TEXTES = {
     journal: (c) => `Relevés de quota : ${c ?? 'dossier personnel introuvable, aucun relevé'}`,
   },
   en: {
-    noms: { five_hour: '5h', seven_day: 'week', spend_limit: 'budget' },
+    noms: { five_hour: '5h limit', seven_day: 'Week', spend_limit: 'Budget' },
     nomsCourts: {},
     remis: 'reset', epuise: 'exhausted',
     parJour: (p) => `${p}%/d`, reste: (p) => `${p}% left`, remet: (e) => `resets ${e}`,
     ilYa: (n, jours) => `${n}${jours ? 'd' : 'h'} ago`,
-    cache: 'cache', chaud: 'warm', froid: 'cold', autreModele: 'other model', incertain: 'uncertain',
+    cache: 'Cache', chaud: 'warm', froid: 'cold', autreModele: 'other model', incertain: 'uncertain',
     relu: (p) => `${p} reused`, jusqua: (h, auMoins) => `${auMoins ? 'at least ' : ''}until ${h}`,
     branche: 'branch', detachee: 'detached HEAD', detacheeCourt: 'detached', modifies: (n) => `${n} modified`,
     nomCout: 'cost', vide: 'No reading yet: it comes with the next response.',
@@ -459,7 +459,7 @@ export function reponseFiche(texte, id, maintenant) {
   return { a: t - MARGE_ENVOI_MS, lu: 0, ecrit: 0, neuf: 0, approx: true };
 }
 
-// Repli texte (terminal, ligne d'état, réponse de /sonar) : « semaine 41 % (20 %/j, remise ven. 12:00) ».
+// Repli texte (terminal, ligne d'état, réponse de /sonar) : « semaine 41 % (20 %/j, reset ven. 12:00) ».
 // Une étiquette vide (l'icône du cache au pied) ne laisse pas d'espace devant.
 export const texte = (el) => `${el.etiquette ? `${el.etiquette} ` : ''}${el.valeur}${el.detail ? ` (${el.detail})` : ''}`;
 export const ligne = (els, sep = '   ') => els.map(texte).join(sep);
