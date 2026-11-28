@@ -32,7 +32,9 @@ si un numéro de version s'affiche, passez à l'étape 3. Sinon, installez-la :
   curl -fsSL https://claude.ai/install.sh | bash
   ```
 
-Fermez ensuite le terminal et rouvrez-en un, pour qu'il trouve la nouvelle commande.
+L'installation n'affiche rien pendant le téléchargement : patientez jusqu'au retour de l'invite. Fermez ensuite le
+terminal et rouvrez-en un, pour qu'il trouve la nouvelle commande, puis vérifiez avec `claude --version`. En cas de
+souci : [guide d'installation officiel](https://code.claude.com/docs/en/setup) (en anglais).
 
 **3. Installer sonar.** La première ligne ajoute le catalogue de sonar, la seconde installe le mod :
 
