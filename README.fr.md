@@ -149,10 +149,10 @@ le reste n'apparaît pas.
 Le fonctionnement complet, les réglages (seuils, langue, branches protégées…), le journal des limites et les tests
 sont décrits dans [docs/details.fr.md](docs/details.fr.md).
 
-Pour visualiser l'historique de vos quotas, les tendances et les coûts dans le temps, le tableau de bord compagnon
-**[conso-tokens](https://github.com/Gh0st113/conso-tokens)** fonctionne 100 % en local et hors ligne, sans aucune
-dépendance npm. Il exploite notamment le journal `~/.claude/sonar/quota-log.jsonl` écrit par sonar lorsque
-`quotaLog: true` est activé.
+Pour visualiser l'historique de votre utilisation et de vos quotas, les tendances et les coûts dans le temps, le
+tableau de bord compagnon **[conso-tokens](https://github.com/Gh0st113/conso-tokens)** fonctionne 100 % en local et hors
+ligne, sans aucune dépendance npm. Il exploite notamment le journal `~/.claude/sonar/quota-log.jsonl` écrit par sonar
+lorsque `quotaLog: true` est activé.
 
 *(Comme le sonar d'un navire : il sonde en continu ce qui vous entoure pour ne jamais toucher le fond par surprise.)*
 
