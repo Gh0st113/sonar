@@ -710,7 +710,7 @@ test('hors abonnement : ni quotas ni coût connus, le pied reste vide', FR, asyn
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
   await $.session.measure({ context: { tokens: 20_000, window: 1_000_000, percent: 2 }, rateLimits: [], changed: ['context'] })
   expect(await pied($, 'desktop')).toBe('')
-  expect(await commande($, '')).toMatch(/^Sonar : pied/)
+  expect(await commande($, '')).toMatch(/^Pas encore de mesure[^\n]*\nSonar : pied/)
 })
 
 // Le disque sous le mod : un dictionnaire chemin → texte. Le moteur rend les chemins absolus (antislashs sous Windows).
@@ -962,4 +962,88 @@ test('relevé gardé : mêmes chiffres 90 min plus tard, l’âge repart de la d
   const r = await commande($, '')
   expect(r).toMatch(/Limite 5 h ≥ 23 % \(reset /)
   expect(r).not.toContain('il y a')
+})
+
+test('robustesse : réponse synthétique ignorée, erreur I/O du petit journal repliée sur la fiche, store refusé dans /sonar, session.end/start nettoient', FR, async ($, on) => {
+  const horloge = moteur(on, { git: 'hors-depot', storeLibre: true })
+  let storePanne = false
+  const store: Record<string, unknown> = {}
+  on('store.get' as never, ((_: unknown, e: { key: string }) => ({ value: store[e.key] })) as never)
+  on('store.set' as never, ((_: unknown, e: { key: string; value: unknown }) => {
+    if (storePanne) throw new Error('lecture seule')
+    store[e.key] = e.value
+    return { value: undefined }
+  }) as never)
+  on('store.delete' as never, ((_: unknown, e: { key: string }) => {
+    if (storePanne) throw new Error('lecture seule')
+    delete store[e.key]
+    return { value: undefined }
+  }) as never)
+  on('env.get', (_, e) => {
+    if (e.name === 'CLAUDE_CONFIG_DIR') throw new Error('interdit')
+    if (e.name === 'USERPROFILE') return { value: 'C:\\Users\\moi' }
+    if (e.name === 'LOCALAPPDATA') return { value: APPLI.LOCALAPPDATA }
+    if (e.name === 'CLAUDE_CODE_ACCOUNT_UUID') return { value: APPLI.CLAUDE_CODE_ACCOUNT_UUID }
+    if (e.name === 'CLAUDE_CODE_ORGANIZATION_UUID') return { value: APPLI.CLAUDE_CODE_ORGANIZATION_UUID }
+    if (e.name === 'CLAUDE_CODE_HOST_SESSION_ID') return { value: APPLI.CLAUDE_CODE_HOST_SESSION_ID }
+    return { value: undefined }
+  })
+  const f = `${PROJETS}/C--Code-projet-a/${SESSION}.jsonl`
+  let lireJournal = false
+  on('session.id', () => ({ value: SESSION }))
+  on('session.cwd', () => ({ value: 'C:\\Code\\projet-a' }))
+  on('fs.stat', (_, e) => {
+    const k = cle(e.path)
+    if (k === f) return { value: { kind: 'file' as const, size: 100, mtimeMs: 0, isLink: false } }
+    if (k === FICHE) return { value: { kind: 'file' as const, size: 100, mtimeMs: 0, isLink: false } }
+    throw new Error('ENOENT')
+  })
+  on('fs.list', () => ({ value: [{ name: 'claude_x1', kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false }] }))
+  on('fs.read', (_, e) => {
+    const k = cle(e.path)
+    if (k === f) {
+      if (!lireJournal) throw new Error('EACCES')
+      return { value: '' }
+    }
+    if (k === FICHE) return { value: fiche(SESSION, T0 - 10 * 60_000) }
+    throw new Error('ENOENT')
+  })
+  let etape = 0
+  on('turn.step', async function* (_, e) {
+    etape++
+    return {
+      turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn' as const,
+      usage: etape === 2
+        ? { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, model: '<synthetic>' }
+        : { input_tokens: 4, output_tokens: 1, cache_read_input_tokens: 90, cache_creation_input_tokens: 10, model: 'claude-opus-5-5' },
+    }
+  })
+  // Petit journal illisible (EACCES) + CLAUDE_CONFIG_DIR refusé → repli sur USERPROFILE et sur la fiche (❔).
+  await demarrer($)
+  await attendre()
+  expect(await pied($, 'desktop')).toBe('❔ 1,23 $')
+  // Réponse normale puis réponse <synthetic> : la synthétique ne remplace ni le cache ni le modèle.
+  await tour($, 't1')
+  expect(await pied($, 'desktop')).toBe('🔥 1,23 $')
+  await tour($, 't2')
+  expect(await pied($, 'desktop')).toBe('🔥 1,23 $')
+  // Durée déduite (1h) après 10 min, puis oubliée sur session.end (contrairement à une durée forcée).
+  await horloge.advance(10 * 60_000)
+  await tour($, 't3')
+  expect(await etat($)).toBe('Sonar : pied, durée du cache 1h.')
+  await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
+  expect(await etat($)).toBe('Sonar : pied, durée du cache inconnue.')
+  // Ré-entrée dans session.start : le cache, masque et ttl non forcé sont réinitialisés.
+  await tour($, 't4')
+  await commande($, 'masquer')
+  expect(await pied($, 'desktop')).toBe('')
+  lireJournal = true
+  await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
+  await attendre()
+  expect(await commande($, '')).not.toMatch(/Cache (chaud|froid|incertain)/)
+  // Store en lecture seule : /sonar bandeau et /sonar ttl ne lèvent pas et n'annoncent pas un changement non gardé.
+  storePanne = true
+  expect(await commande($, 'bandeau')).toBe('Sonar : pied, durée du cache inconnue.')
+  expect(await commande($, 'ttl 1h')).not.toContain('forcée')
+  expect(await commande($, 'ttl auto')).not.toContain('déduite')
 })

@@ -83,7 +83,7 @@ const JAUGE = { largeur: 2000, hauteur: 8 }
 const sansErreur = <T,>(f: () => Promise<T>) => Promise.resolve().then(f).catch(() => undefined)
 
 // Durée du cache forcée par « /sonar ttl 5m|1h » (gardée dans le store) : aucune déduction ne la remplace.
-const ttlForce = async ($: EngineInterface) => (await $.store.get('ttl')) !== undefined
+const ttlForce = async ($: EngineInterface) => (await sansErreur(() => $.store.get('ttl'))) !== undefined
 
 function localeHote(): string {
   try {
@@ -103,7 +103,8 @@ const versMesure = (u: { rateLimits?: SessionRateLimit[]; cost?: { usd: number }
 })
 
 // Dossier personnel : USERPROFILE sous Windows, HOME ailleurs.
-const dossierPersonnel = async ($: EngineInterface) => (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
+const dossierPersonnel = async ($: EngineInterface) =>
+  (await sansErreur(() => $.env.get('USERPROFILE'))) || (await sansErreur(() => $.env.get('HOME')))
 
 async function resoudreJournal($: EngineInterface): Promise<string | undefined> {
   if (cfg.journal === null) return undefined
@@ -158,7 +159,7 @@ async function reprendreCache($: EngineInterface) {
   if (!cfg.segments.includes('cache') || (await read($, cache))) return
   const id = await $.session.id()
   if (!/^[\w-]+$/.test(id)) return
-  const conf = await $.env.get('CLAUDE_CONFIG_DIR')
+  const conf = await sansErreur(() => $.env.get('CLAUDE_CONFIG_DIR'))
   const maison = conf ? undefined : await dossierPersonnel($)
   const base = conf || (maison ? `${maison}/.claude` : undefined)
   if (!base) return
@@ -181,13 +182,21 @@ async function reprendreCache($: EngineInterface) {
   const chemin = `${projets}/${nom}/${id}.jsonl`
   const trouve = nom !== undefined && s !== undefined
   let r: ReturnType<typeof derniereReponse>
+  let repliFiche = false
   if (trouve && s!.size <= TAILLE_MAX_SESSION) {
-    // Petit journal, lu en entier : sa réponse, ou rien (pas de repli sur la fiche, plus vague).
-    r = derniereReponse(String(await $.fs.read(chemin)))
+    // Petit journal, lu en entier : sa réponse, ou rien (pas de repli sur la fiche, plus vague, sauf erreur I/O).
+    try {
+      r = derniereReponse(String(await $.fs.read(chemin)))
+    } catch {
+      repliFiche = true
+    }
   } else {
     // Gros journal : sa fin par tail. Sans réponse lue (introuvable, Windows, fin sans réponse) : l'heure de la fiche.
     if (trouve) r = await lireFin($, chemin)
-    r ??= await lireFiche($, id).then(reponse => (reponse ? { reponse, ttl: undefined } : undefined), () => undefined)
+    repliFiche = !r
+  }
+  if (repliFiche) {
+    r = await lireFiche($, id).then(reponse => (reponse ? { reponse, ttl: undefined } : undefined), () => undefined)
   }
   // Un /clear ou une reprise pendant la lecture : la conversation n'est plus la même, on n'écrit rien.
   if (!r || (await $.session.id()) !== id) return
@@ -213,11 +222,11 @@ async function lireFin($: EngineInterface, chemin: string) {
 // %LOCALAPPDATA%/Claude-Data/claude_*/claude-code-sessions/<compte>/<organisation>/<id de la session côté appli>.json,
 // chemin donné par les variables que l'appli passe au moteur. Windows seulement : sans ces variables, rien.
 async function lireFiche($: EngineInterface, id: string) {
-  const local = await $.env.get('LOCALAPPDATA')
+  const local = await sansErreur(() => $.env.get('LOCALAPPDATA'))
   const morceaux = [
-    await $.env.get('CLAUDE_CODE_ACCOUNT_UUID'),
-    await $.env.get('CLAUDE_CODE_ORGANIZATION_UUID'),
-    await $.env.get('CLAUDE_CODE_HOST_SESSION_ID'),
+    await sansErreur(() => $.env.get('CLAUDE_CODE_ACCOUNT_UUID')),
+    await sansErreur(() => $.env.get('CLAUDE_CODE_ORGANIZATION_UUID')),
+    await sansErreur(() => $.env.get('CLAUDE_CODE_HOST_SESSION_ID')),
   ]
   if (!local || !morceaux.every(m => m && /^[\w-]+$/.test(m))) return undefined
   const data = `${local.replace(/[\\/]+$/, '')}/Claude-Data`
@@ -466,10 +475,17 @@ export const register: Register = (on, options) => {
       })
       // Le choix de /sonar bandeau, gardé d'une session à l'autre. L'emplacement des versions d'avant la 0.8.0 n'est plus
       // lu depuis la 0.9.0 : sans choix gardé, l'option du plugin décide.
-      const garde = await $.store.get('bandeau')
-      if (typeof garde === 'boolean') await update($, avecBandeau, () => garde)
-      const ttlGarde = await $.store.get('ttl')
-      if (ttlGarde === '5m' || ttlGarde === '1h') await update($, ttl, () => ttlGarde)
+      const garde = await sansErreur(() => $.store.get('bandeau'))
+      await update($, avecBandeau, () => (typeof garde === 'boolean' ? garde : null))
+      const ttlGarde = await sansErreur(() => $.store.get('ttl'))
+      await update($, ttl, () => (ttlGarde === '5m' || ttlGarde === '1h' ? ttlGarde : null))
+      await update($, masque, () => false)
+      await update($, cache, () => null)
+      await update($, modele, () => null)
+      await update($, depot, () => null)
+      dernierGit = 0
+      cheminReleves = undefined
+      derniereCle = ''
       const id = await sansErreur(() => $.env.get('CLAUDE_CODE_ACCOUNT_UUID'))
       compte = id && /^[\w-]+$/.test(id) ? id : undefined
       await update($, mesure, () => null)
@@ -510,7 +526,7 @@ export const register: Register = (on, options) => {
     const debut = await $.clock.now().catch(() => undefined)
     const r = yield* next(e)
     try {
-      if (e.agentId === undefined && r.usage) {
+      if (e.agentId === undefined && r.usage && r.usage.model !== '<synthetic>') {
         const avant = await read($, cache)
         // Le cache est lu / prolongé à l'envoi de la requête : c'est de là que court sa durée de vie.
         const apres: SonarReponse = {
@@ -561,6 +577,8 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     await update($, cache, () => null).catch(() => undefined)
     await update($, mesure, () => null).catch(() => undefined)
+    await update($, modele, () => null).catch(() => undefined)
+    if (!(await ttlForce($))) await update($, ttl, () => null).catch(() => undefined)
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -570,23 +588,32 @@ export const register: Register = (on, options) => {
     if (c.aide) {
       // Le détail complet va dans le panneau ; s'il ne peut pas s'ouvrir, il est écrit ici, une ligne par élément.
       const ouvert = await $.ui.open({ id: PANNEAU, title: 'Sonar' }).then(r => r.isPlaced, () => false)
-      const detail = ouvert ? '' : ligne(await jaugesDe($), '\n')
+      const detail = ouvert ? '' : ligne(await jaugesDe($), '\n') || txt.vide
       return { text: `${detail ? `${detail}\n` : ''}${await notes($)}\n${txt.aide}` }
     }
     // lireCommande rend `bandeau` en booléen : true pour « bandeau » ou « bandeau on », false pour « bandeau off ».
     if (c.bandeau !== undefined) {
-      await choisirBandeau($, c.bandeau)
+      // Une écriture refusée : rien ne change à l'écran (comme le bouton ×), ni dans la réponse.
+      try {
+        await choisirBandeau($, c.bandeau)
+      } catch {
+        return { text: await notes($) }
+      }
       return { text: c.bandeau ? txt.bandeauOui : txt.bandeauNon }
     }
     if (c.ttl) {
-      if (c.ttl === 'auto') {
-        await $.store.delete('ttl')
-        await update($, ttl, () => null)
-        return { text: txt.ttlAuto }
+      try {
+        if (c.ttl === 'auto') {
+          await $.store.delete('ttl')
+          await update($, ttl, () => null)
+          return { text: txt.ttlAuto }
+        }
+        await $.store.set('ttl', c.ttl)
+        await update($, ttl, () => c.ttl as '5m' | '1h')
+        return { text: txt.ttlForce(c.ttl) }
+      } catch {
+        return { text: await notes($) }
       }
-      await $.store.set('ttl', c.ttl)
-      await update($, ttl, () => c.ttl as '5m' | '1h')
-      return { text: txt.ttlForce(c.ttl) }
     }
     await update($, masque, () => Boolean(c.masque))
     return { text: c.masque ? txt.masquee : txt.remise }
@@ -596,9 +623,9 @@ export const register: Register = (on, options) => {
   // Chaque dessin lit `tic` : la minuterie le fait avancer, ce qui redessine comptes à rebours et cache.
 
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
-    await read($, tic)
     // Le pied, toujours là et court (logique.mjs, elementsPied) : cas normal « 🔥 2,40 $ · ⎇ master ».
     if (await read($, masque)) return next(e)
+    await read($, tic)
     const pied = await piedDe($)
     if (pied.length === 0) return next(e)
     // L'appli de bureau ne dessine pas les `modes` ajoutés (essai du 27/10) : on y dessine notre propre arbre,
@@ -614,10 +641,9 @@ export const register: Register = (on, options) => {
 
   // Bandeau : seulement s'il est activé ; sinon la zone reste au moteur, sans cadre vide.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey || !(await bandeauActif($)) || (await read($, masque))) return next(e)
     await read($, tic)
-    if (e.props.hasSurvey) return next(e)
-    const montrer = (await bandeauActif($)) && !(await read($, masque))
-    const vue = montrer ? await bandeau($, e) : undefined
+    const vue = await bandeau($, e)
     if (!vue) return next(e)
     const { Box } = $.ui.resolve(e)
     // Les autres mods de la zone (la ligne 🐋 de baleine…) sont dessinés par next : sans lui, sonar les effaçait (07/11).
