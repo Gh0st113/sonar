@@ -37,8 +37,9 @@ montre le temps qui lui reste, en orange sanguin comme « chaud », et passe au 
 Branche et coût restent au pied.
 
 **Le panneau** (`/sonar`) : tout le détail, jauges comprises, avec les heures de remise à zéro, le budget par jour, le taux
-de lecture du cache, la branche et les fichiers modifiés, le coût et le fichier des relevés. Il se ferme par sa croix.
-Quand le panneau ne peut pas s'ouvrir, `/sonar` écrit ce détail, une ligne par élément :
+de lecture du cache, la branche et les fichiers modifiés, le coût, une ligne de synthèse (mode d'affichage et durée du
+cache) et, si `quotaLog: true`, le chemin du fichier des relevés. Il se ferme par sa croix. Quand le panneau ne peut pas
+s'ouvrir, `/sonar` écrit ce détail dans le fil, une ligne par élément, suivi de la ligne de synthèse et de l'aide :
 
 ```
 Limite 5 h 23 % (reset 15:00)
@@ -92,7 +93,7 @@ la durée qu'elle a écrite (5 min ou 1 h). Lecture seule, aucun token. L'heure 
 quand le journal la donne, sinon celle de la réponse moins une minute (prudence : le cache court depuis l'envoi).
 
 Journal de plus de 4 Mio (une très longue session : sur le poste de l'auteur, environ une session sur cinq) : le moteur
-ne lit pas un tel fichier. Le mod en lit alors la fin avec `tail -c` (3 Mo, de quoi contenir la dernière réponse),
+ne lit pas un tel fichier. Le mod en lit alors la fin avec `tail -c` (3 Mio, de quoi contenir la dernière réponse),
 avec le même résultat qu'un petit journal, là où `tail` existe (Linux, macOS ; Windows seulement s'il est dans le PATH).
 Sinon, dans Claude Desktop, il prend l'heure de dernière activité que l'appli garde dans
 sa fiche de la session (`%LOCALAPPDATA%\Claude-Data\claude_*\claude-code-sessions\…\<id>.json`, trouvée par les
@@ -131,12 +132,14 @@ avant la 0.8.0 n'est plus repris : sans choix gardé, l'option `banner` décide 
 
 ## Options
 
-Dans `settings.json`, sous `pluginConfigs["sonar@sonar-mods"].options` (la clé est `<plugin>@<catalogue>` une fois installé ; ou le menu de configuration quand l'hôte en a un) :
+Dans `~/.claude/settings.json`, sous `pluginConfigs["sonar@sonar-mods"].options` (la clé est `<plugin>@<catalogue>` une fois installé ; ou le menu de configuration quand l'hôte en a un) :
 `language` (`auto` / `en` / `fr`), `clock` (`auto` / `24h` / `12h`), `banner` (`true` : bandeau actif par défaut ; l'ancienne
 option `placement` n'est plus lue depuis la 0.9.0), `segments` (séparés par des virgules :
-`quotas,cache,repo,cost`), `paceWarn`, `paceAlert`, `quotaWarn`, `quotaAlert`, `protectedBranches`.
-Une valeur invalide revient à sa valeur par défaut ; `contextWarn`, `contextAlert` et le segment `context` des versions
-précédentes sont ignorés.
+`quotas,cache,repo,cost`), `paceWarn`, `paceAlert`, `quotaWarn`, `quotaAlert`, `protectedBranches` (séparées par des
+virgules, `main,master` par défaut ; `""` désactive la liste), `quotaLog` (`true` pour activer le journal des relevés,
+désactivé par défaut), `quotaLogPath` (chemin personnalisé du journal ; vide = `~/.claude/sonar/quota-log.jsonl`).
+Une valeur invalide revient à sa valeur par défaut (pour `segments`, les jetons inconnus sont ignorés tant qu'il reste
+au moins un segment valide) ; `contextWarn`, `contextAlert` et le segment `context` des versions précédentes sont ignorés.
 `language` et `clock` à `auto` suivent la langue du système : français pour `fr`, anglais ailleurs, 12 h pour `en-US`.
 Quand le moteur ne la connaît pas (sous Linux, il répond toujours `en-US`), elle est prise dans `LC_ALL`, `LC_MESSAGES`
 ou `LANG` (`C` et `POSIX` ne comptent pas).
@@ -158,6 +161,10 @@ utilisé. Au-delà de 3 Mio, son contenu part dans une archive à côté (`quota
 ```json
 "pluginConfigs": { "sonar@sonar-mods": { "options": { "quotaLog": true } } }
 ```
+
+Le tableau de bord compagnon **[conso-tokens](https://github.com/Gh0st113/conso-tokens)** (100 % local, hors ligne, zéro
+dépendance npm) lit ce fichier JSONL en plus des journaux de session de Claude Code pour afficher l'historique des quotas,
+les tendances et les coûts.
 
 ## Fonctionnement
 

@@ -68,7 +68,8 @@ claude plugin update sonar@sonar-mods
 ![Pied : cache chaud, coût de la session, branche main en orange](docs/pied.png)
 
 Sous la zone de saisie, à droite, devant le nom du modèle :
-- 🔥 le cache est **chaud**. ❄️ signifie qu'il est **froid** : le prochain message coûtera plus cher ;
+- 🔥 le cache est **chaud**, ❔ **incertain** (entre 5 min et 1 h tant que sa durée est inconnue), ❄️ **froid** (le
+  prochain message coûtera plus cher) ; quand `/sonar bandeau` est actif, le cache passe dans le bandeau ;
 - le **coût** de la session, au prix catalogue ;
 - la **branche** git, en orange si elle est protégée (`main`, `master`…).
 
@@ -102,6 +103,7 @@ fichiers modifiés et coût. Il se ferme par sa croix.
 | `/sonar` | ouvrir le détail |
 | `/sonar bandeau` | ajouter le bandeau |
 | `/sonar bandeau off` | retirer le bandeau (dans l’appli de bureau, sa croix en haut à droite fait pareil) |
+| `/sonar ttl 5m` / `1h` / `auto` | régler la durée de vie du cache (`auto` la déduit) |
 | `/sonar masquer` / `/sonar afficher` | tout cacher / tout réafficher |
 
 ## Questions fréquentes
@@ -146,6 +148,11 @@ le reste n'apparaît pas.
 
 Le fonctionnement complet, les réglages (seuils, langue, branches protégées…), le journal des limites et les tests
 sont décrits dans [docs/details.fr.md](docs/details.fr.md).
+
+Pour visualiser l'historique de vos quotas, les tendances et les coûts dans le temps, le tableau de bord compagnon
+**[conso-tokens](https://github.com/Gh0st113/conso-tokens)** fonctionne 100 % en local et hors ligne, sans aucune
+dépendance npm. Il exploite notamment le journal `~/.claude/sonar/quota-log.jsonl` écrit par sonar lorsque
+`quotaLog: true` est activé.
 
 *(Comme le sonar d'un navire : il sonde en continu ce qui vous entoure pour ne jamais toucher le fond par surprise.)*
 
