@@ -337,7 +337,7 @@ export function jauges(d, maintenant, cfg = DEFAUTS) {
       if (!garde && r.reste !== undefined) detail.push(t.reste(pct(r.reste, cfg)));
       if (r.reset !== undefined) detail.push(t.remet(echeance(r.reset, maintenant, cfg)));
       j.push({
-        cle: r.kind, etiquette: t.noms[r.kind] ?? r.kind, valeur, detail: detail.join(', '),
+        cle: r.kind, etiquette: Object.hasOwn(t.noms, r.kind) ? t.noms[r.kind] : r.kind, valeur, detail: detail.join(', '),
         niveau: r.niveau, part: r.remis ? 0 : Math.min(1, r.utilise / 100), ...(garde ? { releve: true } : { repere: r.part }),
       });
     }

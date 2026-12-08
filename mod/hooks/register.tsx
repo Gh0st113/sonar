@@ -291,7 +291,7 @@ async function rafraichirDepot($: EngineInterface) {
       return
     }
     const nom = nomDepot(repo.remote ?? undefined, repo.root) ?? 'repo'
-    const r = await $.process.run(['git', '--no-optional-locks', 'status', '--porcelain=v1', '--branch'], { timeoutMs: GIT_DELAI_MS })
+    const r = await $.process.run(['git', '--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '--branch'], { timeoutMs: GIT_DELAI_MS })
     if (r.exitCode !== 0) return
     const s = lireStatut(r.stdout)
     if (s) await update($, depot, () => ({ nom, branche: s.branche, detachee: s.detachee, modifies: s.modifies }))
