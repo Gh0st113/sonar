@@ -176,6 +176,9 @@ test('durée de vie déduite', () => {
   assert.equal(deduireTtl(avant, { a: T0 + 2 * H, lu: 500, ecrit: 0, neuf: 1, modele: 'm' }), undefined); // incohérent, ignoré
   assert.equal(deduireTtl(avant, { a: T0 + 10 * 60_000, lu: 500, ecrit: 2, neuf: 1, modele: 'autre' }), undefined);
   assert.equal(deduireTtl(undefined, avant), undefined);
+  // Sans cache préalable (ni lu ni écrit), une écriture 10 min plus tard ne prouve pas un TTL de 5 min.
+  assert.equal(deduireTtl({ a: T0, lu: 0, ecrit: 0, neuf: 50, modele: 'm' }, { a: T0 + 10 * 60_000, lu: 0, ecrit: 500, neuf: 1, modele: 'm' }), undefined);
+  assert.equal(deduireTtl({ a: T0, lu: 10, ecrit: 0, neuf: 1, modele: 'm' }, { a: T0 + 10 * 60_000, lu: 0, ecrit: 500, neuf: 1, modele: 'm' }), '5m');
 });
 
 test('git : statut porcelain', () => {
@@ -190,6 +193,8 @@ test('git : statut porcelain', () => {
 test('nom du dépôt', () => {
   assert.equal(nomDepot('git@github.com:octo/sonar.git', '/x'), 'sonar');
   assert.equal(nomDepot('https://github.com/a/b-c.git', undefined), 'b-c');
+  assert.equal(nomDepot('https://github.com/a/b-c.git/', undefined), 'b-c');
+  assert.equal(nomDepot('https://github.com/a/b-c.GIT///', undefined), 'b-c');
   assert.equal(nomDepot(undefined, 'C:\\Users\\x\\Code\\projet-a'), 'projet-a');
   assert.equal(nomDepot(undefined, 'C:/Users/x/Code/projet-b/'), 'projet-b');
   assert.equal(nomDepot(undefined, undefined), undefined);
@@ -216,6 +221,11 @@ test('formats selon la langue et l’horloge', () => {
   assert.equal(pct(33.6), '34');
   assert.equal(pct(0.5, FR), '0,5');
   assert.equal(pct(0.5, EN), '0.5');
+  assert.equal(pct(9.96, FR), '10');
+  assert.equal(pct(9.96, EN), '10');
+  assert.equal(pct(9.95, EN), '10');
+  assert.equal(pct(9.94, FR), '9,9');
+  assert.equal(pct(9.9, EN), '9.9');
   assert.equal(montant(1.234, FR), '1,23 $');
   assert.equal(montant(1.234, EN), '$1.23');
   const maintenant = new Date(2026, 9, 27, 10, 0).getTime();

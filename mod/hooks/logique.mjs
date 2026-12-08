@@ -175,7 +175,7 @@ export const echeance = (ms, maintenant, cfg = DEFAUTS) => {
 const entier = (x) => Math.round(x);
 // Pourcentage affiché : entier, sauf sous 10 où une décimale reste utile (0,5 %).
 export const pct = (x, cfg = DEFAUTS) =>
-  (x < 10 && !Number.isInteger(x) ? x.toFixed(1).replace('.', textes(cfg.langue).decimale) : String(entier(x)));
+  (x < 10 && Math.round(x * 10) < 100 && !Number.isInteger(x) ? x.toFixed(1).replace('.', textes(cfg.langue).decimale) : String(entier(x)));
 // « 34 % » en français (espace), « 34% » en anglais.
 const pc = (x, cfg) => (cfg.langue === 'fr' ? `${pct(x, cfg)} %` : `${pct(x, cfg)}%`);
 
@@ -237,7 +237,7 @@ export function deduireTtl(avant, apres) {
   // Au-delà d'une heure, plus aucun cache ne tient : l'écart ne prouve rien.
   if (ecart <= 6 * 60_000 || ecart >= H) return undefined;
   if ((apres.lu ?? 0) > 0) return '1h';
-  if ((apres.ecrit ?? 0) > 0) return '5m';
+  if ((apres.ecrit ?? 0) > 0 && (avant.lu ?? 0) + (avant.ecrit ?? 0) > 0) return '5m';
   return undefined;
 }
 
@@ -249,7 +249,7 @@ export const montant = (usd, cfg = DEFAUTS) => textes(cfg.langue).cout(usd.toFix
 
 // Nom court d'un dépôt : la fin de l'URL du remote, sinon le dernier dossier de la racine.
 export function nomDepot(remote, racine) {
-  const source = (remote || racine || '').replace(/\.git$/i, '').replace(/[\\/]+$/, '');
+  const source = (remote || racine || '').replace(/[\\/]+$/, '').replace(/\.git$/i, '');
   const m = /([^/\\:]+)$/.exec(source);
   return m ? m[1] : undefined;
 }
@@ -337,7 +337,7 @@ export function jauges(d, maintenant, cfg = DEFAUTS) {
       if (!garde && r.reste !== undefined) detail.push(t.reste(pct(r.reste, cfg)));
       if (r.reset !== undefined) detail.push(t.remet(echeance(r.reset, maintenant, cfg)));
       j.push({
-        cle: r.kind, etiquette: t.noms[r.kind] ?? r.kind, valeur, detail: detail.join(', '),
+        cle: r.kind, etiquette: Object.hasOwn(t.noms, r.kind) ? t.noms[r.kind] : r.kind, valeur, detail: detail.join(', '),
         niveau: r.niveau, part: r.remis ? 0 : Math.min(1, r.utilise / 100), ...(garde ? { releve: true } : { repere: r.part }),
       });
     }
