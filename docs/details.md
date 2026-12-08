@@ -36,8 +36,9 @@ the start of a window (1 h of 5 h, 1 day of 7). In the terminal, the closest the
 Branch and cost stay in the footer.
 
 **The pane** (`/sonar`): the full detail, gauges included, with reset times, daily budget, cache hit ratio, branch and
-changed files, cost and the usage log file. Close it with its cross. When the pane cannot open, `/sonar` writes that
-detail, one line per item:
+changed files, cost, a summary line (display mode and cache lifetime) and, when `quotaLog: true`, the usage log file
+path. Close it with its cross. When the pane cannot open, `/sonar` writes that detail in the chat, one line per item,
+followed by the summary line and command help:
 
 ```
 5h limit 23% (resets 15:00)
@@ -91,7 +92,7 @@ lifetime it wrote (5 min or 1 h). Read only, no tokens. The time used is when th
 records it, else the response time minus one minute (to be safe: the cache counts from the request).
 
 Log over 4 MiB (a very long session: on the author's machine, about one session in five): the engine does not read
-such a file. The mod then reads its end with `tail -c` (3 MB, enough to hold the last response), with the same
+such a file. The mod then reads its end with `tail -c` (3 MiB, enough to hold the last response), with the same
 result as a small log, where `tail` exists (Linux, macOS; Windows only when it is on the PATH). Otherwise, in Claude
 Desktop, it takes the last activity time the app keeps in its own record of the session
 (`%LOCALAPPDATA%\Claude-Data\claude_*\claude-code-sessions\…\<id>.json`, found through the variables the app hands the
@@ -129,12 +130,14 @@ longer carried over: without a saved choice, the `banner` option decides (`/sona
 
 ## Options
 
-Set in `settings.json` under `pluginConfigs["sonar@sonar-mods"].options` (the key is `<plugin>@<marketplace>` once installed; or the config menu where the host has one):
+Set in `~/.claude/settings.json` under `pluginConfigs["sonar@sonar-mods"].options` (the key is `<plugin>@<marketplace>` once installed; or the config menu where the host has one):
 `language` (`auto` / `en` / `fr`), `clock` (`auto` / `24h` / `12h`), `banner` (`true`: banner on by default; the old
 `placement` option is no longer read since 0.9.0), `segments` (comma-separated:
-`quotas,cache,repo,cost`), `paceWarn`, `paceAlert`, `quotaWarn`, `quotaAlert`, `protectedBranches`.
-An invalid value falls back to its default; `contextWarn`, `contextAlert` and the `context` segment of earlier versions
-are ignored.
+`quotas,cache,repo,cost`), `paceWarn`, `paceAlert`, `quotaWarn`, `quotaAlert`, `protectedBranches` (comma-separated,
+default `main,master`; `""` disables the list), `quotaLog` (`true` to enable the usage limit log, off by default),
+`quotaLogPath` (custom path for the log file; empty = `~/.claude/sonar/quota-log.jsonl`).
+An invalid value falls back to its default (for `segments`, unknown tokens are ignored as long as at least one valid
+segment remains); `contextWarn`, `contextAlert` and the `context` segment of earlier versions are ignored.
 `language` and `clock` set to `auto` follow the system language: French for `fr`, English elsewhere, 12-hour clock for
 `en-US`. When the engine does not know it (on Linux it always answers `en-US`), it is taken from `LC_ALL`, `LC_MESSAGES`
 or `LANG` (`C` and `POSIX` do not count).
@@ -156,6 +159,9 @@ Past 3 MiB its content moves to an archive next to it (`quota-log.<date>.jsonl`)
 ```json
 "pluginConfigs": { "sonar@sonar-mods": { "options": { "quotaLog": true } } }
 ```
+
+The companion dashboard **[conso-tokens](https://github.com/Gh0st113/conso-tokens)** (100% local, offline, zero npm
+dependencies) reads this JSONL file alongside Claude Code session logs to chart quota history, trends and costs.
 
 ## How it works
 

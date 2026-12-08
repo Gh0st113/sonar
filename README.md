@@ -67,7 +67,8 @@ claude plugin update sonar@sonar-mods
 ![Footer: warm cache, session cost, main branch in orange](docs/pied.en.png)
 
 Below the prompt, on the right, before the model name:
-- 🔥 the cache is **warm**. ❄️ means it is **cold**: the next message will cost more;
+- 🔥 the cache is **warm**, ❔ **uncertain** (between 5 min and 1 h while its lifetime is unknown), ❄️ **cold** (the
+  next message will cost more); when `/sonar banner` is on, the cache moves to the banner;
 - the session **cost**, at list price;
 - the git **branch**, in orange when it is protected (`main`, `master`…).
 
@@ -101,6 +102,7 @@ Close it with its cross.
 | `/sonar` | open the details |
 | `/sonar banner` | add the banner |
 | `/sonar banner off` | remove the banner (in the desktop app, its × top right does the same) |
+| `/sonar ttl 5m` / `1h` / `auto` | set the cache lifetime (`auto` infers it) |
 | `/sonar hide` / `/sonar show` | hide everything / show it again |
 
 ## FAQ
@@ -144,6 +146,11 @@ appear.
 
 How it all works, the settings (thresholds, language, protected branches…), the usage limit log and the tests are
 described in [docs/details.md](docs/details.md).
+
+To visualize your usage and quota history, trends and costs over time, the companion dashboard
+**[conso-tokens](https://github.com/Gh0st113/conso-tokens)** runs 100% locally and offline with zero npm
+dependencies. Among other local data, it reads `~/.claude/sonar/quota-log.jsonl` once `quotaLog: true` is enabled in
+sonar.
 
 *(Like a ship's sonar: it keeps sounding what lies around you so you never hit bottom by surprise.)*
 
