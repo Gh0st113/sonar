@@ -16,7 +16,7 @@ import {
 import { lireConfig, textes } from '../lib/logique.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_HTML_PATH = path.resolve(__dirname, '../ui/app.html');
+const UI_DIR = path.resolve(__dirname, '../ui');
 const APP_URI = 'ui://sonar/app.html';
 const SERVER_INFO = { name: 'sonar', version: '0.9.1' };
 const DEFAULT_PROTOCOL = '2025-03-26';
@@ -266,12 +266,31 @@ function applyCommand(argsStr, dataDir) {
   return { forceRefresh: false };
 }
 
+// One self-contained page built from the plain sources on each read: Antigravity's `default-src 'none'` CSP
+// allows no external script or style, and reading the sources each time needs no build step.
 function readUiHtml() {
-  const htmlPath = process.env.SONAR_APP_HTML || DEFAULT_HTML_PATH;
-  return fs.readFileSync(htmlPath, 'utf8');
+  const css = fs.readFileSync(path.join(UI_DIR, 'styles.css'), 'utf8');
+  const js = fs.readFileSync(path.join(UI_DIR, 'app.js'), 'utf8').replace(/<\/script>/gi, '<\\/script>');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sonar</title>
+<style>${css}</style>
+</head>
+<body>
+<div id="root"></div>
+<script>(() => {
+${js}
+})();</script>
+</body>
+</html>
+`;
 }
 
-export async function handleRpcMessage(msg, { dataDir = getDataDir(), skipUsageFetch = false } = {}) {
+// homeDir: where transcripts are looked up; tests pass a temp dir so they never read real conversations.
+export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, skipUsageFetch = false } = {}) {
   if (!msg || typeof msg !== 'object') return null;
   const { id, method, params } = msg;
 
@@ -346,6 +365,7 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), skipUsageF
           forceRefresh: Boolean(args.forceRefresh || applied.forceRefresh),
           skipUsageFetch,
           dataDir,
+          homeDir,
         });
         const structured = formatStructuredSnapshot(snap, applied.message);
         const text = buildTextSummary(snap, applied.message);
@@ -366,6 +386,7 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), skipUsageF
           forceRefresh: Boolean(args.forceRefresh),
           skipUsageFetch,
           dataDir,
+          homeDir,
         });
         const structured = formatStructuredSnapshot(snap);
         return {
@@ -382,7 +403,7 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), skipUsageF
         const { conversationId, ...patch } = args;
         if (patch.ttlForced === 'auto' || patch.ttlForced === '') patch.ttlForced = null;
         saveUserConfig(patch, dataDir);
-        const snap = await buildLiveSnapshot({ conversationId, skipUsageFetch, dataDir });
+        const snap = await buildLiveSnapshot({ conversationId, skipUsageFetch, dataDir, homeDir });
         const structured = formatStructuredSnapshot(snap);
         return {
           jsonrpc: '2.0',

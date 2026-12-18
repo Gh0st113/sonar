@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -14,7 +15,10 @@ import {
   parseStatusLineQuota, poolReadings, renderAnsiStatusLine, resolveAgyQuotaLogPath, selectActiveGroup,
 } from '../lib/agy-data.mjs';
 import { TAILLE_MAX_JOURNAL } from '../lib/logique.mjs';
-import { loadSessions, loadState, loadUserConfig, persistQuotaReadings, readQuotaLogHistory } from '../lib/runtime.mjs';
+import {
+  USAGE_FILE, buildLiveSnapshot, loadSessions, loadState, loadUserConfig, persistQuotaReadings, readQuotaLogHistory, saveState,
+  saveUserConfig,
+} from '../lib/runtime.mjs';
 import { processHookPayload } from '../bin/hook.mjs';
 import { renderFromStatusLinePayload } from '../bin/statusline.mjs';
 import { handleRpcMessage } from '../bin/mcp-server.mjs';
@@ -450,15 +454,18 @@ test('statusline.mjs: renders CLI stdin JSON, shares quota snapshot, and appends
 
 test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, resources/read, sonar_open, sonar_set_config)', async () => {
   await withTempDir(async (dir) => {
-    const init = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, { dataDir: dir, skipUsageFetch: true });
+    // Temp home and a pinned language: the result must not depend on the machine's locale or real conversations.
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    saveUserConfig({ language: 'en' }, dir);
+    const init = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, opts);
     assert.equal(init.result.protocolVersion, '2025-03-26');
     assert.ok(init.result.capabilities.tools);
     assert.ok(init.result.capabilities.resources);
 
     // Notifications return null.
-    assert.equal(await handleRpcMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }, { dataDir: dir }), null);
+    assert.equal(await handleRpcMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }, opts), null);
 
-    const toolsRes = await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, { dataDir: dir });
+    const toolsRes = await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, opts);
     const openTool = toolsRes.result.tools.find((t) => t.name === 'sonar_open');
     const snapTool = toolsRes.result.tools.find((t) => t.name === 'sonar_snapshot');
     const cfgTool = toolsRes.result.tools.find((t) => t.name === 'sonar_set_config');
@@ -470,7 +477,7 @@ test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, re
     assert.deepEqual(snapTool._meta.ui.visibility, ['app']);
     assert.deepEqual(cfgTool._meta.ui.visibility, ['app']);
 
-    const resRead = await handleRpcMessage({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'ui://sonar/app.html' } }, { dataDir: dir });
+    const resRead = await handleRpcMessage({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'ui://sonar/app.html' } }, opts);
     const content = resRead.result.contents[0];
     assert.equal(content.mimeType, 'text/html;profile=mcp-app');
     assert.ok(content.text.startsWith('<!doctype html>'));
@@ -485,31 +492,146 @@ test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, re
     // Entrypoint launch with empty `{}` must succeed and return structuredContent + content.
     const emptyLaunch = await handleRpcMessage({
       jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'sonar_open', arguments: {} },
-    }, { dataDir: dir, skipUsageFetch: true });
+    }, opts);
     assert.ok(emptyLaunch.result.content[0].text.length > 0);
     assert.ok(Array.isArray(emptyLaunch.result.structuredContent.gauges));
 
     // Unknown command shows Antigravity help (not Claude Desktop's pluginConfigs hint).
     const badCmd = await handleRpcMessage({
       jsonrpc: '2.0', id: 50, method: 'tools/call', params: { name: 'sonar_open', arguments: { args: 'bogus' } },
-    }, { dataDir: dir, skipUsageFetch: true });
+    }, opts);
     assert.match(badCmd.result.structuredContent.message, /\/sonar log on\|off/);
     assert.doesNotMatch(badCmd.result.structuredContent.message, /sonar@sonar-mods/);
 
     // Command via sonar_open persists settings.
     const cmdRes = await handleRpcMessage({
       jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'sonar_open', arguments: { args: 'lang fr' } },
-    }, { dataDir: dir, skipUsageFetch: true });
+    }, opts);
     assert.equal(cmdRes.result.structuredContent.lang, 'fr');
     assert.equal(loadUserConfig(dir).language, 'fr');
 
     // App-only sonar_set_config persists eagerly.
     const setRes = await handleRpcMessage({
       jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'sonar_set_config', arguments: { ttlForced: '1h', banner: true } },
-    }, { dataDir: dir, skipUsageFetch: true });
+    }, opts);
     assert.equal(setRes.result.structuredContent.ttlKey, '1h');
     assert.equal(setRes.result.structuredContent.bannerOn, true);
     assert.equal(loadUserConfig(dir).ttlForced, '1h');
+  });
+});
+
+test('buildLiveSnapshot: a requested conversation is never swapped for the newest one on disk', async () => {
+  await withTempDir(async (dir) => {
+    const write = (id, mtime) => {
+      const p = path.join(dir, '.gemini', 'antigravity', 'brain', id, '.system_generated', 'logs', 'transcript.jsonl');
+      fs.mkdirSync(path.dirname(p), { recursive: true });
+      fs.writeFileSync(p, '{}\n');
+      fs.utimesSync(p, mtime, mtime);
+      return p;
+    };
+    const wanted = write('wanted', new Date(T0));
+    const newest = write('newest', new Date(T0 + H));
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+
+    // No hook recorded either conversation: with no id the newest wins, with an id that conversation is used.
+    assert.equal((await buildLiveSnapshot(opts)).session.transcriptPath, newest);
+    const snap = await buildLiveSnapshot({ ...opts, conversationId: 'wanted' });
+    assert.equal(snap.session.conversationId, 'wanted');
+    assert.equal(snap.session.transcriptPath, wanted);
+    // Unknown id: nothing, rather than someone else's figures.
+    assert.equal((await buildLiveSnapshot({ ...opts, conversationId: 'missing' })).session.transcriptPath, undefined);
+  });
+});
+
+test('buildLiveSnapshot: a cached fetch does not put an older reading back over a newer one', async () => {
+  await withTempDir(async (dir) => {
+    const now = Date.now();
+    const quotas = (pct) => [{ kind: 'five_hour', percentUsed: pct, resetsAt: iso(now + 2 * H) }];
+    // The CLI status line saved gemini a moment ago; the cached fetch is one minute older and also knows claude.
+    persistQuotaReadings([{ id: 'gemini', quotas: quotas(30) }], now, {}, dir);
+    const fresh = loadState(dir).cachedReadings.gemini;
+    saveState((cur) => ({ ...cur, usage: {
+      groups: [{ id: 'gemini', quotas: quotas(10) }, { id: 'claude', quotas: quotas(50) }],
+      fetchedAt: now - 60_000,
+    } }), dir, USAGE_FILE);
+
+    await buildLiveSnapshot({ dataDir: dir, homeDir: dir, skipUsageFetch: true, now });
+    const kept = loadState(dir).cachedReadings;
+    assert.deepEqual(kept.gemini, fresh);
+    assert.equal(kept.claude.ts, iso(now - 60_000));
+  });
+});
+
+test('panel page: speaks the MCP Apps protocol with no SDK (handshake, theme, size, tool call, notifications, host requests)', async () => {
+  await withTempDir(async (dir) => {
+    // Temp home and a pinned language: the result must not depend on the machine's locale or real conversations.
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    saveUserConfig({ language: 'en' }, dir);
+    const page = (await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'ui://sonar/app.html' } }, opts)).result.contents[0].text;
+    // Plain source served inline: one script, nothing to fetch (the host CSP is `default-src 'none'`).
+    assert.doesNotMatch(page, /\b(src|href)=|^\s*import\s/m);
+    const script = page.match(/<script>([\s\S]*)<\/script>/)[1];
+
+    // The smallest fake of the frame the host gives the page.
+    const sent = [];
+    const timers = [];
+    let onMessage;
+    const parent = { postMessage: (msg) => sent.push(msg) };
+    const root = { innerHTML: '', querySelectorAll: () => [] };
+    const html = { attrs: {}, style: { setProperty(k, v) { this[k] = v; } }, setAttribute(k, v) { this.attrs[k] = v; }, getBoundingClientRect: () => ({ height: 321 }) };
+    vm.runInNewContext(script, {
+      window: { parent, innerWidth: 400, addEventListener: (type, fn) => { if (type === 'message') onMessage = fn; } },
+      document: { documentElement: html, body: {}, visibilityState: 'visible', getElementById: (id) => (id === 'root' ? root : null) },
+      requestAnimationFrame: (fn) => fn(),
+      ResizeObserver: class { observe() {} },
+      setTimeout: (fn) => timers.push(fn),
+      clearTimeout: () => {},
+      setInterval: () => 0,
+    });
+    const deliver = async (data, source = parent) => {
+      onMessage({ source, data });
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    const last = () => JSON.parse(JSON.stringify(sent.at(-1)));
+
+    // Handshake: ui/initialize, then initialized and the first size once the host answers.
+    assert.deepEqual(last(), {
+      jsonrpc: '2.0', id: 1, method: 'ui/initialize',
+      params: { appInfo: { name: 'Sonar', version: '0.9.1' }, appCapabilities: {}, protocolVersion: '2026-01-26' },
+    });
+    await deliver({ jsonrpc: '2.0', id: 1, result: {
+      protocolVersion: '2026-01-26', hostInfo: { name: 'host', version: '1' }, hostCapabilities: {},
+      hostContext: { theme: 'dark', styles: { variables: { '--color-text-primary': '#fff' } } },
+    } });
+    assert.deepEqual(sent.slice(1).map((m) => m.method), ['ui/notifications/initialized', 'ui/notifications/size-changed']);
+    assert.deepEqual(last().params, { width: 400, height: 321 });
+    assert.equal(html.attrs['data-theme'], 'dark');
+    assert.equal(html.style.colorScheme, 'dark');
+    assert.equal(html.style['--color-text-primary'], '#fff');
+
+    // Mounted with no tool result: the fallback asks the server for a snapshot and renders the answer.
+    timers.at(-1)();
+    assert.deepEqual(last(), { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'sonar_snapshot', arguments: { forceRefresh: false } } });
+    const snapshot = (await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: last().params }, opts)).result;
+    await deliver({ jsonrpc: '2.0', id: 2, result: snapshot });
+    assert.match(root.innerHTML, /btn-refresh/);
+
+    // Notifications: a tool result re-renders, a context change re-themes; other frames are ignored.
+    const fr = { ...snapshot, structuredContent: { ...snapshot.structuredContent, lang: 'fr' } };
+    await deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: fr }, {});
+    assert.doesNotMatch(root.innerHTML, /Actualiser/);
+    await deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: fr });
+    assert.match(root.innerHTML, /Actualiser/);
+    await deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'light' } });
+    assert.equal(html.attrs['data-theme'], 'light');
+
+    // Requests from the host: ping and teardown get an empty result, anything else "method not found".
+    await deliver({ jsonrpc: '2.0', id: 'h1', method: 'ping' });
+    assert.deepEqual(last(), { jsonrpc: '2.0', id: 'h1', result: {} });
+    await deliver({ jsonrpc: '2.0', id: 'h2', method: 'ui/resource-teardown', params: {} });
+    assert.deepEqual(last(), { jsonrpc: '2.0', id: 'h2', result: {} });
+    await deliver({ jsonrpc: '2.0', id: 'h3', method: 'tools/list' });
+    assert.equal(last().error.code, -32601);
   });
 });
 
