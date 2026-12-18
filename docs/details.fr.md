@@ -181,11 +181,26 @@ Un plugin Claude Code en **TypeScript/JSX** (`mod/hooks/register.tsx`), chargé 
 
 ```sh
 node --test mod/test/
+node --test antigravity/test/antigravity.test.mjs
 claude plugin validate mod
 claude plugin test mod
+agy plugin validate antigravity --strict
 ```
 
-GitHub Actions lance les tests de la logique du mod à chaque push.
+GitHub Actions lance les tests de la logique du mod et ceux du plugin Antigravity à chaque push.
+
+## Plugin Antigravity (`antigravity/`)
+
+L'appli de bureau Antigravity n'offre pas d'emplacements JSX sous ou au-dessus de la zone de saisie ; le portage adapte sonar aux mécanismes natifs d'Antigravity en réutilisant `logique.mjs` tel quel (vérifié octet par octet par un test de parité) :
+
+- **MCP App (`bin/mcp-server.mjs` + `ui/app.html`)** : serveur MCP stdio en Node.js sans dépendance, exposant un seul outil visible du modèle (`sonar_open`, monté dans `aux_pane` et `global`) ainsi que deux outils réservés à l'interface (`sonar_snapshot`, `sonar_set_config`) afin que le tableau de bord s'actualise et enregistre ses réglages à zéro token. L'interface est empaquetée en un seul fichier HTML compatible CSP avec `@modelcontextprotocol/ext-apps` (`npm --prefix antigravity/ui install && npm --prefix antigravity/ui run build` pour la reconstruire).
+- **Sources de données (zéro token)** :
+  - **Quotas** : lus via `agy usage --json` (cache 60 s, ou directement depuis `stdin` de la `statusLine` du CLI `agy`). Une fenêtre jamais entamée dont `reset_time` vaut l'époque Unix 0 s'affiche à `0 %` sans faux « remis à zéro ». Une fenêtre sans `remaining_fraction` mais dont `reset_time` est encore à venir (Proto3 omet `0.0`) est épuisée et s'affiche à `100 %`. Les groupes Gemini et Claude/GPT sont tous deux lus ; le groupe du modèle actif pilote les jauges principales. Avec `quotaLog` activé, chaque groupe est journalisé dans `quota-log.jsonl` (par défaut `~/.gemini/sonar/quota-log.jsonl`, compatible `conso-tokens`) : chaque ligne porte `source: "antigravity"` et son `pool` (`gemini`, `3p`…) et n'est écrite que si les chiffres de ce groupe changent, pour que deux groupes ne se mêlent jamais dans une même série hebdomadaire.
+  - **Cache et jetons** : lus dans le `transcript.jsonl` local d'Antigravity (les entrées `PLANNER_RESPONSE` contiennent `input_tokens` hors cache, `cache_read_tokens`, `output_tokens`, `model` et `created_at`). Une compaction (étape `CHECKPOINT`) réinitialise l'état du cache ; la durée (`5m` / `1h`) est déduite des intervalles ou forcée par `/sonar ttl`.
+  - **Git** : `git --no-optional-locks -c core.fsmonitor=false status --porcelain=v1 --branch` (délai 3 s, cache 5 s).
+  - **Coût** : reprend `cost.total_usd` lorsqu'il est fourni par la `statusLine` d'`agy`, ou une estimation locale optionnelle au prix catalogue pour les modèles connus (les modèles inconnus n'affichent pas de coût inventé).
+- **Hooks de cycle de vie (`hooks.json` + `bin/hook.mjs`)** : `SessionStart` et `Stop` enregistrent la session active (`conversationId`, `transcriptPath`, `cwd`, `modelName`) pour que le panneau latéral ouvert par `+` suive aussitôt la conversation en cours. Aucun hook par outil : les étapes d'un agent ne paient pas de démarrage de Node en plus. Avec `quotaLog` activé, ils ajoutent aussi `{ ts, source, app, conversationId, cwd, transcriptPath }` à `~/.gemini/sonar/sessions-index.jsonl` (une fois par dossier de conversation, jamais le contenu des échanges) pour que `conso-tokens` rattache les sessions Antigravity à leurs projets.
+- **Ligne d'état CLI (`bin/statusline.mjs`)** : lit le JSON envoyé sur `stdin` par `agy` et affiche sonar en couleurs ANSI, en partageant réglages et relevés de quotas avec l'appli de bureau.
 
 ## Ancienne extension Windows et macOS
 
