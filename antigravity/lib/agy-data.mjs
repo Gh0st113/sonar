@@ -247,6 +247,10 @@ export function parseAgyTranscript(text) {
     if (t) inferredTtl = t;
   }
 
+  // Same denominator as etatCache(): Claude cache writes are prompt tokens too.
+  const totIn = totals.inputTokens + totals.cacheReadTokens + totals.cacheWriteTokens;
+  totals.cacheHitPct = totIn > 0 ? Math.round((totals.cacheReadTokens / totIn) * 100) : 0;
+
   const lastAny = responses.length > 0 ? responses[responses.length - 1] : undefined;
   return {
     lastResponse,

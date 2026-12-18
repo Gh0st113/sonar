@@ -292,8 +292,7 @@ function render() {
 
   const tokensHtml = totals && totals.turns > 0
     ? (() => {
-        const totIn = totals.inputTokens + totals.cacheReadTokens;
-        const hitPct = totIn > 0 ? Math.round((totals.cacheReadTokens / totIn) * 100) : 0;
+        const hitPct = totals.cacheHitPct;
         return `<div class="meta-row">
           <span class="meta-key">${esc(t.tokens)}</span>
           <span class="meta-val">${esc(fmtNum(totals.inputTokens))} <span class="meta-sub">new</span> · ${esc(fmtNum(totals.cacheReadTokens))} <span class="meta-sub">(${esc(t.cached(hitPct))})</span> · ${esc(fmtNum(totals.outputTokens))} <span class="meta-sub">out · ${esc(t.turns(totals.turns))}</span></span>

@@ -134,6 +134,12 @@ test('parseAgyTranscript: extracts uncached input, cache reads, hit ratio, TTL i
   assert.equal(tx.totals.inputTokens, 20000);
   assert.equal(tx.totals.cacheReadTokens, 33000);
   assert.equal(tx.totals.outputTokens, 1200);
+  assert.equal(tx.totals.cacheHitPct, 62);
+
+  // Claude cache writes count as prompt tokens: 10,000 / 60,100, like the Cache gauge (not 99%).
+  const claude = parseAgyTranscript(JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: iso(T0), model: 'claude-sonnet-5', input_tokens: 100, cache_creation_tokens: 50000, cache_read_tokens: 10000, output_tokens: 10 }));
+  assert.equal(claude.totals.cacheWriteTokens, 50000);
+  assert.equal(claude.totals.cacheHitPct, 17);
   assert.deepEqual(tx.lastResponse, {
     a: T0 - 60_000,
     lu: 18000,

@@ -183,8 +183,7 @@ function buildTextSummary(snap, commandMsg) {
   lines.push(view.summaryText);
   if (session.totals && session.totals.turns > 0) {
     const t = session.totals;
-    const totIn = t.inputTokens + t.cacheReadTokens;
-    const hitPct = totIn > 0 ? Math.round((t.cacheReadTokens / totIn) * 100) : 0;
+    const hitPct = t.cacheHitPct;
     const tokLine = view.cfg.langue === 'fr'
       ? `jetons : ${formatTokensCompact(t.inputTokens)} neufs · ${formatTokensCompact(t.cacheReadTokens)} cache (${hitPct} %) · ${formatTokensCompact(t.outputTokens)} sortie (${t.turns} tours)`
       : `tokens: ${formatTokensCompact(t.inputTokens)} new · ${formatTokensCompact(t.cacheReadTokens)} cached (${hitPct}%) · ${formatTokensCompact(t.outputTokens)} out (${t.turns} turns)`;
