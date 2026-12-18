@@ -523,9 +523,9 @@ container holding the app. Specify either width or maxWidth, and either height o
     </div>
   </div>`}function zt(){if(!F){kt.innerHTML=`<div class="wrap"><div class="card"><div class="empty">${D(Kp.en.loading)}</div></div></div>`;return}let e=Kp[F.lang]??Kp.en,r=(F.gauges??[]).filter(l=>l.cle!=="depot"&&l.cle!=="cout"),i=(F.gauges??[]).find(l=>l.cle==="depot"),o=(F.gauges??[]).find(l=>l.cle==="cout"),t=F.session?.totals,n=(F.footer??[]).length>0?`<span class="footer-pill">${F.footer.map((l,m)=>{let p=l.niveau!=="ok"?' class="warn"':"",f=l.etiquette?`${D(l.etiquette)} `:"";return`${m>0?'<span class="sep">\xB7</span>':""}<span${p}>${f}${D(l.valeur)}</span>`}).join("")}</span>`:"",a=Array.isArray(F.sessions)&&F.sessions.length>1?`<select class="session-select" id="session-picker" aria-label="Session">
         ${F.sessions.map(l=>{let m=(Qr??F.session?.conversationId)===l.conversationId,p=[l.repoName||l.conversationId?.slice(0,8),l.modelName].filter(Boolean).join(" \xB7 ");return`<option value="${D(l.conversationId)}"${m?" selected":""}>${D(p)}</option>`}).join("")}
-      </select>`:"",s=t&&t.turns>0?(()=>{let l=t.inputTokens+t.cacheReadTokens,m=l>0?Math.round(t.cacheReadTokens/l*100):0;return`<div class="meta-row">
+      </select>`:"",s=t&&t.turns>0?(()=>{let l=t.cacheHitPct;return`<div class="meta-row">
           <span class="meta-key">${D(e.tokens)}</span>
-          <span class="meta-val">${D(Wp(t.inputTokens))} <span class="meta-sub">new</span> \xB7 ${D(Wp(t.cacheReadTokens))} <span class="meta-sub">(${D(e.cached(m))})</span> \xB7 ${D(Wp(t.outputTokens))} <span class="meta-sub">out \xB7 ${D(e.turns(t.turns))}</span></span>
+          <span class="meta-val">${D(Wp(t.inputTokens))} <span class="meta-sub">new</span> \xB7 ${D(Wp(t.cacheReadTokens))} <span class="meta-sub">(${D(e.cached(l))})</span> \xB7 ${D(Wp(t.outputTokens))} <span class="meta-sub">out \xB7 ${D(e.turns(t.turns))}</span></span>
         </div>`})():"",c=(F.secondaryGroups??[]).map(l=>`<details class="card secondary" data-group="${D(l.id)}"${Gp.has(l.id)?" open":""}>
     <summary>
       <span class="card-title">${D(l.name||e.otherLimits)}</span>
