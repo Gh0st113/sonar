@@ -178,11 +178,26 @@ A Claude Code plugin in **TypeScript/JSX** (`mod/hooks/register.tsx`), loaded as
 
 ```sh
 node --test mod/test/
+node --test antigravity/test/antigravity.test.mjs
 claude plugin validate mod
 claude plugin test mod
+agy plugin validate antigravity --strict
 ```
 
-GitHub Actions runs the mod logic tests on every push.
+GitHub Actions runs both the Claude mod logic tests and the Antigravity plugin tests on every push.
+
+## Antigravity plugin (`antigravity/`)
+
+Antigravity does not expose prompt footer / above-prompt JSX slots in the desktop app, so the Antigravity port adapts sonar to Antigravity's native primitives while reusing `logique.mjs` unchanged (kept in sync by a byte-for-byte parity test):
+
+- **MCP App (`bin/mcp-server.mjs` + `ui/app.html`)**: zero-dependency Node.js stdio MCP server exposing one model-visible tool (`sonar_open`, mounted on both `aux_pane` and `global` entrypoints) plus two app-only tools (`sonar_snapshot`, `sonar_set_config`) so the dashboard auto-refreshes and persists settings with zero model tokens. The UI is bundled into a single CSP-clean HTML file using `@modelcontextprotocol/ext-apps` (rebuild with `npm --prefix antigravity/ui install && npm --prefix antigravity/ui run build`).
+- **Data sources (zero tokens)**:
+  - **Quotas**: fetched via `agy usage --json` (cached 60 s, or live from `agy` CLI `statusLine` `stdin`). Unused windows whose `reset_time` is Unix epoch 0 are shown as `0%` without a false "reset" label. Both Gemini and Claude/GPT pools are parsed; the active model's pool drives pace gauges and `quota-log.jsonl` (default `~/.gemini/sonar/quota-log.jsonl`, compatible with `conso-tokens`).
+  - **Cache & tokens**: read from Antigravity's local `transcript.jsonl` (`PLANNER_RESPONSE` entries record uncached `input_tokens`, `cache_read_tokens`, `output_tokens`, `model`, and `created_at`). Compaction boundaries reset cache state; TTL (`5m` / `1h`) is inferred across turn gaps or forced via `/sonar ttl`.
+  - **Git**: `git --no-optional-locks -c core.fsmonitor=false status --porcelain=v1 --branch` (3 s timeout, 5 s cache).
+  - **Cost**: uses `cost.total_usd` when provided by `agy` CLI `statusLine`, or optional local list-price estimation for matched models (unknown models omit cost rather than guessing).
+- **Lifecycle hooks (`hooks.json` + `bin/hook.mjs`)**: `SessionStart`, `PostInvocation`, and `Stop` record active session metadata (`conversationId`, `transcriptPath`, `cwd`, `modelName`) so opening the Side Pane from `+` immediately tracks the current conversation.
+- **CLI `statusLine` (`bin/statusline.mjs`)**: reads `agy`'s live `stdin` JSON and prints ANSI-colored sonar output, sharing settings and quota snapshots with the Desktop App.
 
 ## Former Windows and macOS extension
 

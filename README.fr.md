@@ -61,6 +61,33 @@ claude plugin update sonar@sonar-mods
 
 **Désinstaller** : `claude plugin uninstall sonar@sonar-mods`.
 
+## Antigravity (appli de bureau et CLI)
+
+Sonar existe aussi en plugin natif **Antigravity** dans [`antigravity/`](antigravity/README.md), avec la même logique de rythme, de cache et de git, toujours à **zéro token** :
+
+- **Antigravity Desktop** : embarque une **MCP App** (**panneau latéral** via le menu `+` et **barre latérale globale**) affichant les jauges SVG pour les groupes de quotas Gemini et Claude/GPT, le compte à rebours du cache lu dans `transcript.jsonl`, la branche git, les jetons/coût de session, la commande `/sonar` et les hooks de cycle de vie (`hooks.json`).
+- **Antigravity CLI (`agy`)** : fournit un script `statusLine` (`antigravity/bin/statusline.mjs`) qui dessine le pied en couleurs ANSI (et le bandeau de jauges en option) directement sous l'invite `agy`.
+
+**Installer dans Antigravity** (depuis un clone local) :
+
+```sh
+ln -s "$PWD/antigravity" ~/.gemini/config/plugins/sonar
+```
+
+Pour activer la ligne d'état dans le CLI (`~/.gemini/antigravity-cli/settings.json`) :
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "node ~/.gemini/config/plugins/sonar/bin/statusline.mjs",
+    "stack_with_default": true
+  }
+}
+```
+
+Ouvrez ensuite **Sonar** depuis le menu `+` du panneau latéral, la barre latérale gauche, ou tapez `/sonar`.
+
 ## Ce que vous voyez
 
 ### Le pied, toujours là

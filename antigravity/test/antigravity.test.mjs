@@ -1,0 +1,424 @@
+// Tests for the Antigravity Sonar plugin (parsers, gauges, ANSI statusLine, hooks, MCP App server).
+// Run: node --test antigravity/test/antigravity.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+import {
+  TEINTES, buildSonarView, detectModelGroup, estimateSessionCost, gaugeColor,
+  inferAgyTtl, parseAgyCommand, parseAgyTranscript, parseAgyUsage,
+  parseStatusLineQuota, renderAnsiStatusLine, resolveAgyQuotaLogPath, selectActiveGroup, svgGauge,
+} from '../lib/agy-data.mjs';
+import { loadSessions, loadState, loadUserConfig, persistQuotaReading } from '../lib/runtime.mjs';
+import { processHookPayload } from '../bin/hook.mjs';
+import { renderFromStatusLinePayload } from '../bin/statusline.mjs';
+import { handleRpcMessage } from '../bin/mcp-server.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, '../..');
+const H = 3_600_000;
+const J = 24 * H;
+const T0 = Date.parse('2026-12-08T13:00:00Z');
+const iso = (ms) => new Date(ms).toISOString();
+
+function withTempDir(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sonar-agy-test-'));
+  return Promise.resolve()
+    .then(() => fn(dir))
+    .finally(() => fs.rmSync(dir, { recursive: true, force: true }));
+}
+
+test('parity: antigravity/lib/logique.mjs matches mod/hooks/logique.mjs byte-for-byte', () => {
+  const modLogique = path.join(REPO_ROOT, 'mod/hooks/logique.mjs');
+  const agyLogique = path.join(REPO_ROOT, 'antigravity/lib/logique.mjs');
+  if (fs.existsSync(modLogique)) {
+    assert.equal(fs.readFileSync(agyLogique, 'utf8'), fs.readFileSync(modLogique, 'utf8'));
+  }
+});
+
+test('parseAgyUsage: parses real agy usage --json output and filters 1970 epoch unused reset_time', () => {
+  const raw = JSON.stringify({
+    conversation_id: '',
+    status: 'SUCCESS',
+    num_turns: 0,
+    usage: { total_tokens: 0 },
+    command: {
+      name: 'usage',
+      data: {
+        groups: [
+          {
+            name: 'Gemini Models',
+            description: 'Gemini 4 Neon, Carbon, Hydrogen',
+            buckets: [
+              { id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 0.84, reset_time: iso(T0 + 4 * J) },
+              { id: 'gemini-5h', name: 'Five Hour Limit Remaining', window: '5h', remaining_fraction: 0.77, reset_time: iso(T0 + 2 * H) },
+            ],
+          },
+          {
+            name: 'Claude and GPT models',
+            buckets: [
+              { id: '3p-weekly', window: 'weekly', remaining_fraction: 0.95, reset_time: iso(T0 + 3 * J) },
+              { id: '3p-5h', window: '5h', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
+            ],
+          },
+        ],
+      },
+    },
+  });
+  const parsed = parseAgyUsage(raw, T0);
+  assert.equal(parsed.groups.length, 2);
+  assert.equal(parsed.groups[0].id, 'gemini');
+  assert.equal(parsed.groups[1].id, '3p');
+
+  const g5 = parsed.groups[0].quotas.find((q) => q.kind === 'five_hour');
+  const g7 = parsed.groups[0].quotas.find((q) => q.kind === 'seven_day');
+  assert.ok(Math.abs(g5.percentUsed - 23) < 1e-9);
+  assert.ok(Math.abs(g7.percentUsed - 16) < 1e-9);
+
+  // Unused 3p-5h has epoch 0 reset_time: resetsAt must be omitted so rythme() shows 0%, not "reset".
+  const c5 = parsed.groups[1].quotas.find((q) => q.kind === 'five_hour');
+  assert.equal(c5.percentUsed, 0);
+  assert.equal(c5.resetsAt, undefined);
+
+  assert.equal(parseAgyUsage('not json'), undefined);
+  assert.equal(parseAgyUsage({}), undefined);
+});
+
+test('parseStatusLineQuota & model group detection', () => {
+  assert.equal(detectModelGroup('gemini-4-neon-xhigh'), 'gemini');
+  assert.equal(detectModelGroup('Gemini 4 Argon (Medium)'), 'gemini');
+  assert.equal(detectModelGroup('claude-opus-5-5'), '3p');
+  assert.equal(detectModelGroup('gpt-5'), '3p');
+
+  const parsed = parseStatusLineQuota({
+    'gemini-weekly': { remaining_fraction: 0.6, reset_time: iso(T0 + 3 * J) },
+    'gemini-5h': { remaining_fraction: 0.8, reset_time: iso(T0 + 2 * H) },
+    '3p-weekly': { remaining_fraction: 0.9, reset_time: iso(T0 + 4 * J) },
+  }, T0);
+  assert.equal(parsed.groups.length, 2);
+  assert.equal(selectActiveGroup(parsed.groups, 'claude-sonnet-5-5').id, '3p');
+  assert.equal(selectActiveGroup(parsed.groups, 'gemini-4-neon').id, 'gemini');
+});
+
+test('parseAgyTranscript: extracts uncached input, cache reads, hit ratio, TTL inference, and compaction boundary', () => {
+  const lines = [
+    JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: iso(T0 - 20 * 60_000) }),
+    JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', created_at: iso(T0 - 20 * 60_000), model: 'gemini-4-neon-xhigh', input_tokens: 15000, cache_read_tokens: 0, output_tokens: 500 }),
+    JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', created_at: iso(T0 - 10 * 60_000), model: 'gemini-4-neon-xhigh', input_tokens: 3000, cache_read_tokens: 15000, output_tokens: 400 }),
+    JSON.stringify({ step_index: 3, type: 'PLANNER_RESPONSE', created_at: iso(T0 - 60_000), model: 'gemini-4-neon-xhigh', input_tokens: 2000, cache_read_tokens: 18000, output_tokens: 300 }),
+    // Malformed trailing line (mid-write) is silently skipped.
+    '{"step_index":4,"type":"PLANNER_',
+  ].join('\n');
+
+  const tx = parseAgyTranscript(lines);
+  assert.equal(tx.model, 'gemini-4-neon-xhigh');
+  assert.equal(tx.totals.turns, 3);
+  assert.equal(tx.totals.inputTokens, 20000);
+  assert.equal(tx.totals.cacheReadTokens, 33000);
+  assert.equal(tx.totals.outputTokens, 1200);
+  assert.deepEqual(tx.lastResponse, {
+    a: T0 - 60_000,
+    lu: 18000,
+    ecrit: 0,
+    neuf: 2000,
+    modele: 'gemini-4-neon-xhigh',
+  });
+  // Gap from step 1 (-20m) to step 2 (-10m) was 10m with cache_read_tokens > 0 -> proves 1h TTL!
+  assert.equal(tx.inferredTtl, '1h');
+
+  // Gemini implicit cache miss after 10 min infers 5m TTL.
+  assert.equal(
+    inferAgyTtl(
+      { a: T0 - 10 * 60_000, lu: 10000, ecrit: 0, neuf: 500, modele: 'gemini-4-neon' },
+      { a: T0, lu: 0, ecrit: 0, neuf: 12000, modele: 'gemini-4-neon' },
+    ),
+    '5m',
+  );
+
+  // Compaction boundary resets active cache state.
+  const compacted = parseAgyTranscript([
+    JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: iso(T0 - 5 * 60_000), model: 'gemini-4-neon', input_tokens: 1000, cache_read_tokens: 9000, output_tokens: 100 }),
+    JSON.stringify({ type: 'COMPACT_TRAJECTORY', created_at: iso(T0 - 60_000) }),
+  ].join('\n'));
+  assert.equal(compacted.lastResponse, undefined);
+});
+
+test('estimateSessionCost: computes list price for matched models and omits unknown models honestly', () => {
+  const est = estimateSessionCost({
+    'claude-sonnet-5-5': { input: 100_000, cacheRead: 1_000_000, cacheWrite: 0, output: 10_000 },
+  });
+  // 0.1*3 + 1*0.3 + 0.01*15 = 0.30 + 0.30 + 0.15 = $0.75
+  assert.ok(Math.abs(est.usd - 0.75) < 1e-9);
+  assert.equal(est.estimated, true);
+
+  // Unknown model without custom pricing -> undefined (no fake prices).
+  assert.equal(estimateSessionCost({ 'gemini-4-neon-xhigh': { input: 10000, cacheRead: 50000, output: 500 } }), undefined);
+
+  // Custom pricing override works.
+  const custom = estimateSessionCost(
+    { 'gemini-4-neon-xhigh': { input: 1_000_000, cacheRead: 0, output: 0 } },
+    { 'gemini-4-neon-xhigh': { input: 2, cacheRead: 0.5, output: 8 } },
+  );
+  assert.equal(custom.usd, 2);
+});
+
+test('gaugeColor & svgGauge: matches sonar palette, two-tone pace bar, cache cooling blue, stale dimming', () => {
+  const spare = { cle: 'five_hour', etiquette: '5h limit', valeur: '23%', niveau: 'ok', part: 0.23, repere: 0.6 };
+  assert.equal(gaugeColor(spare), TEINTES.marge);
+  const svgSpare = svgGauge(spare);
+  assert.match(svgSpare, /width="60%"[^>]*fill="#3fa66b"/);
+  assert.match(svgSpare, /width="23%"[^>]*fill="#5b8def"/);
+
+  const alert = { cle: 'seven_day', etiquette: 'Week', valeur: '92%', niveau: 'alerte', part: 0.92, repere: 0.5 };
+  assert.equal(gaugeColor(alert), TEINTES.alerte);
+
+  const warm = { cle: 'cache', etiquette: 'Cache', valeur: 'warm', niveau: 'ok', part: 0.6 };
+  assert.equal(gaugeColor(warm), TEINTES.cache);
+  const cooling = { cle: 'cache', etiquette: 'Cache', valeur: 'warm', niveau: 'ok', part: 0.15 };
+  assert.equal(gaugeColor(cooling), TEINTES.temps);
+
+  const stale = { cle: 'five_hour', etiquette: '5h limit', valeur: '≥ 40%', niveau: 'ok', part: 0.4, releve: true };
+  assert.equal(gaugeColor(stale), TEINTES.temps);
+  assert.match(svgGauge(stale), /<g opacity="0\.5">/);
+});
+
+test('parseAgyCommand & resolveAgyQuotaLogPath', () => {
+  assert.deepEqual(parseAgyCommand('banner'), { bandeau: true });
+  assert.deepEqual(parseAgyCommand('bandeau off'), { bandeau: false });
+  assert.deepEqual(parseAgyCommand('ttl 1h'), { ttl: '1h' });
+  assert.deepEqual(parseAgyCommand('lang fr'), { language: 'fr' });
+  assert.deepEqual(parseAgyCommand('clock 12h'), { clock: '12h' });
+  assert.deepEqual(parseAgyCommand('log on'), { quotaLog: true });
+  assert.deepEqual(parseAgyCommand('journal off'), { quotaLog: false });
+  assert.deepEqual(parseAgyCommand('refresh'), { refresh: true });
+  assert.equal(parseAgyCommand('bogus').erreur, 'bogus');
+
+  assert.equal(resolveAgyQuotaLogPath('', '/Users/test'), '/Users/test/.gemini/sonar/quota-log.jsonl');
+  assert.equal(resolveAgyQuotaLogPath('~/custom/q.jsonl', '/Users/test'), '/Users/test/custom/q.jsonl');
+  assert.equal(resolveAgyQuotaLogPath('/var/tmp/q.jsonl', '/Users/test'), '/var/tmp/q.jsonl');
+});
+
+test('buildSonarView & renderAnsiStatusLine: footer-only, banner + footer, hidden, secondary groups', () => {
+  const usage = parseAgyUsage({
+    groups: [
+      {
+        name: 'Gemini Models',
+        buckets: [
+          { id: 'gemini-5h', window: '5h', remaining_fraction: 0.77, reset_time: iso(T0 + 2 * H) },
+          { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.59, reset_time: iso(T0 + 3 * J) },
+        ],
+      },
+      {
+        name: 'Claude and GPT models',
+        buckets: [
+          { id: '3p-weekly', window: 'weekly', remaining_fraction: 0.9, reset_time: iso(T0 + 4 * J) },
+        ],
+      },
+    ],
+  }, T0);
+
+  const baseInput = {
+    groups: usage.groups,
+    quotasFetchedAt: T0,
+    cache: { a: T0 - 60_000, lu: 9200, ecrit: 0, neuf: 800, modele: 'gemini-4-neon' },
+    inferredTtl: '1h',
+    model: 'gemini-4-neon',
+    repo: { nom: 'sonar', branche: 'main', modifies: 2 },
+    costUsd: 1.23,
+  };
+
+  const vFooter = buildSonarView(baseInput, T0, { language: 'en', clock: '24h', banner: false });
+  assert.equal(vFooter.secondaryGroups.length, 1);
+  assert.equal(vFooter.secondaryGroups[0].id, '3p');
+  assert.equal(renderAnsiStatusLine(vFooter, { color: false }), '🔥 $1.23 · ⎇ main');
+
+  const vBanner = buildSonarView({ ...baseInput, bannerOverride: true }, T0, { language: 'en', clock: '24h' });
+  const plainBanner = renderAnsiStatusLine(vBanner, { color: false });
+  const lines = plainBanner.split('\n');
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /5h limit 23%/);
+  assert.match(lines[0], /Week 41%/);
+  assert.match(lines[0], /Cache warm/);
+  assert.equal(lines[1], '$1.23 · ⎇ main');
+
+  // ANSI mode includes escape codes.
+  assert.match(renderAnsiStatusLine(vBanner, { color: true }), /\x1b\[/);
+
+  // Hidden mode outputs empty string.
+  const vHidden = buildSonarView({ ...baseInput, hidden: true }, T0, { language: 'en' });
+  assert.equal(renderAnsiStatusLine(vHidden, { color: false }), '');
+});
+
+test('hook.mjs: records session metadata and fails open on invalid payloads', async () => {
+  await withTempDir((dir) => {
+    const res = processHookPayload({
+      conversationId: 'conv-1',
+      transcriptPath: '/tmp/t.jsonl',
+      cwd: '/tmp/my-repo',
+      modelName: 'gemini-4-neon-xhigh',
+      hookEventName: 'PostInvocation',
+    }, { dataDir: dir, now: T0, spawnRefresh: false });
+    assert.deepEqual(res, {});
+    const sessions = loadSessions(dir);
+    assert.equal(sessions.length, 1);
+    assert.equal(sessions[0].conversationId, 'conv-1');
+    assert.equal(sessions[0].cwd, '/tmp/my-repo');
+
+    assert.deepEqual(processHookPayload(null, { dataDir: dir }), {});
+  });
+});
+
+test('statusline.mjs: renders CLI stdin JSON, shares quota snapshot, and appends deduplicated quota-log.jsonl', async () => {
+  await withTempDir(async (dir) => {
+    const logPath = path.join(dir, 'quota-log.jsonl');
+    const txPath = path.join(dir, 'transcript.jsonl');
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
+      language: 'en',
+      clock: '24h',
+      banner: true,
+      quotaLog: true,
+      quotaLogPath: logPath,
+    }));
+    fs.writeFileSync(txPath, JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      created_at: iso(T0 - 30_000),
+      model: 'gemini-4-neon',
+      input_tokens: 500,
+      cache_read_tokens: 9500,
+      output_tokens: 200,
+    }) + '\n');
+
+    const payload = {
+      session_id: 'cli-sess-1',
+      transcript_path: txPath,
+      model: { id: 'gemini-4-neon' },
+      quota: {
+        'gemini-5h': { remaining_fraction: 0.75, reset_time: iso(T0 + 2 * H) },
+        'gemini-weekly': { remaining_fraction: 0.6, reset_time: iso(T0 + 3 * J) },
+      },
+      cost: { total_usd: 0.42 },
+    };
+
+    const out = await renderFromStatusLinePayload(payload, { dataDir: dir, now: T0, color: false, skipGit: true });
+    assert.match(out, /5h limit 25%/);
+    assert.match(out, /Week 40%/);
+    assert.match(out, /Cache warm \[#+[-]*\] \(95% reused/);
+    assert.match(out, /\$0\.42/);
+
+    // Same reading logged once (deduplicated).
+    await renderFromStatusLinePayload(payload, { dataDir: dir, now: T0 + 10_000, color: false, skipGit: true });
+    const logLines = fs.readFileSync(logPath, 'utf8').trim().split('\n');
+    assert.equal(logLines.length, 1);
+    const parsedLine = JSON.parse(logLines[0]);
+    assert.equal(parsedLine.five_hour.pct, 25);
+    assert.equal(parsedLine.seven_day.pct, 40);
+
+    // State retains cachedReading & lastCliCost for Desktop App sharing.
+    const st = loadState(dir);
+    assert.equal(st.cachedReading.five_hour.pct, 25);
+    assert.equal(st.lastCliCost.usd, 0.42);
+  });
+});
+
+test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, resources/read, sonar_open, sonar_set_config)', async () => {
+  await withTempDir(async (dir) => {
+    const init = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, { dataDir: dir, skipUsageFetch: true });
+    assert.equal(init.result.protocolVersion, '2025-03-26');
+    assert.ok(init.result.capabilities.tools);
+    assert.ok(init.result.capabilities.resources);
+
+    // Notifications return null.
+    assert.equal(await handleRpcMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }, { dataDir: dir }), null);
+
+    const toolsRes = await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, { dataDir: dir });
+    const openTool = toolsRes.result.tools.find((t) => t.name === 'sonar_open');
+    const snapTool = toolsRes.result.tools.find((t) => t.name === 'sonar_snapshot');
+    const cfgTool = toolsRes.result.tools.find((t) => t.name === 'sonar_set_config');
+    assert.equal(openTool._meta.ui.resourceUri, 'ui://sonar/app.html');
+    assert.deepEqual(
+      openTool._meta['com.google.antigravity/ui'].entrypoints.map((e) => e.type),
+      ['aux_pane', 'global'],
+    );
+    assert.deepEqual(snapTool._meta.ui.visibility, ['app']);
+    assert.deepEqual(cfgTool._meta.ui.visibility, ['app']);
+
+    const resRead = await handleRpcMessage({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'ui://sonar/app.html' } }, { dataDir: dir });
+    const content = resRead.result.contents[0];
+    assert.equal(content.mimeType, 'text/html;profile=mcp-app');
+    assert.ok(content.text.startsWith('<!doctype html>'));
+    assert.ok(Buffer.byteLength(content.text, 'utf8') < 10 * 1024 * 1024);
+
+    // Seed cached quota so sonar_open({}) returns real gauges even with skipUsageFetch.
+    persistQuotaReading([
+      { kind: 'five_hour', percentUsed: 30, resetsAt: iso(Date.now() + 2 * H) },
+      { kind: 'seven_day', percentUsed: 45, resetsAt: iso(Date.now() + 3 * J) },
+    ], Date.now(), {}, dir);
+
+    // Entrypoint launch with empty `{}` must succeed and return structuredContent + content.
+    const emptyLaunch = await handleRpcMessage({
+      jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'sonar_open', arguments: {} },
+    }, { dataDir: dir, skipUsageFetch: true });
+    assert.ok(emptyLaunch.result.content[0].text.length > 0);
+    assert.ok(Array.isArray(emptyLaunch.result.structuredContent.gauges));
+
+    // Command via sonar_open persists settings.
+    const cmdRes = await handleRpcMessage({
+      jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'sonar_open', arguments: { args: 'lang fr' } },
+    }, { dataDir: dir, skipUsageFetch: true });
+    assert.equal(cmdRes.result.structuredContent.lang, 'fr');
+    assert.equal(loadUserConfig(dir).language, 'fr');
+
+    // App-only sonar_set_config persists eagerly.
+    const setRes = await handleRpcMessage({
+      jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'sonar_set_config', arguments: { ttlForced: '1h', banner: true } },
+    }, { dataDir: dir, skipUsageFetch: true });
+    assert.equal(setRes.result.structuredContent.ttlKey, '1h');
+    assert.equal(setRes.result.structuredContent.bannerOn, true);
+    assert.equal(loadUserConfig(dir).ttlForced, '1h');
+  });
+});
+
+test('mcp-server.mjs stdio smoke test (including through symlink): answers initialize + tools/list', async () => {
+  await withTempDir(async (dir) => {
+    const linkDir = path.join(dir, 'linked-plugin');
+    fs.symlinkSync(path.join(REPO_ROOT, 'antigravity'), linkDir);
+    const serverPath = path.join(linkDir, 'bin/mcp-server.mjs');
+    const dataDir = path.join(dir, 'data');
+    const child = spawn(process.execPath, [serverPath, `--data-dir=${dataDir}`], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const replies = [];
+    let buf = '';
+    const done = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('MCP server stdio timeout')), 5000);
+      child.stdout.on('data', (chunk) => {
+        buf += chunk.toString('utf8');
+        let idx;
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (line) replies.push(JSON.parse(line));
+          if (replies.length === 2) {
+            clearTimeout(timer);
+            resolve();
+          }
+        }
+      });
+      child.on('error', (e) => {
+        clearTimeout(timer);
+        reject(e);
+      });
+    });
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }) + '\n');
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) + '\n');
+    child.stdin.end();
+    await done;
+    child.kill();
+    assert.equal(replies[0].result.serverInfo.name, 'sonar');
+    assert.equal(replies[1].result.tools.length, 3);
+  });
+});

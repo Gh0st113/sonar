@@ -1,0 +1,497 @@
+import {
+  App,
+  applyDocumentTheme,
+  applyHostStyleVariables,
+} from '@modelcontextprotocol/ext-apps';
+
+const TEINTES = {
+  temps: '#5b8def',
+  marge: '#3fa66b',
+  avance: '#e0913a',
+  alerte: '#e5484d',
+  cache: '#d9480f',
+};
+const GRIS = '#888';
+
+const STRINGS = {
+  en: {
+    refresh: 'Refresh',
+    refreshing: 'Refreshing…',
+    settings: 'Settings',
+    limits: 'Usage limits & cache',
+    otherLimits: 'Other model pool',
+    session: 'Workspace & session',
+    tokens: 'Tokens',
+    cost: 'Cost',
+    estimated: 'estimated',
+    history: 'Quota history',
+    empty: 'No reading yet: it arrives with your first response or quota check.',
+    loading: 'Sounding Antigravity telemetry…',
+    legendPace: 'elapsed',
+    legendSpare: 'room to spare',
+    legendFast: 'ahead / warn',
+    legendAlert: 'limit ahead',
+    legendCache: 'warm cache',
+    updated: (s) => `Updated ${s}`,
+    zeroTokens: '0 model tokens used',
+    lang: 'Language',
+    clock: 'Clock',
+    ttl: 'Cache lifetime',
+    cliBanner: 'Show banner in CLI statusLine',
+    quotaLog: 'Log quota changes (JSONL)',
+    quotaLogPath: 'Log path (empty = ~/.gemini/sonar/quota-log.jsonl)',
+    protectedBranches: 'Protected branches',
+    paceWarn: 'Pace warn (pts)',
+    paceAlert: 'Pace alert (pts)',
+    quotaWarn: 'Limit warn (%)',
+    quotaAlert: 'Limit alert (%)',
+    segments: 'Visible segments',
+    segNames: { quotas: 'Limits', cache: 'Cache', repo: 'Branch', cost: 'Cost' },
+    turns: (n) => `${n} turn${n > 1 ? 's' : ''}`,
+    cached: (p) => `${p}% cached`,
+  },
+  fr: {
+    refresh: 'Actualiser',
+    refreshing: 'Actualisation…',
+    settings: 'Réglages',
+    limits: 'Limites et cache',
+    otherLimits: 'Autre groupe de modèles',
+    session: 'Dépôt et session',
+    tokens: 'Jetons',
+    cost: 'Coût',
+    estimated: 'estimé',
+    history: 'Historique des quotas',
+    empty: 'Pas encore de mesure : elle arrive avec la prochaine réponse ou vérification.',
+    loading: 'Sondage des mesures Antigravity…',
+    legendPace: 'écoulé',
+    legendSpare: 'de la marge',
+    legendFast: 'un peu vite',
+    legendAlert: 'limite en vue',
+    legendCache: 'cache chaud',
+    updated: (s) => `Mis à jour ${s}`,
+    zeroTokens: '0 jeton consommé',
+    lang: 'Langue',
+    clock: 'Horloge',
+    ttl: 'Durée du cache',
+    cliBanner: 'Afficher le bandeau dans la statusLine CLI',
+    quotaLog: 'Journaliser les quotas (JSONL)',
+    quotaLogPath: 'Fichier journal (vide = ~/.gemini/sonar/quota-log.jsonl)',
+    protectedBranches: 'Branches protégées',
+    paceWarn: 'Avance attention (pts)',
+    paceAlert: 'Avance alerte (pts)',
+    quotaWarn: 'Limite attention (%)',
+    quotaAlert: 'Limite alerte (%)',
+    segments: 'Segments affichés',
+    segNames: { quotas: 'Quotas', cache: 'Cache', repo: 'Branche', cost: 'Coût' },
+    turns: (n) => `${n} tour${n > 1 ? 's' : ''}`,
+    cached: (p) => `${p} % en cache`,
+  },
+};
+
+const app = new App({ name: 'Sonar', version: '0.9.1' }, {});
+const root = document.getElementById('root');
+
+let state = null;
+let selectedConversationId = undefined;
+let showSettings = false;
+let busy = false;
+let pollTimer = null;
+
+function esc(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtNum(n) {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return '0';
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(Math.round(n));
+}
+
+function fmtTime(ms, clock) {
+  if (!ms) return '';
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, '0');
+  if (clock === '12h') {
+    const h = d.getHours();
+    return `${h % 12 || 12}:${pad(d.getMinutes())} ${h < 12 ? 'AM' : 'PM'}`;
+  }
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function buildGaugeSvg(el) {
+  if (el.part === undefined || el.part === null) return '';
+  const wPct = (x) => Math.round(1000 * Math.min(1, Math.max(0, x))) / 10;
+  const rect = (w, fill, extra = '') => `<rect y="1" width="${w}%" height="6" rx="3" fill="${fill}"${extra}/>`;
+  const usage = wPct(el.part);
+  const col = el.color;
+  let bars = [];
+  if (col && el.repere !== undefined && el.repere !== null && !el.releve) {
+    const time = wPct(el.repere);
+    bars = [[Math.max(usage, time), col], [Math.min(usage, time), TEINTES.temps]];
+  } else if (col) {
+    bars = [[usage, col]];
+  }
+  const inner = rect(100, GRIS, ' fill-opacity="0.25"')
+    + bars.filter(([w]) => w > 0).map(([w, fill]) => rect(w, fill)).join('');
+  return `<svg class="gauge-bar" xmlns="http://www.w3.org/2000/svg" height="8" role="img" aria-label="${esc(`${el.etiquette} ${el.valeur}`)}">${el.releve ? `<g opacity="0.5">${inner}</g>` : inner}</svg>`;
+}
+
+function renderGauge(el) {
+  const valColor = el.color || (el.niveau === 'alerte' ? TEINTES.alerte : el.niveau === 'attention' ? TEINTES.avance : '');
+  const style = valColor ? ` style="color:${esc(valColor)}"` : '';
+  const cls = el.releve ? 'gauge-val stale' : 'gauge-val';
+  return `<div class="gauge">
+    <div class="gauge-row">
+      ${el.etiquette ? `<span class="gauge-label">${esc(el.etiquette)}</span>` : ''}
+      <span class="${cls}"${style}>${esc(el.valeur)}</span>
+      ${el.detail ? `<span class="gauge-detail">(${esc(el.detail)})</span>` : ''}
+    </div>
+    ${buildGaugeSvg(el)}
+  </div>`;
+}
+
+function renderSparkline(entries) {
+  if (!Array.isArray(entries) || entries.length < 2) return '';
+  const W = 320;
+  const H = 50;
+  const pad = 4;
+  const pts = (key) => entries
+    .map((e, i) => {
+      const v = e?.[key]?.pct;
+      if (typeof v !== 'number') return null;
+      const x = pad + (i / (entries.length - 1)) * (W - pad * 2);
+      const y = H - pad - (Math.min(100, Math.max(0, v)) / 100) * (H - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .filter(Boolean);
+  const p5 = pts('five_hour');
+  const p7 = pts('seven_day');
+  return `<svg class="spark-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="${GRIS}" stroke-opacity="0.25" stroke-width="1"/>
+    <line x1="${pad}" y1="${pad + (H - pad * 2) * 0.3}" x2="${W - pad}" y2="${pad + (H - pad * 2) * 0.3}" stroke="${TEINTES.avance}" stroke-opacity="0.25" stroke-dasharray="3,3" stroke-width="1"/>
+    ${p7.length > 1 ? `<polyline fill="none" stroke="${TEINTES.marge}" stroke-width="1.8" points="${p7.join(' ')}"/>` : ''}
+    ${p5.length > 1 ? `<polyline fill="none" stroke="${TEINTES.temps}" stroke-width="1.8" points="${p5.join(' ')}"/>` : ''}
+  </svg>`;
+}
+
+function renderLogoSvg() {
+  return `<svg width="18" height="18" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+    <circle cx="16" cy="16" r="12" stroke="${TEINTES.temps}" stroke-opacity="0.45" stroke-width="2"/>
+    <circle cx="16" cy="16" r="7.5" stroke="${TEINTES.marge}" stroke-width="2" stroke-dasharray="32 15"/>
+    <circle cx="16" cy="16" r="3" fill="${TEINTES.cache}"/>
+  </svg>`;
+}
+
+function renderSettings(s, t) {
+  const c = s.config ?? {};
+  const activeSegs = new Set(String(c.segments ?? 'quotas,cache,repo,cost').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean));
+  const segList = ['quotas', 'cache', 'repo', 'cost'];
+  return `<div class="card">
+    <div class="card-head"><span class="card-title">${esc(t.settings)}</span></div>
+    <div class="settings-grid">
+      <div class="field">
+        <label for="s-lang">${esc(t.lang)}</label>
+        <select id="s-lang" data-cfg="language">
+          <option value="auto"${c.language === 'auto' ? ' selected' : ''}>auto</option>
+          <option value="en"${c.language === 'en' ? ' selected' : ''}>English</option>
+          <option value="fr"${c.language === 'fr' ? ' selected' : ''}>Français</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="s-clock">${esc(t.clock)}</label>
+        <select id="s-clock" data-cfg="clock">
+          <option value="auto"${c.clock === 'auto' ? ' selected' : ''}>auto</option>
+          <option value="24h"${c.clock === '24h' ? ' selected' : ''}>24h</option>
+          <option value="12h"${c.clock === '12h' ? ' selected' : ''}>12h</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="s-ttl">${esc(t.ttl)}</label>
+        <select id="s-ttl" data-cfg="ttlForced">
+          <option value="auto"${c.ttlForced === 'auto' ? ' selected' : ''}>auto</option>
+          <option value="5m"${c.ttlForced === '5m' ? ' selected' : ''}>5m</option>
+          <option value="1h"${c.ttlForced === '1h' ? ' selected' : ''}>1h</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="s-branches">${esc(t.protectedBranches)}</label>
+        <input id="s-branches" type="text" data-cfg="protectedBranches" value="${esc(c.protectedBranches ?? 'main,master')}">
+      </div>
+      <div class="field">
+        <label for="s-pw">${esc(t.paceWarn)}</label>
+        <input id="s-pw" type="number" min="0" max="100" data-cfg-num="paceWarn" value="${esc(c.paceWarn ?? 5)}">
+      </div>
+      <div class="field">
+        <label for="s-pa">${esc(t.paceAlert)}</label>
+        <input id="s-pa" type="number" min="0" max="100" data-cfg-num="paceAlert" value="${esc(c.paceAlert ?? 15)}">
+      </div>
+      <div class="field">
+        <label for="s-qw">${esc(t.quotaWarn)}</label>
+        <input id="s-qw" type="number" min="0" max="100" data-cfg-num="quotaWarn" value="${esc(c.quotaWarn ?? 70)}">
+      </div>
+      <div class="field">
+        <label for="s-qa">${esc(t.quotaAlert)}</label>
+        <input id="s-qa" type="number" min="0" max="100" data-cfg-num="quotaAlert" value="${esc(c.quotaAlert ?? 90)}">
+      </div>
+    </div>
+    <div class="field">
+      <label>${esc(t.segments)}</label>
+      <div class="segments-row">
+        ${segList.map((seg) => `<label class="check-row"><input type="checkbox" data-seg="${seg}"${activeSegs.has(seg) ? ' checked' : ''}> ${esc(t.segNames[seg])}</label>`).join('')}
+      </div>
+    </div>
+    <label class="check-row">
+      <input type="checkbox" data-cfg-bool="banner"${c.banner ? ' checked' : ''}>
+      ${esc(t.cliBanner)}
+    </label>
+    <label class="check-row">
+      <input type="checkbox" data-cfg-bool="quotaLog"${c.quotaLog ? ' checked' : ''}>
+      ${esc(t.quotaLog)}
+    </label>
+    <div class="field">
+      <label for="s-logpath">${esc(t.quotaLogPath)}</label>
+      <input id="s-logpath" type="text" data-cfg="quotaLogPath" value="${esc(c.quotaLogPath ?? '')}" placeholder="~/.gemini/sonar/quota-log.jsonl">
+    </div>
+  </div>`;
+}
+
+function render() {
+  if (!state) {
+    root.innerHTML = `<div class="wrap"><div class="card"><div class="empty">${esc(STRINGS.en.loading)}</div></div></div>`;
+    return;
+  }
+
+  const t = STRINGS[state.lang] ?? STRINGS.en;
+  const barGauges = (state.gauges ?? []).filter((g) => g.cle !== 'depot' && g.cle !== 'cout');
+  const repoGauge = (state.gauges ?? []).find((g) => g.cle === 'depot');
+  const costGauge = (state.gauges ?? []).find((g) => g.cle === 'cout');
+  const totals = state.session?.totals;
+
+  const footerHtml = (state.footer ?? []).length > 0
+    ? `<span class="footer-pill">${state.footer.map((el, i) => {
+        const cls = el.niveau !== 'ok' ? ' class="warn"' : '';
+        const pre = el.etiquette ? `${esc(el.etiquette)} ` : '';
+        return `${i > 0 ? '<span class="sep">·</span>' : ''}<span${cls}>${pre}${esc(el.valeur)}</span>`;
+      }).join('')}</span>`
+    : '';
+
+  const sessionsHtml = Array.isArray(state.sessions) && state.sessions.length > 1
+    ? `<select class="session-select" id="session-picker" aria-label="Session">
+        ${state.sessions.map((s) => {
+          const cur = (selectedConversationId ?? state.session?.conversationId) === s.conversationId;
+          const label = [s.repoName || s.conversationId?.slice(0, 8), s.modelName].filter(Boolean).join(' · ');
+          return `<option value="${esc(s.conversationId)}"${cur ? ' selected' : ''}>${esc(label)}</option>`;
+        }).join('')}
+      </select>`
+    : '';
+
+  const tokensHtml = totals && totals.turns > 0
+    ? (() => {
+        const totIn = totals.inputTokens + totals.cacheReadTokens;
+        const hitPct = totIn > 0 ? Math.round((totals.cacheReadTokens / totIn) * 100) : 0;
+        return `<div class="meta-row">
+          <span class="meta-key">${esc(t.tokens)}</span>
+          <span class="meta-val">${esc(fmtNum(totals.inputTokens))} <span class="meta-sub">new</span> · ${esc(fmtNum(totals.cacheReadTokens))} <span class="meta-sub">(${esc(t.cached(hitPct))})</span> · ${esc(fmtNum(totals.outputTokens))} <span class="meta-sub">out · ${esc(t.turns(totals.turns))}</span></span>
+        </div>`;
+      })()
+    : '';
+
+  const secondaryHtml = (state.secondaryGroups ?? []).map((g) => `<details class="card secondary">
+    <summary>
+      <span class="card-title">${esc(g.name || t.otherLimits)}</span>
+      <span class="chev">▸</span>
+    </summary>
+    <div class="secondary-body gauges-grid">${g.gauges.map(renderGauge).join('')}</div>
+  </details>`).join('');
+
+  const sparkHtml = state.quotaLog?.enabled && state.quotaLog.entries?.length >= 2
+    ? `<div class="card">
+        <div class="card-head">
+          <span class="card-title">${esc(t.history)}</span>
+          <span class="meta-sub">${esc(state.quotaLog.path ?? '')}</span>
+        </div>
+        ${renderSparkline(state.quotaLog.entries)}
+      </div>`
+    : '';
+
+  root.innerHTML = `<div class="wrap">
+    <div class="header">
+      <div class="brand">
+        ${renderLogoSvg()}
+        <span class="brand-title">Sonar</span>
+        ${footerHtml}
+      </div>
+      <div class="actions">
+        ${sessionsHtml}
+        <button class="btn" id="btn-refresh"${busy ? ' disabled' : ''}>${esc(busy ? t.refreshing : t.refresh)}</button>
+        <button class="btn${showSettings ? ' active' : ''}" id="btn-settings">${esc(t.settings)}</button>
+      </div>
+    </div>
+
+    ${state.message ? `<div class="notice">${esc(state.message)}</div>` : ''}
+    ${state.usage?.error && barGauges.length === 0 ? `<div class="notice err">${esc(state.usage.error)}</div>` : ''}
+
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">${esc(state.activeGroup?.name || t.limits)}</span>
+        ${state.session?.model ? `<span class="model-chip" title="${esc(state.session.model)}">${esc(state.session.model)}</span>` : ''}
+      </div>
+      ${barGauges.length > 0
+        ? `<div class="gauges-grid">${barGauges.map(renderGauge).join('')}</div>`
+        : `<div class="empty">${esc(t.empty)}</div>`}
+      <div class="legend">
+        <span class="legend-item"><span class="dot" style="background:${TEINTES.temps}"></span>${esc(t.legendPace)}</span>
+        <span class="legend-item"><span class="dot" style="background:${TEINTES.marge}"></span>${esc(t.legendSpare)}</span>
+        <span class="legend-item"><span class="dot" style="background:${TEINTES.avance}"></span>${esc(t.legendFast)}</span>
+        <span class="legend-item"><span class="dot" style="background:${TEINTES.alerte}"></span>${esc(t.legendAlert)}</span>
+        <span class="legend-item"><span class="dot" style="background:${TEINTES.cache}"></span>${esc(t.legendCache)}</span>
+      </div>
+    </div>
+
+    ${secondaryHtml}
+
+    ${(repoGauge || costGauge || tokensHtml) ? `<div class="card">
+      <div class="card-head"><span class="card-title">${esc(t.session)}</span></div>
+      <div class="meta-rows">
+        ${repoGauge ? `<div class="meta-row">
+          <span class="meta-key">${esc(repoGauge.etiquette)}</span>
+          <span class="meta-val${repoGauge.niveau !== 'ok' ? ' warn' : ''}">⎇ ${esc(repoGauge.valeur)}${repoGauge.detail ? ` <span class="meta-sub">(${esc(repoGauge.detail)})</span>` : ''}</span>
+        </div>` : ''}
+        ${costGauge ? `<div class="meta-row">
+          <span class="meta-key">${esc(t.cost)}</span>
+          <span class="meta-val">${state.session?.costEstimated ? '~' : ''}${esc(costGauge.valeur)}${state.session?.costEstimated ? ` <span class="meta-sub">(${esc(t.estimated)})</span>` : ''}</span>
+        </div>` : ''}
+        ${tokensHtml}
+      </div>
+    </div>` : ''}
+
+    ${sparkHtml}
+    ${showSettings ? renderSettings(state, t) : ''}
+
+    <div class="foot-note">
+      <span>${esc(state.stateLine ?? '')}</span>
+      <span>${esc(t.updated(fmtTime(state.now, state.clock)))} · ${esc(t.zeroTokens)}</span>
+    </div>
+  </div>`;
+
+  wireEvents();
+}
+
+async function refresh(forceRefresh = false) {
+  if (busy) return;
+  busy = true;
+  render();
+  try {
+    const res = await app.callServerTool({
+      name: 'sonar_snapshot',
+      arguments: {
+        ...(selectedConversationId ? { conversationId: selectedConversationId } : {}),
+        forceRefresh,
+      },
+    });
+    if (res?.structuredContent) state = res.structuredContent;
+  } catch { /* keep last state */ } finally {
+    busy = false;
+    render();
+  }
+}
+
+async function saveConfig(patch) {
+  try {
+    const res = await app.callServerTool({
+      name: 'sonar_set_config',
+      arguments: {
+        ...patch,
+        ...(selectedConversationId ? { conversationId: selectedConversationId } : {}),
+      },
+    });
+    if (res?.structuredContent) {
+      state = res.structuredContent;
+      render();
+    }
+  } catch { /* ignore */ }
+}
+
+function wireEvents() {
+  document.getElementById('btn-refresh')?.addEventListener('click', () => void refresh(true));
+  document.getElementById('btn-settings')?.addEventListener('click', () => {
+    showSettings = !showSettings;
+    render();
+  });
+  document.getElementById('session-picker')?.addEventListener('change', (e) => {
+    selectedConversationId = e.target.value || undefined;
+    void refresh(false);
+  });
+
+  for (const el of root.querySelectorAll('[data-cfg]')) {
+    el.addEventListener('change', () => {
+      void saveConfig({ [el.dataset.cfg]: el.value });
+    });
+  }
+  for (const el of root.querySelectorAll('[data-cfg-num]')) {
+    el.addEventListener('change', () => {
+      const n = Number(el.value);
+      if (Number.isFinite(n)) void saveConfig({ [el.dataset.cfgNum]: n });
+    });
+  }
+  for (const el of root.querySelectorAll('[data-cfg-bool]')) {
+    el.addEventListener('change', () => {
+      void saveConfig({ [el.dataset.cfgBool]: el.checked });
+    });
+  }
+  for (const el of root.querySelectorAll('[data-seg]')) {
+    el.addEventListener('change', () => {
+      const checked = [...root.querySelectorAll('[data-seg]')].filter((x) => x.checked).map((x) => x.dataset.seg);
+      if (checked.length > 0) void saveConfig({ segments: checked.join(',') });
+    });
+  }
+}
+
+function applyTheme(ctx) {
+  if (!ctx) return;
+  if (ctx.theme) applyDocumentTheme(ctx.theme);
+  if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+}
+
+// Register handlers BEFORE connect() so no initial notification is missed.
+app.ontoolinput = () => {
+  if (!state) render();
+};
+
+app.ontoolresult = (result) => {
+  if (result?.structuredContent) {
+    state = result.structuredContent;
+    render();
+  }
+};
+
+app.ontoolcancelled = () => {
+  busy = false;
+  render();
+};
+
+app.onhostcontextchanged = (ctx) => {
+  applyTheme(ctx);
+};
+
+async function init() {
+  render();
+  await app.connect();
+  applyTheme(app.getHostContext());
+
+  // Fallback fetch if mounted without initial tool result.
+  setTimeout(() => {
+    if (!state) void refresh(false);
+  }, 400);
+
+  pollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') void refresh(false);
+  }, 30_000);
+}
+
+void init();
