@@ -289,7 +289,8 @@ ${js}
 `;
 }
 
-export async function handleRpcMessage(msg, { dataDir = getDataDir(), skipUsageFetch = false } = {}) {
+// homeDir: where transcripts are looked up; tests pass a temp dir so they never read real conversations.
+export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, skipUsageFetch = false } = {}) {
   if (!msg || typeof msg !== 'object') return null;
   const { id, method, params } = msg;
 
@@ -364,6 +365,7 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), skipUsageF
           forceRefresh: Boolean(args.forceRefresh || applied.forceRefresh),
           skipUsageFetch,
           dataDir,
+          homeDir,
         });
         const structured = formatStructuredSnapshot(snap, applied.message);
         const text = buildTextSummary(snap, applied.message);
@@ -384,6 +386,7 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), skipUsageF
           forceRefresh: Boolean(args.forceRefresh),
           skipUsageFetch,
           dataDir,
+          homeDir,
         });
         const structured = formatStructuredSnapshot(snap);
         return {
@@ -400,7 +403,7 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), skipUsageF
         const { conversationId, ...patch } = args;
         if (patch.ttlForced === 'auto' || patch.ttlForced === '') patch.ttlForced = null;
         saveUserConfig(patch, dataDir);
-        const snap = await buildLiveSnapshot({ conversationId, skipUsageFetch, dataDir });
+        const snap = await buildLiveSnapshot({ conversationId, skipUsageFetch, dataDir, homeDir });
         const structured = formatStructuredSnapshot(snap);
         return {
           jsonrpc: '2.0',

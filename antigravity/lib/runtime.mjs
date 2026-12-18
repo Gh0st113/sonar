@@ -236,12 +236,14 @@ export function readTranscriptFile(filePath) {
     const len = stat.size - offset;
     const buf = Buffer.allocUnsafe(len);
     const fd = fs.openSync(filePath, 'r');
+    let read;
     try {
-      fs.readSync(fd, buf, 0, len, offset);
+      read = fs.readSync(fd, buf, 0, len, offset);
     } finally {
       fs.closeSync(fd);
     }
-    const raw = buf.toString('utf8');
+    // Only the bytes actually read: the rest of an allocUnsafe buffer is old memory if the file shrank meanwhile.
+    const raw = buf.toString('utf8', 0, read);
     const nl = raw.indexOf('\n');
     return { text: nl >= 0 ? raw.slice(nl + 1) : raw, truncated: true, mtimeMs: stat.mtimeMs };
   } catch {
@@ -460,10 +462,11 @@ export async function buildLiveSnapshot({
   const sessions = loadSessions(dataDir);
 
   // Pick requested session, else active session from hooks, else most recently modified transcript on disk.
+  // A requested conversation the hooks never recorded is looked up by id below, never swapped for another one.
   let session = conversationId
     ? sessions.find((s) => s.conversationId === conversationId)
     : sessions[0];
-  if (!session && !transcriptPath) {
+  if (!session && !conversationId && !transcriptPath) {
     const discovered = discoverLatestTranscript(homeDir);
     if (discovered) session = discovered;
   }
@@ -484,11 +487,11 @@ export async function buildLiveSnapshot({
 
   const groups = usage?.groups ?? [];
   const pool = selectActiveGroup(groups, model)?.id ?? detectModelGroup(model);
-  const fetchedIso = usage?.fetchedAt ? new Date(usage.fetchedAt).toISOString() : undefined;
-  const kept = Object.values(loadState(dataDir).cachedReadings ?? {});
-  if (groups.length && fetchedIso && (!usage.fromCache || !kept.some((r) => r?.ts === fetchedIso))) {
-    persistQuotaReadings(groups, usage.fetchedAt, rawConfig, dataDir, homeDir);
-  }
+  // Save only the pools whose kept reading is older than this fetch: the CLI status line saves its own readings, and a
+  // cached fetch must not put older figures back over them.
+  const kept = loadState(dataDir).cachedReadings ?? {};
+  const older = usage?.fetchedAt ? groups.filter((g) => !(Date.parse(kept[g.id]?.ts ?? '') >= usage.fetchedAt)) : [];
+  if (older.length) persistQuotaReadings(older, usage.fetchedAt, rawConfig, dataDir, homeDir);
 
   const state = loadState(dataDir);
   const costEst = tx ? estimateSessionCost(tx.totalsByModel, rawConfig.modelPricing) : undefined;
