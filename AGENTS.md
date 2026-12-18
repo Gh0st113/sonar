@@ -7,7 +7,7 @@ full behaviour, data sources and edge cases: `docs/details.md` / `docs/details.f
   It uses no tokens: it only reads figures Claude Code already has.
 - **Layout**: `mod/` is the Claude Desktop plugin (`hooks/`, `test/`, `mod/.claude-plugin/plugin.json`; `mod/types/index.d.ts` is
   tracked by git, while `mod/.claude-plugin/types/` is written by the app at load time and ignored by git);
-  `antigravity/` is the Antigravity plugin (MCP App in `bin/mcp-server.mjs` + `ui/app.html`, hooks in `hooks.json` + `bin/hook.mjs`,
+  `antigravity/` is the Antigravity plugin (MCP App in `bin/mcp-server.mjs` + `ui/app.js` and `ui/styles.css`, no build, hooks in `hooks.json` + `bin/hook.mjs`,
   CLI `statusLine` in `bin/statusline.mjs`, `/sonar` skill in `skills/sonar/SKILL.md`, self-contained `lib/logique.mjs` kept in parity with `mod/hooks/logique.mjs`);
   `.claude-plugin/` is the Claude marketplace entry; `docs/` holds the details and screenshots.
 - **Tests**: `node --test mod/test/logique.test.mjs antigravity/test/antigravity.test.mjs` (same suites as CI, `.github/workflows/tests.yml`); `agy plugin validate antigravity --strict`.

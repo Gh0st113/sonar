@@ -1,8 +1,5 @@
-import {
-  App,
-  applyDocumentTheme,
-  applyHostStyleVariables,
-} from '@modelcontextprotocol/ext-apps';
+// Sonar panel for Antigravity, served as plain source: mcp-server.mjs inlines this file and styles.css into one page.
+// No import and no build: the page runs under a `default-src 'none'` CSP, so everything must be inline.
 
 const TEINTES = {
   temps: '#5b8def',
@@ -88,7 +85,30 @@ const STRINGS = {
   },
 };
 
-const app = new App({ name: 'Sonar', version: '0.9.1' }, {});
+// Minimal MCP Apps (SEP-1865) client over postMessage: the handshake, tool calls and the notifications this panel uses.
+// Hand-written in place of @modelcontextprotocol/ext-apps, whose bundle was 95% of the page and needed a build step.
+const PROTOCOL_VERSION = '2026-01-26';
+const REQUEST_TIMEOUT_MS = 60_000;
+const pending = new Map();
+let nextId = 1;
+
+const post = (msg) => window.parent.postMessage({ jsonrpc: '2.0', ...msg }, '*');
+const notify = (method, params) => post({ method, params });
+
+function request(method, params) {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error(`${method} timed out`));
+    }, REQUEST_TIMEOUT_MS);
+    pending.set(id, { resolve, reject, timer });
+    post({ id, method, params });
+  });
+}
+
+const callServerTool = (params) => request('tools/call', params);
+
 const root = document.getElementById('root');
 
 let state = null;
@@ -387,7 +407,7 @@ async function refresh(forceRefresh = false, { silent = false } = {}) {
   busy = true;
   if (!silent) render();
   try {
-    const res = await app.callServerTool({
+    const res = await callServerTool({
       name: 'sonar_snapshot',
       arguments: {
         ...(selectedConversationId ? { conversationId: selectedConversationId } : {}),
@@ -403,7 +423,7 @@ async function refresh(forceRefresh = false, { silent = false } = {}) {
 
 async function saveConfig(patch) {
   try {
-    const res = await app.callServerTool({
+    const res = await callServerTool({
       name: 'sonar_set_config',
       arguments: {
         ...patch,
@@ -460,35 +480,90 @@ function wireEvents() {
 
 function applyTheme(ctx) {
   if (!ctx) return;
-  if (ctx.theme) applyDocumentTheme(ctx.theme);
-  if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+  const el = document.documentElement;
+  if (ctx.theme) {
+    el.setAttribute('data-theme', ctx.theme);
+    el.style.colorScheme = ctx.theme;
+  }
+  for (const [name, value] of Object.entries(ctx.styles?.variables ?? {})) {
+    if (value !== undefined) el.style.setProperty(name, value);
+  }
 }
 
-// Register handlers BEFORE connect() so no initial notification is missed.
-app.ontoolinput = () => {
-  if (!state) render();
-};
-
-app.ontoolresult = (result) => {
-  if (result?.structuredContent) {
-    state = result.structuredContent;
+const NOTIFICATIONS = {
+  'ui/notifications/tool-input': () => {
+    if (!state) render();
+  },
+  'ui/notifications/tool-result': (result) => {
+    if (result.structuredContent) {
+      state = result.structuredContent;
+      render();
+    }
+  },
+  'ui/notifications/tool-cancelled': () => {
+    busy = false;
     render();
+  },
+  'ui/notifications/host-context-changed': applyTheme,
+};
+
+// Listening starts before the handshake so no initial notification is missed.
+window.addEventListener('message', (event) => {
+  const msg = event.data;
+  if (event.source !== window.parent || msg?.jsonrpc !== '2.0') return;
+  if (msg.method) {
+    if (msg.id === undefined) NOTIFICATIONS[msg.method]?.(msg.params ?? {});
+    // Requests from the host: ping and teardown only need an empty answer.
+    else if (msg.method === 'ping' || msg.method === 'ui/resource-teardown') post({ id: msg.id, result: {} });
+    else post({ id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } });
+    return;
   }
-};
+  const waiting = pending.get(msg.id);
+  if (!waiting) return;
+  pending.delete(msg.id);
+  clearTimeout(waiting.timer);
+  if (msg.error) waiting.reject(new Error(msg.error.message));
+  else waiting.resolve(msg.result);
+});
 
-app.ontoolcancelled = () => {
-  busy = false;
-  render();
-};
-
-app.onhostcontextchanged = (ctx) => {
-  applyTheme(ctx);
-};
+// Tells the host the content size whenever it changes, so the host can fit the frame.
+function watchSize() {
+  let queued = false;
+  let lastWidth = 0;
+  let lastHeight = 0;
+  const measure = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      const el = document.documentElement;
+      const saved = el.style.height;
+      el.style.height = 'max-content';
+      const height = Math.ceil(el.getBoundingClientRect().height);
+      el.style.height = saved;
+      const width = Math.ceil(window.innerWidth);
+      if (width === lastWidth && height === lastHeight) return;
+      lastWidth = width;
+      lastHeight = height;
+      notify('ui/notifications/size-changed', { width, height });
+    });
+  };
+  measure();
+  const observer = new ResizeObserver(measure);
+  observer.observe(document.documentElement);
+  observer.observe(document.body);
+}
 
 async function init() {
   render();
-  await app.connect();
-  applyTheme(app.getHostContext());
+  const host = await request('ui/initialize', {
+    appInfo: { name: 'Sonar', version: '0.9.1' },
+    appCapabilities: {},
+    protocolVersion: PROTOCOL_VERSION,
+  });
+  notify('ui/notifications/initialized');
+  watchSize();
+  applyTheme(host?.hostContext);
 
   // Fallback fetch if mounted without initial tool result.
   setTimeout(() => {

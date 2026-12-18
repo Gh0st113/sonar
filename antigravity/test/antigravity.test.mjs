@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -510,6 +511,77 @@ test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, re
     assert.equal(setRes.result.structuredContent.ttlKey, '1h');
     assert.equal(setRes.result.structuredContent.bannerOn, true);
     assert.equal(loadUserConfig(dir).ttlForced, '1h');
+  });
+});
+
+test('panel page: speaks the MCP Apps protocol with no SDK (handshake, theme, size, tool call, notifications, host requests)', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, skipUsageFetch: true };
+    const page = (await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'ui://sonar/app.html' } }, opts)).result.contents[0].text;
+    // Plain source served inline: one script, nothing to fetch (the host CSP is `default-src 'none'`).
+    assert.doesNotMatch(page, /\b(src|href)=|^\s*import\s/m);
+    const script = page.match(/<script>([\s\S]*)<\/script>/)[1];
+
+    // The smallest fake of the frame the host gives the page.
+    const sent = [];
+    const timers = [];
+    let onMessage;
+    const parent = { postMessage: (msg) => sent.push(msg) };
+    const root = { innerHTML: '', querySelectorAll: () => [] };
+    const html = { attrs: {}, style: { setProperty(k, v) { this[k] = v; } }, setAttribute(k, v) { this.attrs[k] = v; }, getBoundingClientRect: () => ({ height: 321 }) };
+    vm.runInNewContext(script, {
+      window: { parent, innerWidth: 400, addEventListener: (type, fn) => { if (type === 'message') onMessage = fn; } },
+      document: { documentElement: html, body: {}, visibilityState: 'visible', getElementById: (id) => (id === 'root' ? root : null) },
+      requestAnimationFrame: (fn) => fn(),
+      ResizeObserver: class { observe() {} },
+      setTimeout: (fn) => timers.push(fn),
+      clearTimeout: () => {},
+      setInterval: () => 0,
+    });
+    const deliver = async (data, source = parent) => {
+      onMessage({ source, data });
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    const last = () => JSON.parse(JSON.stringify(sent.at(-1)));
+
+    // Handshake: ui/initialize, then initialized and the first size once the host answers.
+    assert.deepEqual(last(), {
+      jsonrpc: '2.0', id: 1, method: 'ui/initialize',
+      params: { appInfo: { name: 'Sonar', version: '0.9.1' }, appCapabilities: {}, protocolVersion: '2026-01-26' },
+    });
+    await deliver({ jsonrpc: '2.0', id: 1, result: {
+      protocolVersion: '2026-01-26', hostInfo: { name: 'host', version: '1' }, hostCapabilities: {},
+      hostContext: { theme: 'dark', styles: { variables: { '--color-text-primary': '#fff' } } },
+    } });
+    assert.deepEqual(sent.slice(1).map((m) => m.method), ['ui/notifications/initialized', 'ui/notifications/size-changed']);
+    assert.deepEqual(last().params, { width: 400, height: 321 });
+    assert.equal(html.attrs['data-theme'], 'dark');
+    assert.equal(html.style.colorScheme, 'dark');
+    assert.equal(html.style['--color-text-primary'], '#fff');
+
+    // Mounted with no tool result: the fallback asks the server for a snapshot and renders the answer.
+    timers.at(-1)();
+    assert.deepEqual(last(), { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'sonar_snapshot', arguments: { forceRefresh: false } } });
+    const snapshot = (await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: last().params }, opts)).result;
+    await deliver({ jsonrpc: '2.0', id: 2, result: snapshot });
+    assert.match(root.innerHTML, /btn-refresh/);
+
+    // Notifications: a tool result re-renders, a context change re-themes; other frames are ignored.
+    const fr = { ...snapshot, structuredContent: { ...snapshot.structuredContent, lang: 'fr' } };
+    await deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: fr }, {});
+    assert.doesNotMatch(root.innerHTML, /Actualiser/);
+    await deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: fr });
+    assert.match(root.innerHTML, /Actualiser/);
+    await deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'light' } });
+    assert.equal(html.attrs['data-theme'], 'light');
+
+    // Requests from the host: ping and teardown get an empty result, anything else "method not found".
+    await deliver({ jsonrpc: '2.0', id: 'h1', method: 'ping' });
+    assert.deepEqual(last(), { jsonrpc: '2.0', id: 'h1', result: {} });
+    await deliver({ jsonrpc: '2.0', id: 'h2', method: 'ui/resource-teardown', params: {} });
+    assert.deepEqual(last(), { jsonrpc: '2.0', id: 'h2', result: {} });
+    await deliver({ jsonrpc: '2.0', id: 'h3', method: 'tools/list' });
+    assert.equal(last().error.code, -32601);
   });
 });
 

@@ -1,5 +1,5 @@
-# Tests de sonar : node (Linux et Windows), logique du mod et plugin Antigravity, plus un contrôle que
-# antigravity/ui/app.html correspond à ses sources. L'extension Windows / macOS et ses jobs sont retirés (0.7.0).
+# Tests de sonar : node (Linux et Windows), logique du mod et plugin Antigravity.
+# L'extension Windows / macOS et ses jobs sont retirés (0.7.0).
 name: tests
 
 on:
@@ -28,17 +28,3 @@ jobs:
         run: node --test mod/test/logique.test.mjs
       - name: Tests du plugin Antigravity
         run: node --test antigravity/test/antigravity.test.mjs
-
-  # app.html est construit puis versionné : il doit refléter antigravity/ui/src/*.
-  ui-antigravity:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22'
-      - name: Reconstruit app.html
-        run: npm ci --prefix antigravity/ui && npm --prefix antigravity/ui run build
-      - name: Vérifie qu'app.html est à jour
-        run: git diff --exit-code antigravity/ui/app.html
-
