@@ -64,7 +64,7 @@ claude plugin update sonar@sonar-mods
 
 Sonar also ships as a native **Antigravity** plugin in [`antigravity/`](antigravity/README.md), sharing the same pace, cache, and git logic with **zero tokens used**:
 
-- **Antigravity Desktop App**: bundles an **MCP App** (**Side Pane** `+` menu and **Global Sidebar**) with sonar's SVG gauges for both Gemini and Claude/GPT quota pools, live prompt cache countdown from `transcript.jsonl`, git branch, session tokens/cost, `/sonar` skill, and lifecycle hooks (`hooks.json`).
+- **Antigravity Desktop App**: bundles an **MCP App** (**Side Pane** `+` menu and **Global Sidebar**) with sonar's SVG gauges for both Gemini and Claude/GPT quota pools, live prompt cache countdown and last cache miss (with its cause) from `transcript.jsonl`, git branch, session tokens/cost, `/sonar` skill, and lifecycle hooks (`hooks.json`).
 - **Antigravity CLI (`agy`)**: includes a `statusLine` script (`antigravity/bin/statusline.mjs`) that renders the ANSI footer (and optional multi-line pace bars) directly below the `agy` prompt.
 
 **Install in Antigravity** (from a local clone):

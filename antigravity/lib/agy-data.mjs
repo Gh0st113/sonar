@@ -2,7 +2,7 @@
 // Zero I/O, zero external dependencies — directly unit-tested by antigravity/test/antigravity.test.mjs.
 import {
   DANS_LE_PIED, DEFAUTS, SEP, SEP_PIED, TAILLE_MAX_JOURNAL, TTL,
-  besoinMaison, cheminJournal, cleReleve, deduireTtl, elementsPied, jauges, ligne, lireCommande, lireConfig,
+  besoinMaison, cheminJournal, cleReleve, deduireTtl, echeance, elementsPied, jauges, ligne, lireCommande, lireConfig,
   montant, pct, quotasFrais, quotasGardes, releve, textes,
 } from './logique.mjs';
 
@@ -174,7 +174,16 @@ export function inferAgyTtl(prev, next) {
   return undefined;
 }
 
-// Parses Antigravity `transcript.jsonl` into sonar cache state, session totals, model, and inferred TTL.
+// A cache miss: the previous prompt was at least this large and the next turn read back less than half of it.
+const MISS_MIN_PROMPT = 10_000;
+
+// Words for the "last cache miss" line (kept here: logique.mjs stays identical to the Claude Desktop mod's copy).
+const MISS_TEXT = {
+  en: { label: 'last cache miss', compact: 'compaction', model: 'model switch', ttl: 'cache expired', unexplained: 'unexplained', paid: 'uncached' },
+  fr: { label: 'dernier défaut de cache', compact: 'compaction', model: 'changement de modèle', ttl: 'cache expiré', unexplained: 'inexpliqué', paid: 'hors cache' },
+};
+
+// Parses Antigravity `transcript.jsonl` into sonar cache state, session totals, model, inferred TTL, and the latest cache miss.
 // In Antigravity transcripts, each PLANNER_RESPONSE records:
 //   { type: "PLANNER_RESPONSE", created_at, model, input_tokens (uncached), cache_read_tokens, output_tokens }
 export function parseAgyTranscript(text) {
@@ -189,6 +198,8 @@ export function parseAgyTranscript(text) {
   };
   const totalsByModel = new Map();
   let lastCompactIdx = -1;
+  let compacted = false;
+  let lastMiss;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -206,6 +217,7 @@ export function parseAgyTranscript(text) {
     // Antigravity records a trajectory compaction as a CHECKPOINT step.
     if (o.type === 'CHECKPOINT' || (typeof o.type === 'string' && /compact/i.test(o.type)) || o.subtype === 'compact_boundary') {
       lastCompactIdx = responses.length;
+      compacted = true;
       continue;
     }
     if (o.type !== 'PLANNER_RESPONSE' || o.isSidechain) continue;
@@ -233,6 +245,13 @@ export function parseAgyTranscript(text) {
     totalsByModel.set(mKey, cur);
 
     if (fini(ts)) {
+      const prev = responses[responses.length - 1];
+      if (prev && prev.lu + prev.ecrit + prev.neuf >= MISS_MIN_PROMPT && lu < (prev.lu + prev.ecrit + prev.neuf) / 2) {
+        // Causes the transcript proves; expiry needs the TTL and is decided in buildSonarView().
+        const cause = compacted ? 'compact' : model && prev.modele && model !== prev.modele ? 'model' : undefined;
+        lastMiss = { a: ts, gapMs: ts - prev.a, tokens: neuf + ecrit, ...(cause ? { cause } : {}) };
+      }
+      compacted = false;
       responses.push({ a: ts, lu, ecrit, neuf, ...(model ? { modele: model } : {}) });
     }
   }
@@ -256,6 +275,7 @@ export function parseAgyTranscript(text) {
     lastResponse,
     inferredTtl,
     model: lastAny?.modele,
+    lastMiss,
     totals,
     totalsByModel: Object.fromEntries(totalsByModel),
   };
@@ -402,6 +422,16 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
     }))
     .filter((g) => g.gauges.length > 0);
 
+  // The session's latest cache miss stays shown: the turn after a miss replaces the cache state within seconds.
+  const miss = cfg.segments.includes('cache') ? input?.lastMiss : undefined;
+  const missTxt = MISS_TEXT[cfg.langue] ?? MISS_TEXT.en;
+  // With no known TTL, only a gap over one hour proves expiry: no cache lives longer.
+  const missCause = miss && (miss.cause ?? (miss.gapMs > (ttlMs ?? TTL['1h']) ? 'ttl' : 'unexplained'));
+  // shortcut: echeance() gives only the weekday for another day, ambiguous past six days; use a date if old sessions get browsed.
+  const missLine = miss
+    ? [`${missTxt.label} ${echeance(miss.a, now, cfg)}`, missTxt[missCause], `${formatTokensCompact(miss.tokens)} ${missTxt.paid}`].join(SEP_PIED)
+    : undefined;
+
   const summaryText = ligne(allGauges, '\n') || txt.vide;
   const stateLine = txt.etat(bannerOn, ttlKey, Boolean(input?.ttlForced));
 
@@ -419,6 +449,7 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
     secondaryGroups,
     summaryText,
     stateLine,
+    missLine,
     data,
   };
 }

@@ -130,6 +130,7 @@ function formatStructuredSnapshot(snap, message) {
     ttlKey: view.ttlKey ?? null,
     ttlForced: view.ttlForced,
     stateLine: view.stateLine,
+    missLine: view.missLine ?? null,
     summaryText: view.summaryText,
     message: message ?? null,
     activeGroup: view.activeGroup ?? null,
@@ -189,6 +190,7 @@ function buildTextSummary(snap, commandMsg) {
       : `tokens: ${formatTokensCompact(t.inputTokens)} new · ${formatTokensCompact(t.cacheReadTokens)} cached (${hitPct}%) · ${formatTokensCompact(t.outputTokens)} out (${t.turns} turns)`;
     lines.push(tokLine);
   }
+  if (view.missLine) lines.push(view.missLine);
   lines.push(view.stateLine);
   if (quotaLog.enabled) lines.push(view.txt.journal(quotaLog.path));
   return lines.filter(Boolean).join('\n');

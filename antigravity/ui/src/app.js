@@ -343,6 +343,7 @@ function render() {
       ${barGauges.length > 0
         ? `<div class="gauges-grid">${barGauges.map(renderGauge).join('')}</div>`
         : `<div class="empty">${esc(t.empty)}</div>`}
+      ${state.missLine ? `<div class="meta-sub">${esc(state.missLine)}</div>` : ''}
       <div class="legend">
         <span class="legend-item"><span class="dot" style="background:${TEINTES.temps}"></span>${esc(t.legendPace)}</span>
         <span class="legend-item"><span class="dot" style="background:${TEINTES.marge}"></span>${esc(t.legendSpare)}</span>
