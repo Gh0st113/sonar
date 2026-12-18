@@ -11,9 +11,10 @@ import { fileURLToPath } from 'node:url';
 import {
   TEINTES, buildSonarView, detectModelGroup, estimateSessionCost, gaugeColor,
   inferAgyTtl, majJournalPools, parseAgyCommand, parseAgyTranscript, parseAgyUsage,
-  parseStatusLineQuota, poolReadings, renderAnsiStatusLine, resolveAgyQuotaLogPath, selectActiveGroup, svgGauge,
+  parseStatusLineQuota, poolReadings, renderAnsiStatusLine, resolveAgyQuotaLogPath, selectActiveGroup,
 } from '../lib/agy-data.mjs';
-import { loadSessions, loadState, loadUserConfig, persistQuotaReadings } from '../lib/runtime.mjs';
+import { TAILLE_MAX_JOURNAL } from '../lib/logique.mjs';
+import { loadSessions, loadState, loadUserConfig, persistQuotaReadings, readQuotaLogHistory } from '../lib/runtime.mjs';
 import { processHookPayload } from '../bin/hook.mjs';
 import { renderFromStatusLinePayload } from '../bin/statusline.mjs';
 import { handleRpcMessage } from '../bin/mcp-server.mjs';
@@ -76,8 +77,12 @@ test('parseAgyUsage: parses real agy usage --json output and filters 1970 epoch 
 
   const g5 = parsed.groups[0].quotas.find((q) => q.kind === 'five_hour');
   const g7 = parsed.groups[0].quotas.find((q) => q.kind === 'seven_day');
-  assert.ok(Math.abs(g5.percentUsed - 23) < 1e-9);
-  assert.ok(Math.abs(g7.percentUsed - 16) < 1e-9);
+  assert.equal(g5.percentUsed, 23);
+  assert.equal(g7.percentUsed, 16);
+
+  // Floating-point drift guard: 1 - 0.93 = 0.06999999999999995 must round to exact 7, not 6.999...
+  const exact7 = parseStatusLineQuota({ 'gemini-5h': { remaining_fraction: 0.93, reset_time: iso(T0 + 2 * H) } }, T0);
+  assert.equal(exact7.groups[0].quotas[0].percentUsed, 7);
 
   // Unused 3p-5h has epoch 0 reset_time: resetsAt must be omitted so rythme() shows 0%, not "reset".
   const c5 = parsed.groups[1].quotas.find((q) => q.kind === 'five_hour');
@@ -182,12 +187,9 @@ test('estimateSessionCost: computes list price for matched models and omits unkn
   assert.equal(custom.usd, 2);
 });
 
-test('gaugeColor & svgGauge: matches sonar palette, two-tone pace bar, cache cooling blue, stale dimming', () => {
+test('gaugeColor: matches sonar palette, two-tone pace bar, cache cooling blue, stale dimming', () => {
   const spare = { cle: 'five_hour', etiquette: '5h limit', valeur: '23%', niveau: 'ok', part: 0.23, repere: 0.6 };
   assert.equal(gaugeColor(spare), TEINTES.marge);
-  const svgSpare = svgGauge(spare);
-  assert.match(svgSpare, /width="60%"[^>]*fill="#3fa66b"/);
-  assert.match(svgSpare, /width="23%"[^>]*fill="#5b8def"/);
 
   const alert = { cle: 'seven_day', etiquette: 'Week', valeur: '92%', niveau: 'alerte', part: 0.92, repere: 0.5 };
   assert.equal(gaugeColor(alert), TEINTES.alerte);
@@ -199,7 +201,6 @@ test('gaugeColor & svgGauge: matches sonar palette, two-tone pace bar, cache coo
 
   const stale = { cle: 'five_hour', etiquette: '5h limit', valeur: '≥ 40%', niveau: 'ok', part: 0.4, releve: true };
   assert.equal(gaugeColor(stale), TEINTES.temps);
-  assert.match(svgGauge(stale), /<g opacity="0\.5">/);
 });
 
 test('parseAgyCommand & resolveAgyQuotaLogPath', () => {
@@ -311,17 +312,44 @@ test('hook.mjs: with quotaLog on, appends sessions-index.jsonl once per conversa
   });
 });
 
-test('majJournalPools: tags each pool and deduplicates per pool, even when lines interleave', () => {
+test('majJournalPools: tags each pool, deduplicates per pool, rotates with all baselines, and filters sparkline by pool', async () => {
   const pools = (g5, p5) => poolReadings([
     { id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: g5, resetsAt: iso(T0 + 2 * H) }] },
     { id: '3p', quotas: [{ kind: 'seven_day', percentUsed: p5, resetsAt: iso(T0 + 3 * J) }] },
   ], T0);
-  const first = majJournalPools('', pools(10, 20)).texte;
-  assert.deepEqual(first.trim().split('\n').map((l) => JSON.parse(l).pool), ['gemini', '3p']);
-  assert.equal(JSON.parse(first.split('\n')[0]).source, 'antigravity');
-  assert.equal(majJournalPools(first, pools(10, 20)), undefined);
-  const second = majJournalPools(first, pools(10, 21)).texte;
-  assert.deepEqual(second.trim().split('\n').map((l) => JSON.parse(l).pool), ['gemini', '3p', '3p']);
+  const first = majJournalPools('', pools(10, 20));
+  assert.deepEqual(first.texte.trim().split('\n').map((l) => JSON.parse(l).pool), ['gemini', '3p']);
+  assert.equal(first.ajout, first.texte);
+  assert.equal(JSON.parse(first.texte.split('\n')[0]).source, 'antigravity');
+  assert.equal(majJournalPools(first.texte, pools(10, 20)), undefined);
+  const second = majJournalPools(first.texte, pools(10, 21));
+  assert.deepEqual(second.texte.trim().split('\n').map((l) => JSON.parse(l).pool), ['gemini', '3p', '3p']);
+  assert.deepEqual(second.ajout.trim().split('\n').map((l) => JSON.parse(l).pool), ['3p']);
+
+  // Rotation past TAILLE_MAX_JOURNAL archives old text and restarts with every pool's baseline.
+  const padded = first.texte + 'x'.repeat(TAILLE_MAX_JOURNAL) + '\n';
+  const rotated = majJournalPools(padded, pools(10, 22));
+  assert.equal(rotated.archive, padded);
+  assert.equal(rotated.ajout, undefined);
+  assert.deepEqual(rotated.texte.trim().split('\n').map((l) => JSON.parse(l).pool), ['gemini', '3p']);
+
+  // persistQuotaReadings + readQuotaLogHistory: appends per pool and filters sparkline to active pool only.
+  await withTempDir((dir) => {
+    const logPath = path.join(dir, 'quota-log.jsonl');
+    const cfg = { quotaLog: true, quotaLogPath: logPath };
+    persistQuotaReadings([
+      { id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: 12, resetsAt: iso(T0 + 2 * H) }] },
+      { id: '3p', quotas: [{ kind: 'seven_day', percentUsed: 40, resetsAt: iso(T0 + 3 * J) }] },
+    ], T0, cfg, dir, dir);
+    persistQuotaReadings([
+      { id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: 15, resetsAt: iso(T0 + 2 * H) }] },
+      { id: '3p', quotas: [{ kind: 'seven_day', percentUsed: 40, resetsAt: iso(T0 + 3 * J) }] },
+    ], T0 + 60_000, cfg, dir, dir);
+    const geminiHist = readQuotaLogHistory(cfg, 40, dir, 'gemini');
+    assert.deepEqual(geminiHist.entries.map((e) => [e.pool, e.five_hour.pct]), [['gemini', 12], ['gemini', 15]]);
+    const thirdPartyHist = readQuotaLogHistory(cfg, 40, dir, '3p');
+    assert.deepEqual(thirdPartyHist.entries.map((e) => [e.pool, e.seven_day.pct]), [['3p', 40]]);
+  });
 });
 
 test('statusline.mjs: renders CLI stdin JSON, shares quota snapshot, and appends deduplicated quota-log.jsonl', async () => {
@@ -419,6 +447,13 @@ test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, re
     assert.ok(emptyLaunch.result.content[0].text.length > 0);
     assert.ok(Array.isArray(emptyLaunch.result.structuredContent.gauges));
 
+    // Unknown command shows Antigravity help (not Claude Desktop's pluginConfigs hint).
+    const badCmd = await handleRpcMessage({
+      jsonrpc: '2.0', id: 50, method: 'tools/call', params: { name: 'sonar_open', arguments: { args: 'bogus' } },
+    }, { dataDir: dir, skipUsageFetch: true });
+    assert.match(badCmd.result.structuredContent.message, /\/sonar log on\|off/);
+    assert.doesNotMatch(badCmd.result.structuredContent.message, /sonar@sonar-mods/);
+
     // Command via sonar_open persists settings.
     const cmdRes = await handleRpcMessage({
       jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'sonar_open', arguments: { args: 'lang fr' } },
@@ -445,6 +480,7 @@ test('mcp-server.mjs stdio smoke test (including through symlink): answers initi
     const dataDir = path.join(dir, 'data');
     const child = spawn(process.execPath, [serverPath, `--data-dir=${dataDir}`], {
       stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, HOME: dir, USERPROFILE: dir },
     });
     const replies = [];
     let buf = '';

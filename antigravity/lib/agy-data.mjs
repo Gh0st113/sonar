@@ -7,7 +7,6 @@ import {
 } from './logique.mjs';
 
 const H = 3_600_000;
-const TTL_MIN = TTL['5m'];
 
 // Same iconic sonar palette as mod/hooks/register.tsx & docs/captures/captures.html.
 export const TEINTES = {
@@ -18,7 +17,6 @@ export const TEINTES = {
   cache: '#d9480f',
 };
 export const BIENTOT_FROID = 0.2;
-const GRIS = '#888';
 
 // Default list-price table ($ per 1M tokens) for optional local cost estimation when the host
 // does not report cost.total_usd directly. Unknown models are intentionally omitted (no guessing).
@@ -72,7 +70,7 @@ function normalizeBucket(bucket, fallbackId, fetchedAt = Date.now()) {
   const resetsAt = normalizeResetTime(bucket.reset_time ?? bucket.resetTime ?? bucket.resetsAt);
   let percentUsed;
   if (fini(rem)) {
-    percentUsed = Math.max(0, Math.min(100, (1 - rem) * 100));
+    percentUsed = Math.round(Math.max(0, Math.min(100, (1 - rem) * 100)) * 100) / 100;
   } else if (fini(bucket.percentUsed)) {
     percentUsed = Math.max(0, Math.min(100, bucket.percentUsed));
   } else if (fini(bucket.used_percentage)) {
@@ -191,11 +189,11 @@ export function parseAgyTranscript(text) {
   };
   const totalsByModel = new Map();
   let lastCompactIdx = -1;
-  let lastActivityAt;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line || line[0] !== '{') continue;
+    if (!line.includes('PLANNER_RESPONSE') && !line.includes('CHECKPOINT') && !/compact/i.test(line)) continue;
     let o;
     try {
       o = JSON.parse(line);
@@ -204,7 +202,6 @@ export function parseAgyTranscript(text) {
     }
     if (!o || typeof o !== 'object') continue;
     const ts = Date.parse(o.created_at ?? o.timestamp ?? '');
-    if (fini(ts) && (lastActivityAt === undefined || ts > lastActivityAt)) lastActivityAt = ts;
 
     // Antigravity records a trajectory compaction as a CHECKPOINT step.
     if (o.type === 'CHECKPOINT' || (typeof o.type === 'string' && /compact/i.test(o.type)) || o.subtype === 'compact_boundary') {
@@ -257,7 +254,6 @@ export function parseAgyTranscript(text) {
     model: lastAny?.modele,
     totals,
     totalsByModel: Object.fromEntries(totalsByModel),
-    lastActivityAt,
   };
 }
 
@@ -267,16 +263,12 @@ export function estimateSessionCost(totalsByModel, customPricing = {}) {
   if (!totalsByModel || typeof totalsByModel !== 'object') return undefined;
   let totalUsd = 0;
   let matchedAny = false;
-  let partial = false;
 
   for (const [model, t] of Object.entries(totalsByModel)) {
     if (!t) continue;
     const custom = customPricing && typeof customPricing === 'object' ? customPricing[model] : undefined;
     const rate = custom ?? DEFAULT_PRICING.find((p) => p.match.test(model));
-    if (!rate) {
-      if ((t.input ?? 0) + (t.cacheRead ?? 0) + (t.output ?? 0) > 0) partial = true;
-      continue;
-    }
+    if (!rate) continue;
     matchedAny = true;
     totalUsd += ((t.input ?? 0) / 1e6) * (rate.input ?? 0);
     totalUsd += ((t.cacheRead ?? 0) / 1e6) * (rate.cacheRead ?? 0);
@@ -284,7 +276,7 @@ export function estimateSessionCost(totalsByModel, customPricing = {}) {
     totalUsd += ((t.output ?? 0) / 1e6) * (rate.output ?? 0);
   }
   if (!matchedAny || totalUsd <= 0) return undefined;
-  return { usd: totalUsd, estimated: true, partial };
+  return { usd: totalUsd, estimated: true };
 }
 
 // Resolves the default Antigravity quota log path (~/.gemini/sonar/quota-log.jsonl),
@@ -326,11 +318,14 @@ export function majJournalPools(texte, readings) {
   const added = readings.filter((r) => cleReleve(last.get(r.pool)) !== cleReleve(r));
   if (added.length === 0) return undefined;
   const join = (rs) => rs.map((r) => `${JSON.stringify(r)}\n`).join('');
-  const nouveau = `${t}${t && !t.endsWith('\n') ? '\n' : ''}${join(added)}`;
-  return nouveau.length > TAILLE_MAX_JOURNAL && t ? { archive: t, texte: join(readings) } : { texte: nouveau };
+  const ajout = `${t && !t.endsWith('\n') ? '\n' : ''}${join(added)}`;
+  const nouveau = `${t}${ajout}`;
+  return nouveau.length > TAILLE_MAX_JOURNAL && t
+    ? { archive: t, texte: join(readings) }
+    : { texte: nouveau, ajout };
 }
 
-// Exact port of teinte() & svgJauge() from mod/hooks/register.tsx.
+// Exact port of teinte() from mod/hooks/register.tsx.
 export function gaugeColor(el) {
   if (!el || el.part === undefined) return undefined;
   const seuil = el.niveau === 'alerte' ? TEINTES.alerte : el.niveau === 'attention' ? TEINTES.avance : undefined;
@@ -338,26 +333,6 @@ export function gaugeColor(el) {
   if (el.repere !== undefined) return seuil ?? (el.part > el.repere ? TEINTES.avance : TEINTES.marge);
   if (el.cle === 'cache' && el.niveau === 'ok') return el.part <= BIENTOT_FROID ? TEINTES.temps : TEINTES.cache;
   return undefined;
-}
-
-export function svgGauge(el, height = 8) {
-  const wPct = (x) => Math.round(1000 * Math.min(1, Math.max(0, x))) / 10;
-  const rect = (w, fill, extra = '') => `<rect y="1" width="${w}%" height="${height - 2}" rx="3" fill="${fill}"${extra}/>`;
-  const usage = wPct(el.part ?? 0);
-  const c = gaugeColor(el);
-  let bars = [];
-  if (c && el.repere !== undefined && !el.releve) {
-    const time = wPct(el.repere);
-    bars = [[Math.max(usage, time), c], [Math.min(usage, time), TEINTES.temps]];
-  } else if (c) {
-    bars = [[usage, c]];
-  }
-  const inner = rect(100, GRIS, ' fill-opacity="0.25"') + bars.filter(([w]) => w > 0).map(([w, col]) => rect(w, col)).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="${height}" role="img" aria-label="${escapeAttr(`${el.etiquette} ${el.valeur}`)}">${el.releve ? `<g opacity="0.5">${inner}</g>` : inner}</svg>`;
-}
-
-function escapeAttr(s) {
-  return String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 // Extended /sonar command parser: supports 100% of Claude sonar EN/FR commands plus Antigravity extras.
@@ -440,7 +415,6 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
     secondaryGroups,
     summaryText,
     stateLine,
-    reading: releve(liveQuotas, now),
     data,
   };
 }

@@ -68,7 +68,7 @@ export function getDataDir(explicitDir) {
   }
   try {
     const saved = fs.readFileSync(POINTER_FILE(), 'utf8').trim();
-    if (saved) return saved;
+    if (saved && fs.existsSync(saved)) return saved;
   } catch { /* ignore */ }
   return path.join(os.homedir(), '.gemini', 'sonar');
 }
@@ -95,10 +95,10 @@ function readJsonFile(filePath, fallback) {
   }
 }
 
-function writeJsonFile(filePath, obj) {
+function writeFileAtomic(filePath, content) {
   ensureDir(path.dirname(filePath));
   const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2) + '\n', { mode: 0o600 });
+  fs.writeFileSync(tmp, content, { mode: 0o600 });
   // On Windows, renaming over a file another process is reading fails briefly with EPERM/EACCES: retry a few times.
   for (let i = 0; ; i++) {
     try {
@@ -112,6 +112,10 @@ function writeJsonFile(filePath, obj) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
     }
   }
+}
+
+function writeJsonFile(filePath, obj) {
+  writeFileAtomic(filePath, JSON.stringify(obj, null, 2) + '\n');
 }
 
 export function detectHostLocale() {
@@ -407,9 +411,11 @@ export function persistQuotaReadings(groups, now, rawConfig, dataDir = getDataDi
     if (!updated) return { readings, logPath, written: false };
     ensureDir(path.dirname(logPath));
     if (updated.archive !== undefined) {
-      fs.writeFileSync(cheminArchive(logPath, now), updated.archive, 'utf8');
+      fs.writeFileSync(cheminArchive(logPath, now), updated.archive, { mode: 0o600 });
+      writeFileAtomic(logPath, updated.texte);
+    } else {
+      fs.appendFileSync(logPath, updated.ajout, { mode: 0o600 });
     }
-    fs.writeFileSync(logPath, updated.texte, 'utf8');
     return { readings, logPath, written: true };
   } catch {
     return { readings, logPath, written: false };
@@ -518,10 +524,8 @@ export async function buildLiveSnapshot({
       transcriptPath: resolvedTranscript,
       model,
       totals: tx?.totals,
-      totalsTruncated: Boolean(txFile?.truncated),
       costUsd,
       costEstimated,
-      lastActivityAt: tx?.lastActivityAt ?? session?.updatedAt,
     },
     usage: {
       fetchedAt: usage?.fetchedAt,

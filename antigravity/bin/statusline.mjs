@@ -4,8 +4,6 @@
 // logs quota changes when quotaLog is enabled, and prints sonar's ANSI-colored footer (and optional pace-gauge banner).
 // Zero model tokens used.
 import os from 'node:os';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import {
   buildSonarView, estimateSessionCost, parseAgyTranscript, parseStatusLineQuota,

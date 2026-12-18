@@ -95,7 +95,7 @@ let state = null;
 let selectedConversationId = undefined;
 let showSettings = false;
 let busy = false;
-let pollTimer = null;
+const openSecondary = new Set();
 
 function esc(s) {
   return String(s ?? '')
@@ -301,7 +301,7 @@ function render() {
       })()
     : '';
 
-  const secondaryHtml = (state.secondaryGroups ?? []).map((g) => `<details class="card secondary">
+  const secondaryHtml = (state.secondaryGroups ?? []).map((g) => `<details class="card secondary" data-group="${esc(g.id)}"${openSecondary.has(g.id) ? ' open' : ''}>
     <summary>
       <span class="card-title">${esc(g.name || t.otherLimits)}</span>
       <span class="chev">▸</span>
@@ -382,10 +382,10 @@ function render() {
   wireEvents();
 }
 
-async function refresh(forceRefresh = false) {
+async function refresh(forceRefresh = false, { silent = false } = {}) {
   if (busy) return;
   busy = true;
-  render();
+  if (!silent) render();
   try {
     const res = await app.callServerTool({
       name: 'sonar_snapshot',
@@ -397,7 +397,7 @@ async function refresh(forceRefresh = false) {
     if (res?.structuredContent) state = res.structuredContent;
   } catch { /* keep last state */ } finally {
     busy = false;
-    render();
+    if (!silent || !showSettings) render();
   }
 }
 
@@ -428,6 +428,12 @@ function wireEvents() {
     void refresh(false);
   });
 
+  for (const el of root.querySelectorAll('details[data-group]')) {
+    el.addEventListener('toggle', () => {
+      if (el.open) openSecondary.add(el.dataset.group);
+      else openSecondary.delete(el.dataset.group);
+    });
+  }
   for (const el of root.querySelectorAll('[data-cfg]')) {
     el.addEventListener('change', () => {
       void saveConfig({ [el.dataset.cfg]: el.value });
@@ -489,8 +495,8 @@ async function init() {
     if (!state) void refresh(false);
   }, 400);
 
-  pollTimer = setInterval(() => {
-    if (document.visibilityState === 'visible') void refresh(false);
+  setInterval(() => {
+    if (document.visibilityState === 'visible' && !showSettings) void refresh(false, { silent: true });
   }, 30_000);
 }
 

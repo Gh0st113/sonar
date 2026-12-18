@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import {
-  formatTokensCompact, gaugeColor, parseAgyCommand, svgGauge, TEINTES,
+  formatTokensCompact, gaugeColor, parseAgyCommand, TEINTES,
 } from '../lib/agy-data.mjs';
 import {
   buildLiveSnapshot, detectHostLocale, getDataDir, isMainModule, loadUserConfig, saveUserConfig,
@@ -115,7 +115,6 @@ function serializeGauge(el) {
     repere: el.repere,
     releve: Boolean(el.releve),
     color: gaugeColor(el) ?? null,
-    svg: el.part !== undefined ? svgGauge(el, 8) : null,
   };
 }
 
@@ -152,10 +151,8 @@ function formatStructuredSnapshot(snap, message) {
       cwd: snap.session.cwd ?? null,
       model: snap.session.model ?? null,
       totals: snap.session.totals ?? null,
-      totalsTruncated: snap.session.totalsTruncated,
       costUsd: snap.session.costUsd ?? null,
       costEstimated: snap.session.costEstimated,
-      lastActivityAt: snap.session.lastActivityAt ?? null,
     },
     usage: snap.usage,
     quotaLog: snap.quotaLog,
@@ -198,6 +195,27 @@ function buildTextSummary(snap, commandMsg) {
   return lines.filter(Boolean).join('\n');
 }
 
+const AGY_HELP = {
+  fr: [
+    '/sonar — ouvre ou actualise le panneau Sonar',
+    '/sonar bandeau | bandeau off — active ou retire le bandeau dans la statusLine CLI',
+    '/sonar ttl 5m | 1h | auto — durée de vie du cache (auto : déduite des réponses)',
+    '/sonar masquer | afficher — masque ou affiche la statusLine CLI',
+    '/sonar lang auto|en|fr · /sonar clock auto|24h|12h',
+    '/sonar journal on|off · /sonar actualiser',
+    'Autres réglages (seuils, segments, branches) : bouton Réglages du panneau Sonar.',
+  ].join('\n'),
+  en: [
+    '/sonar — open or refresh the Sonar panel',
+    '/sonar banner | banner off — toggle the pace-gauge banner in CLI statusLine',
+    '/sonar ttl 5m | 1h | auto — prompt cache lifetime (auto: inferred from responses)',
+    '/sonar hide | show — hide or show CLI statusLine',
+    '/sonar lang auto|en|fr · /sonar clock auto|24h|12h',
+    '/sonar log on|off · /sonar refresh',
+    'Other options (thresholds, segments, branches): Settings button in the Sonar panel.',
+  ].join('\n'),
+};
+
 function applyCommand(argsStr, dataDir) {
   const raw = String(argsStr ?? '').trim();
   if (!raw) return { forceRefresh: false };
@@ -207,7 +225,7 @@ function applyCommand(argsStr, dataDir) {
   const cmd = parseAgyCommand(raw);
 
   if (cmd.erreur !== undefined) {
-    return { message: `${txt.inconnu(cmd.erreur)}\n${txt.aide}`, forceRefresh: false };
+    return { message: `${txt.inconnu(cmd.erreur)}\n${AGY_HELP[curCfg.langue] ?? AGY_HELP.en}`, forceRefresh: false };
   }
   if (cmd.aide) return { forceRefresh: false };
   if (cmd.refresh) return { forceRefresh: true, message: curCfg.langue === 'fr' ? 'Mesures actualisées.' : 'Readings refreshed.' };
