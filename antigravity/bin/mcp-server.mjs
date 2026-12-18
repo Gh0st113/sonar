@@ -164,7 +164,8 @@ function formatStructuredSnapshot(snap, message) {
       banner: typeof snap.config.banner === 'boolean' ? snap.config.banner : false,
       hidden: Boolean(snap.config.hidden),
       ttlForced: snap.config.ttlForced ?? 'auto',
-      segments: snap.config.segments ?? 'quotas,cache,repo,cost',
+      // As logique.mjs resolved them (French names and aliases included), under the ids the panel's checkboxes use.
+      segments: view.cfg.segments.map((seg) => ({ depot: 'repo', cout: 'cost' })[seg] ?? seg).join(','),
       paceWarn: snap.config.paceWarn ?? view.cfg.rythme.attention,
       paceAlert: snap.config.paceAlert ?? view.cfg.rythme.alerte,
       quotaWarn: snap.config.quotaWarn ?? view.cfg.quota.attention,

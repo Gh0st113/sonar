@@ -31,6 +31,8 @@ const STRINGS = {
     legendCache: 'warm cache',
     updated: (s) => `Updated ${s}`,
     zeroTokens: '0 model tokens used',
+    tokNew: 'new',
+    tokOut: 'out',
     lang: 'Language',
     clock: 'Clock',
     ttl: 'Cache lifetime',
@@ -67,6 +69,8 @@ const STRINGS = {
     legendCache: 'cache chaud',
     updated: (s) => `Mis à jour ${s}`,
     zeroTokens: '0 jeton consommé',
+    tokNew: 'neufs',
+    tokOut: 'sortie',
     lang: 'Langue',
     clock: 'Horloge',
     ttl: 'Durée du cache',
@@ -315,7 +319,7 @@ function render() {
         const hitPct = totals.cacheHitPct;
         return `<div class="meta-row">
           <span class="meta-key">${esc(t.tokens)}</span>
-          <span class="meta-val">${esc(fmtNum(totals.inputTokens))} <span class="meta-sub">new</span> · ${esc(fmtNum(totals.cacheReadTokens))} <span class="meta-sub">(${esc(t.cached(hitPct))})</span> · ${esc(fmtNum(totals.outputTokens))} <span class="meta-sub">out · ${esc(t.turns(totals.turns))}</span></span>
+          <span class="meta-val">${esc(fmtNum(totals.inputTokens))} <span class="meta-sub">${esc(t.tokNew)}</span> · ${esc(fmtNum(totals.cacheReadTokens))} <span class="meta-sub">(${esc(t.cached(hitPct))})</span> · ${esc(fmtNum(totals.outputTokens))} <span class="meta-sub">${esc(t.tokOut)} · ${esc(t.turns(totals.turns))}</span></span>
         </div>`;
       })()
     : '';

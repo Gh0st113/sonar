@@ -334,7 +334,14 @@ export async function getGitRepoInfo(cwd, { useDiskCache = false, dataDir = getD
       saveState((s) => ({ ...s, [key]: record }), dataDir, GIT_FILE);
     }
     return value;
-  } catch {
+  } catch (err) {
+    // Exit code 128: not a git repository. Remember it too, or every CLI prompt outside a repo spawns git again.
+    if (err?.code === 128) {
+      const record = { at: now, value: undefined };
+      memGitCache.set(key, record);
+      if (useDiskCache) saveState((s) => ({ ...s, [key]: record }), dataDir, GIT_FILE);
+      return undefined;
+    }
     return mem?.value;
   }
 }
