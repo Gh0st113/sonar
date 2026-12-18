@@ -503,6 +503,7 @@ export async function buildLiveSnapshot({
     cachedReadings: state.cachedReadings,
     cache: tx?.lastResponse,
     inferredTtl: tx?.inferredTtl,
+    lastMiss: tx?.lastMiss,
     ttlForced: rawConfig.ttlForced === '5m' || rawConfig.ttlForced === '1h' ? rawConfig.ttlForced : undefined,
     model,
     repo,

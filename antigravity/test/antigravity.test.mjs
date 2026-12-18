@@ -167,6 +167,42 @@ test('parseAgyTranscript: extracts uncached input, cache reads, hit ratio, TTL i
   assert.equal(compacted.lastResponse, undefined);
 });
 
+test('cache miss: the latest one is kept with its cause (compaction, model switch, expiry, unexplained)', () => {
+  const g = 'gemini-4-neon';
+  const r = (min, model, neuf, lu, extra = {}) => JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: iso(T0 + min * 60_000), model, input_tokens: neuf, cache_read_tokens: lu, output_tokens: 10, ...extra });
+  const miss = (...lines) => parseAgyTranscript(lines.join('\n')).lastMiss;
+
+  // No miss: the previous prompt is under the floor, or the cache was read back.
+  assert.equal(miss(r(0, g, 5000, 0), r(1, g, 5000, 0)), undefined);
+  assert.equal(miss(r(0, g, 20000, 0), r(1, g, 500, 20000)), undefined);
+
+  // Same model, one minute later, nothing read back: no proven cause. A later good turn does not clear it.
+  const plain = { a: T0 + 60_000, gapMs: 60_000, tokens: 201500 };
+  assert.deepEqual(miss(r(0, g, 1000, 200000), r(1, g, 201500, 0), r(2, g, 300, 201500)), plain);
+  // A newer miss replaces it; Claude cache writes count as uncached tokens.
+  assert.deepEqual(
+    miss(r(0, g, 1000, 200000), r(1, g, 201500, 0), r(2, 'claude-sonnet-5', 100, 0, { cache_creation_tokens: 50000 })),
+    { a: T0 + 2 * 60_000, gapMs: 60_000, tokens: 50100, cause: 'model' },
+  );
+  // Compaction wins over a model switch.
+  assert.equal(miss(r(0, g, 1000, 200000), JSON.stringify({ type: 'CHECKPOINT', created_at: iso(T0) }), r(1, 'gemini-4-carbon', 30000, 0)).cause, 'compact');
+
+  const line = (lastMiss, cfg = {}, extra = {}) => buildSonarView({ lastMiss, ...extra }, T0 + 5 * 60_000, { language: 'en', clock: '24h', ...cfg }).missLine;
+  assert.match(line(plain), /^last cache miss \d\d:\d\d · unexplained · 201\.5k uncached$/);
+  assert.match(line(plain, { language: 'fr' }), /^dernier défaut de cache \d\d:\d\d · inexpliqué · 201\.5k hors cache$/);
+  assert.match(line({ ...plain, cause: 'compact' }), / · compaction · /);
+  assert.match(line({ ...plain, cause: 'model' }), / · model switch · /);
+  // Expiry needs the gap to exceed the known TTL; with no TTL known, only a gap over one hour proves it.
+  const tenMin = { ...plain, gapMs: 10 * 60_000 };
+  assert.match(line(tenMin, {}, { inferredTtl: '5m' }), / · cache expired · /);
+  assert.match(line(tenMin, {}, { ttlForced: '1h', inferredTtl: '5m' }), / · unexplained · /);
+  assert.match(line(tenMin), / · unexplained · /);
+  assert.match(line({ ...plain, gapMs: 2 * H }), / · cache expired · /);
+  // Hidden with the cache segment.
+  assert.equal(line(plain, { segments: 'quotas' }), undefined);
+  assert.equal(line(undefined), undefined);
+});
+
 test('estimateSessionCost: computes list price for matched models and omits unknown models honestly', () => {
   const est = estimateSessionCost({
     'claude-sonnet-5-5': { input: 100_000, cacheRead: 1_000_000, cacheWrite: 0, output: 10_000 },
