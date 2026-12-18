@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-// Fast fail-open lifecycle hook for Antigravity (SessionStart, PostInvocation, Stop).
+// Fast fail-open lifecycle hook for Antigravity (SessionStart, Stop: never on the per-tool critical path).
 // Records active session metadata (conversationId, transcriptPath, cwd, modelName) so the Sonar
 // Side Pane and CLI statusLine know where to read live cache & git status without spending any tokens.
+// With quotaLog on, also appends the conversation's folder to sessions-index.jsonl for conso-tokens.
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  detectHostLocale, getDataDir, isMainModule, loadState, loadUserConfig, recordSession,
+  USAGE_FILE, appendSessionIndex, detectHostLocale, getDataDir, isMainModule, loadState, loadUserConfig, recordSession,
 } from '../lib/runtime.mjs';
 import { lireConfig } from '../lib/logique.mjs';
 
@@ -20,7 +22,9 @@ async function readStdin() {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-export function processHookPayload(payload, { dataDir = getDataDir(), now = Date.now(), spawnRefresh = true } = {}) {
+export function processHookPayload(payload, {
+  dataDir = getDataDir(), homeDir = os.homedir(), now = Date.now(), spawnRefresh = true,
+} = {}) {
   if (!payload || typeof payload !== 'object') return {};
 
   const cwd = payload.cwd || (Array.isArray(payload.workspacePaths) ? payload.workspacePaths[0] : undefined);
@@ -34,13 +38,14 @@ export function processHookPayload(payload, { dataDir = getDataDir(), now = Date
     updatedAt: now,
   }, dataDir);
 
-  // On Stop, if quotaLog is enabled and the cached reading is stale, refresh asynchronously without blocking the loop.
+  const cfg = lireConfig(loadUserConfig(dataDir), detectHostLocale());
+  if (cfg.journal === null) return {};
+  appendSessionIndex({ conversationId: payload.conversationId, cwd, transcriptPath: payload.transcriptPath }, homeDir, now);
+
+  // On Stop, if the cached reading is stale, refresh asynchronously without blocking the loop.
   if (spawnRefresh && payload.hookEventName === 'Stop') {
-    const rawConfig = loadUserConfig(dataDir);
-    const cfg = lireConfig(rawConfig, detectHostLocale());
-    const state = loadState(dataDir);
-    const lastAt = state.usage?.fetchedAt ?? 0;
-    if (cfg.journal !== null && now - lastAt >= REFRESH_MIN_AGE_MS) {
+    const lastAt = loadState(dataDir, USAGE_FILE).usage?.fetchedAt ?? 0;
+    if (now - lastAt >= REFRESH_MIN_AGE_MS) {
       try {
         const script = path.join(__dirname, 'refresh-usage.mjs');
         const child = spawn(process.execPath, [script, `--data-dir=${dataDir}`], {

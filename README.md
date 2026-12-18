@@ -73,6 +73,12 @@ Sonar also ships as a native **Antigravity** plugin in [`antigravity/`](antigrav
 ln -s "$PWD/antigravity" ~/.gemini/config/plugins/sonar
 ```
 
+On Windows (PowerShell; a junction needs neither Developer Mode nor admin rights):
+
+```powershell
+New-Item -ItemType Junction -Path "$HOME\.gemini\config\plugins\sonar" -Target "$PWD\antigravity"
+```
+
 To enable the CLI status line in `~/.gemini/antigravity-cli/settings.json`:
 
 ```json

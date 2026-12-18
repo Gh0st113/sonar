@@ -18,10 +18,10 @@ export function isMainModule(metaUrl) {
 }
 
 import {
-  cheminArchive, cleReleve, langueHote, lireConfig, lireStatut, localeSysteme, majJournal, nomDepot, releve,
+  cheminArchive, langueHote, lireConfig, lireStatut, localeSysteme, nomDepot,
 } from './logique.mjs';
 import {
-  buildSonarView, estimateSessionCost, parseAgyTranscript, parseAgyUsage,
+  buildSonarView, detectModelGroup, estimateSessionCost, majJournalPools, parseAgyTranscript, parseAgyUsage, poolReadings,
   resolveAgyQuotaLogPath, selectActiveGroup,
 } from './agy-data.mjs';
 
@@ -36,6 +36,10 @@ const TAIL_BYTES = 3 * 1024 * 1024;
 const MAX_SESSIONS = 20;
 
 const POINTER_FILE = () => path.join(os.homedir(), '.gemini', 'sonar', '.data-dir');
+// Independent caches live in their own small files so concurrent writers (hook, refresh, MCP server, statusLine)
+// do not overwrite each other's read-modify-write. state.json keeps cachedReadings and lastCliCost.
+export const USAGE_FILE = 'usage-cache.json';
+const GIT_FILE = 'git-cache.json';
 
 export function resolveDataDirArg(argv = process.argv) {
   for (let i = 0; i < argv.length; i++) {
@@ -55,7 +59,7 @@ export function getDataDir(explicitDir) {
     // Remember the plugin's data dir so `agy` CLI statusLine shares the same config & quota cache.
     try {
       const ptr = POINTER_FILE();
-      if (path.resolve(chosen) !== path.resolve(path.dirname(ptr))) {
+      if (path.resolve(chosen) !== path.resolve(path.dirname(ptr)) && readTextFile(ptr)?.trim() !== chosen) {
         ensureDir(path.dirname(ptr));
         fs.writeFileSync(ptr, chosen + '\n', { mode: 0o600 });
       }
@@ -75,6 +79,14 @@ function ensureDir(dirPath) {
   } catch { /* ignore */ }
 }
 
+function readTextFile(filePath) {
+  try {
+    return fs.readFileSync(filePath, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
 function readJsonFile(filePath, fallback) {
   try {
     return JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -87,7 +99,19 @@ function writeJsonFile(filePath, obj) {
   ensureDir(path.dirname(filePath));
   const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(obj, null, 2) + '\n', { mode: 0o600 });
-  fs.renameSync(tmp, filePath);
+  // On Windows, renaming over a file another process is reading fails briefly with EPERM/EACCES: retry a few times.
+  for (let i = 0; ; i++) {
+    try {
+      fs.renameSync(tmp, filePath);
+      return;
+    } catch (err) {
+      if (i >= 4 || (err?.code !== 'EPERM' && err?.code !== 'EACCES')) {
+        fs.rmSync(tmp, { force: true });
+        throw err;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
 }
 
 export function detectHostLocale() {
@@ -117,15 +141,15 @@ export function saveUserConfig(patch, dataDir = getDataDir()) {
   return next;
 }
 
-export function loadState(dataDir = getDataDir()) {
-  const file = path.join(dataDir, 'state.json');
+export function loadState(dataDir = getDataDir(), name = 'state.json') {
+  const file = path.join(dataDir, name);
   const raw = readJsonFile(file, {});
   return raw && typeof raw === 'object' ? raw : {};
 }
 
-export function saveState(updater, dataDir = getDataDir()) {
-  const file = path.join(dataDir, 'state.json');
-  const cur = loadState(dataDir);
+export function saveState(updater, dataDir = getDataDir(), name = 'state.json') {
+  const file = path.join(dataDir, name);
+  const cur = loadState(dataDir, name);
   const next = typeof updater === 'function' ? updater(cur) : { ...cur, ...updater };
   try {
     writeJsonFile(file, next);
@@ -157,6 +181,42 @@ export function recordSession(entry, dataDir = getDataDir()) {
     writeJsonFile(file, next);
   } catch { /* ignore */ }
   return next;
+}
+
+// Append-only `~/.gemini/sonar/sessions-index.jsonl` for conso-tokens project attribution (conversationId -> cwd):
+// { ts, source: 'antigravity', app?, conversationId, cwd, transcriptPath? }. Metadata only, never conversation content.
+// A line is added only when that conversation's cwd or transcript differs from its last line. Returns true if written.
+export function appendSessionIndex(entry, homeDir = os.homedir(), now = Date.now()) {
+  if (!entry?.conversationId || !entry.cwd) return false;
+  const file = path.join(homeDir, '.gemini', 'sonar', 'sessions-index.jsonl');
+  const app = /[\\/]\.gemini[\\/]([^\\/]+)[\\/]brain[\\/]/.exec(entry.transcriptPath ?? '')?.[1];
+  const line = {
+    ts: new Date(now).toISOString(),
+    source: 'antigravity',
+    ...(app ? { app } : {}),
+    conversationId: entry.conversationId,
+    cwd: entry.cwd,
+    ...(entry.transcriptPath ? { transcriptPath: entry.transcriptPath } : {}),
+  };
+  const lines = (readTextFile(file) ?? '').split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    let o;
+    try {
+      o = JSON.parse(lines[i]);
+    } catch {
+      continue;
+    }
+    if (o?.conversationId !== line.conversationId) continue;
+    if (o.cwd === line.cwd && o.transcriptPath === line.transcriptPath) return false;
+    break;
+  }
+  try {
+    ensureDir(path.dirname(file));
+    fs.appendFileSync(file, JSON.stringify(line) + '\n', { mode: 0o600 });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Cross-platform transcript reader: reads full file up to 16 MiB, else last 3 MiB (dropping truncated first line).
@@ -237,8 +297,7 @@ export async function getGitRepoInfo(cwd, { useDiskCache = false, dataDir = getD
   if (mem && now - mem.at < GIT_CACHE_MS) return mem.value;
 
   if (useDiskCache) {
-    const st = loadState(dataDir);
-    const cached = st.gitCache?.[key];
+    const cached = loadState(dataDir, GIT_FILE)[key];
     if (cached && now - cached.at < GIT_CACHE_MS) {
       memGitCache.set(key, cached);
       return cached.value;
@@ -266,7 +325,7 @@ export async function getGitRepoInfo(cwd, { useDiskCache = false, dataDir = getD
     const record = { at: now, value };
     memGitCache.set(key, record);
     if (useDiskCache) {
-      saveState((s) => ({ ...s, gitCache: { ...(s.gitCache ?? {}), [key]: record } }), dataDir);
+      saveState((s) => ({ ...s, [key]: record }), dataDir, GIT_FILE);
     }
     return value;
   } catch {
@@ -276,17 +335,24 @@ export async function getGitRepoInfo(cwd, { useDiskCache = false, dataDir = getD
 
 function findAgyBinary() {
   if (process.env.SONAR_AGY_BIN) return process.env.SONAR_AGY_BIN;
-  const localBin = path.join(os.homedir(), '.local', 'bin', process.platform === 'win32' ? 'agy.exe' : 'agy');
-  try {
-    if (fs.statSync(localBin).isFile()) return localBin;
-  } catch { /* fall back to PATH */ }
+  const win = process.platform === 'win32';
+  // GUI child processes do not always inherit the installer's directory in PATH: try the known install paths first.
+  const candidates = [
+    path.join(os.homedir(), '.local', 'bin', win ? 'agy.exe' : 'agy'),
+    ...(win && process.env.LOCALAPPDATA ? [path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe')] : []),
+  ];
+  for (const bin of candidates) {
+    try {
+      if (fs.statSync(bin).isFile()) return bin;
+    } catch { /* next candidate */ }
+  }
   return 'agy';
 }
 
 let inFlightUsage = null;
 
 export async function fetchAgyUsage({ force = false, maxAgeMs = USAGE_CACHE_MS, dataDir = getDataDir(), now = Date.now() } = {}) {
-  const st = loadState(dataDir);
+  const st = loadState(dataDir, USAGE_FILE);
   if (!force && st.usage?.groups?.length && now - (st.usage.fetchedAt ?? 0) < maxAgeMs) {
     return { ...st.usage, fromCache: true };
   }
@@ -302,13 +368,13 @@ export async function fetchAgyUsage({ force = false, maxAgeMs = USAGE_CACHE_MS, 
       });
       const parsed = parseAgyUsage(stdout, now);
       if (parsed) {
-        saveState((cur) => ({ ...cur, usage: parsed, lastUsageError: undefined }), dataDir);
+        saveState((cur) => ({ ...cur, usage: parsed, lastUsageError: undefined }), dataDir, USAGE_FILE);
         return { ...parsed, fromCache: false };
       }
       return st.usage ? { ...st.usage, fromCache: true } : undefined;
     } catch (err) {
       const msg = err?.code === 'ENOENT' ? 'agy CLI not found' : String(err?.message ?? err).slice(0, 160);
-      saveState((cur) => ({ ...cur, lastUsageError: msg }), dataDir);
+      saveState((cur) => ({ ...cur, lastUsageError: msg }), dataDir, USAGE_FILE);
       return st.usage ? { ...st.usage, fromCache: true, error: msg } : { groups: [], fetchedAt: undefined, error: msg };
     } finally {
       inFlightUsage = null;
@@ -319,37 +385,39 @@ export async function fetchAgyUsage({ force = false, maxAgeMs = USAGE_CACHE_MS, 
   return run;
 }
 
-// Appends a quota reading to `quota-log.jsonl` when `quotaLog: true`, rotating past 3 MiB.
-// Also updates `cachedReading` in state.json for cold-session fallback (`≥`).
-export function persistQuotaReading(quotas, now, rawConfig, dataDir = getDataDir(), homeDir = os.homedir()) {
-  const r = releve(quotas, now);
-  if (!r) return undefined;
+// Records one reading per quota pool: `cachedReadings[pool]` in state.json for cold-session fallback (`≥`), and, when
+// `quotaLog: true`, the pools whose figures changed in `quota-log.jsonl` (tagged `source` + `pool`, rotating past 3 MiB).
+export function persistQuotaReadings(groups, now, rawConfig, dataDir = getDataDir(), homeDir = os.homedir()) {
+  const readings = poolReadings(groups, now);
+  if (readings.length === 0) return undefined;
 
-  saveState((cur) => ({ ...cur, cachedReading: r }), dataDir);
+  saveState((cur) => ({
+    ...cur,
+    cachedReadings: { ...(cur.cachedReadings ?? {}), ...Object.fromEntries(readings.map((r) => [r.pool, r])) },
+  }), dataDir);
 
   const cfg = lireConfig(rawConfig, detectHostLocale());
-  if (cfg.journal === null) return { reading: r };
+  if (cfg.journal === null) return { readings };
 
   const logPath = resolveAgyQuotaLogPath(cfg.journal, homeDir);
-  if (!logPath) return { reading: r };
+  if (!logPath) return { readings };
 
   try {
-    const existing = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8') : '';
-    const updated = majJournal(existing, r);
-    if (!updated) return { reading: r, logPath, written: false };
+    const updated = majJournalPools(readTextFile(logPath) ?? '', readings);
+    if (!updated) return { readings, logPath, written: false };
     ensureDir(path.dirname(logPath));
     if (updated.archive !== undefined) {
       fs.writeFileSync(cheminArchive(logPath, now), updated.archive, 'utf8');
     }
     fs.writeFileSync(logPath, updated.texte, 'utf8');
-    return { reading: r, logPath, written: true, key: cleReleve(r) };
+    return { readings, logPath, written: true };
   } catch {
-    return { reading: r, logPath, written: false };
+    return { readings, logPath, written: false };
   }
 }
 
-// Reads the last N entries from quota-log.jsonl for sparkline/history display in the UI.
-export function readQuotaLogHistory(rawConfig, limit = 40, homeDir = os.homedir()) {
+// Reads the last N entries of one pool from quota-log.jsonl for sparkline/history display in the UI.
+export function readQuotaLogHistory(rawConfig, limit = 40, homeDir = os.homedir(), pool = undefined) {
   const cfg = lireConfig(rawConfig, detectHostLocale());
   if (cfg.journal === null) return { enabled: false, path: undefined, entries: [] };
   const logPath = resolveAgyQuotaLogPath(cfg.journal, homeDir);
@@ -358,10 +426,10 @@ export function readQuotaLogHistory(rawConfig, limit = 40, homeDir = os.homedir(
     const raw = fs.readFileSync(logPath, 'utf8');
     const lines = raw.split(/\r?\n/).filter(Boolean);
     const entries = [];
-    for (let i = Math.max(0, lines.length - limit); i < lines.length; i++) {
+    for (let i = lines.length - 1; i >= 0 && entries.length < limit; i--) {
       try {
         const o = JSON.parse(lines[i]);
-        if (o?.ts) entries.push(o);
+        if (o?.ts && (!pool || o.pool === pool)) entries.unshift(o);
       } catch { /* skip */ }
     }
     return { enabled: true, path: logPath, entries };
@@ -399,7 +467,7 @@ export async function buildLiveSnapshot({
 
   const [usage, repo] = await Promise.all([
     skipUsageFetch
-      ? Promise.resolve(loadState(dataDir).usage)
+      ? Promise.resolve(loadState(dataDir, USAGE_FILE).usage)
       : fetchAgyUsage({ force: forceRefresh, dataDir, now }),
     getGitRepoInfo(resolvedCwd, { dataDir, now }),
   ]);
@@ -409,10 +477,11 @@ export async function buildLiveSnapshot({
   const model = tx?.model || session?.modelName;
 
   const groups = usage?.groups ?? [];
-  const activeGroup = selectActiveGroup(groups, model);
-  const stateBefore = loadState(dataDir);
-  if (activeGroup?.quotas?.length && usage?.fetchedAt && (!usage.fromCache || stateBefore.cachedReading?.ts !== new Date(usage.fetchedAt).toISOString())) {
-    persistQuotaReading(activeGroup.quotas, usage.fetchedAt, rawConfig, dataDir, homeDir);
+  const pool = selectActiveGroup(groups, model)?.id ?? detectModelGroup(model);
+  const fetchedIso = usage?.fetchedAt ? new Date(usage.fetchedAt).toISOString() : undefined;
+  const kept = Object.values(loadState(dataDir).cachedReadings ?? {});
+  if (groups.length && fetchedIso && (!usage.fromCache || !kept.some((r) => r?.ts === fetchedIso))) {
+    persistQuotaReadings(groups, usage.fetchedAt, rawConfig, dataDir, homeDir);
   }
 
   const state = loadState(dataDir);
@@ -425,7 +494,7 @@ export async function buildLiveSnapshot({
   const view = buildSonarView({
     groups,
     quotasFetchedAt: usage?.fetchedAt,
-    cachedReading: state.cachedReading,
+    cachedReadings: state.cachedReadings,
     cache: tx?.lastResponse,
     inferredTtl: tx?.inferredTtl,
     ttlForced: rawConfig.ttlForced === '5m' || rawConfig.ttlForced === '1h' ? rawConfig.ttlForced : undefined,
@@ -436,7 +505,7 @@ export async function buildLiveSnapshot({
     hidden: Boolean(rawConfig.hidden),
   }, now, rawConfig, locale);
 
-  const history = readQuotaLogHistory(rawConfig, 30, homeDir);
+  const history = readQuotaLogHistory(rawConfig, 30, homeDir, pool);
 
   return {
     now,
@@ -457,7 +526,7 @@ export async function buildLiveSnapshot({
     usage: {
       fetchedAt: usage?.fetchedAt,
       fromCache: Boolean(usage?.fromCache),
-      error: usage?.error ?? state.lastUsageError,
+      error: usage?.error ?? loadState(dataDir, USAGE_FILE).lastUsageError,
     },
     quotaLog: history,
     sessions: sessions.slice(0, 8).map((s) => ({

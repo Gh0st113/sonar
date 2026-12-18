@@ -10,10 +10,10 @@ import { fileURLToPath } from 'node:url';
 
 import {
   TEINTES, buildSonarView, detectModelGroup, estimateSessionCost, gaugeColor,
-  inferAgyTtl, parseAgyCommand, parseAgyTranscript, parseAgyUsage,
-  parseStatusLineQuota, renderAnsiStatusLine, resolveAgyQuotaLogPath, selectActiveGroup, svgGauge,
+  inferAgyTtl, majJournalPools, parseAgyCommand, parseAgyTranscript, parseAgyUsage,
+  parseStatusLineQuota, poolReadings, renderAnsiStatusLine, resolveAgyQuotaLogPath, selectActiveGroup, svgGauge,
 } from '../lib/agy-data.mjs';
-import { loadSessions, loadState, loadUserConfig, persistQuotaReading } from '../lib/runtime.mjs';
+import { loadSessions, loadState, loadUserConfig, persistQuotaReadings } from '../lib/runtime.mjs';
 import { processHookPayload } from '../bin/hook.mjs';
 import { renderFromStatusLinePayload } from '../bin/statusline.mjs';
 import { handleRpcMessage } from '../bin/mcp-server.mjs';
@@ -102,6 +102,15 @@ test('parseStatusLineQuota & model group detection', () => {
   assert.equal(parsed.groups.length, 2);
   assert.equal(selectActiveGroup(parsed.groups, 'claude-sonnet-5-5').id, '3p');
   assert.equal(selectActiveGroup(parsed.groups, 'gemini-4-neon').id, 'gemini');
+
+  // Proto3 drops remaining_fraction 0.0: a window with only a future reset_time (or disabled) is exhausted.
+  const exhausted = parseStatusLineQuota({
+    'gemini-5h': { reset_time: iso(T0 + 2 * H) },
+    'gemini-weekly': { disabled: true },
+    '3p-5h': { reset_time: iso(T0 - H) },
+  }, T0);
+  assert.deepEqual(exhausted.groups.map((g) => g.id), ['gemini']);
+  assert.deepEqual(exhausted.groups[0].quotas.map((q) => [q.kind, q.percentUsed]), [['five_hour', 100], ['seven_day', 100]]);
 });
 
 test('parseAgyTranscript: extracts uncached input, cache reads, hit ratio, TTL inference, and compaction boundary', () => {
@@ -142,7 +151,7 @@ test('parseAgyTranscript: extracts uncached input, cache reads, hit ratio, TTL i
   // Compaction boundary resets active cache state.
   const compacted = parseAgyTranscript([
     JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: iso(T0 - 5 * 60_000), model: 'gemini-4-neon', input_tokens: 1000, cache_read_tokens: 9000, output_tokens: 100 }),
-    JSON.stringify({ type: 'COMPACT_TRAJECTORY', created_at: iso(T0 - 60_000) }),
+    JSON.stringify({ type: 'CHECKPOINT', created_at: iso(T0 - 60_000) }),
   ].join('\n'));
   assert.equal(compacted.lastResponse, undefined);
 });
@@ -151,9 +160,16 @@ test('estimateSessionCost: computes list price for matched models and omits unkn
   const est = estimateSessionCost({
     'claude-sonnet-5-5': { input: 100_000, cacheRead: 1_000_000, cacheWrite: 0, output: 10_000 },
   });
-  // 0.1*3 + 1*0.3 + 0.01*15 = 0.30 + 0.30 + 0.15 = $0.75
-  assert.ok(Math.abs(est.usd - 0.75) < 1e-9);
+  // 0.1*2 + 1*0.1 + 0.01*10 = 0.20 + 0.10 + 0.10 = $0.40
+  assert.ok(Math.abs(est.usd - 0.4) < 1e-9);
   assert.equal(est.estimated, true);
+
+  // Version-specific rates: Antigravity's effort-suffixed Opus 5.5 slug, Opus 4.5 and Haiku 4.5 ($ per 1M input).
+  const perM = (model) => estimateSessionCost({ [model]: { input: 1_000_000, cacheRead: 0, output: 0 } })?.usd;
+  assert.equal(perM('claude-opus-5-5-medium'), 4);
+  assert.equal(perM('claude-opus-4-5-20251101'), 5);
+  assert.equal(perM('claude-opus-4-1'), 15);
+  assert.equal(perM('claude-haiku-4-5'), 1);
 
   // Unknown model without custom pricing -> undefined (no fake prices).
   assert.equal(estimateSessionCost({ 'gemini-4-neon-xhigh': { input: 10000, cacheRead: 50000, output: 500 } }), undefined);
@@ -260,16 +276,52 @@ test('hook.mjs: records session metadata and fails open on invalid payloads', as
       transcriptPath: '/tmp/t.jsonl',
       cwd: '/tmp/my-repo',
       modelName: 'gemini-4-neon-xhigh',
-      hookEventName: 'PostInvocation',
-    }, { dataDir: dir, now: T0, spawnRefresh: false });
+      hookEventName: 'SessionStart',
+    }, { dataDir: dir, homeDir: dir, now: T0, spawnRefresh: false });
     assert.deepEqual(res, {});
     const sessions = loadSessions(dir);
     assert.equal(sessions.length, 1);
     assert.equal(sessions[0].conversationId, 'conv-1');
     assert.equal(sessions[0].cwd, '/tmp/my-repo');
+    // quotaLog off: no sessions-index.jsonl.
+    const indexPath = path.join(dir, '.gemini', 'sonar', 'sessions-index.jsonl');
+    assert.equal(fs.existsSync(indexPath), false);
 
     assert.deepEqual(processHookPayload(null, { dataDir: dir }), {});
   });
+});
+
+test('hook.mjs: with quotaLog on, appends sessions-index.jsonl once per conversation folder', async () => {
+  await withTempDir((dir) => {
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ quotaLog: true }));
+    const transcriptPath = path.join(dir, '.gemini', 'antigravity-cli', 'brain', 'conv-2', 'transcript.jsonl');
+    const hook = (event, cwd, now) => processHookPayload(
+      { conversationId: 'conv-2', transcriptPath, cwd, hookEventName: event },
+      { dataDir: dir, homeDir: dir, now, spawnRefresh: false },
+    );
+    hook('SessionStart', '/tmp/repo-a', T0);
+    hook('Stop', '/tmp/repo-a', T0 + 60_000);
+    hook('Stop', '/tmp/repo-b', T0 + 120_000);
+    const lines = fs.readFileSync(path.join(dir, '.gemini', 'sonar', 'sessions-index.jsonl'), 'utf8')
+      .trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(lines.map((l) => [l.source, l.app, l.conversationId, l.cwd]), [
+      ['antigravity', 'antigravity-cli', 'conv-2', '/tmp/repo-a'],
+      ['antigravity', 'antigravity-cli', 'conv-2', '/tmp/repo-b'],
+    ]);
+  });
+});
+
+test('majJournalPools: tags each pool and deduplicates per pool, even when lines interleave', () => {
+  const pools = (g5, p5) => poolReadings([
+    { id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: g5, resetsAt: iso(T0 + 2 * H) }] },
+    { id: '3p', quotas: [{ kind: 'seven_day', percentUsed: p5, resetsAt: iso(T0 + 3 * J) }] },
+  ], T0);
+  const first = majJournalPools('', pools(10, 20)).texte;
+  assert.deepEqual(first.trim().split('\n').map((l) => JSON.parse(l).pool), ['gemini', '3p']);
+  assert.equal(JSON.parse(first.split('\n')[0]).source, 'antigravity');
+  assert.equal(majJournalPools(first, pools(10, 20)), undefined);
+  const second = majJournalPools(first, pools(10, 21)).texte;
+  assert.deepEqual(second.trim().split('\n').map((l) => JSON.parse(l).pool), ['gemini', '3p', '3p']);
 });
 
 test('statusline.mjs: renders CLI stdin JSON, shares quota snapshot, and appends deduplicated quota-log.jsonl', async () => {
@@ -299,6 +351,7 @@ test('statusline.mjs: renders CLI stdin JSON, shares quota snapshot, and appends
       quota: {
         'gemini-5h': { remaining_fraction: 0.75, reset_time: iso(T0 + 2 * H) },
         'gemini-weekly': { remaining_fraction: 0.6, reset_time: iso(T0 + 3 * J) },
+        '3p-weekly': { remaining_fraction: 0.5, reset_time: iso(T0 + 4 * J) },
       },
       cost: { total_usd: 0.42 },
     };
@@ -309,17 +362,18 @@ test('statusline.mjs: renders CLI stdin JSON, shares quota snapshot, and appends
     assert.match(out, /Cache warm \[#+[-]*\] \(95% reused/);
     assert.match(out, /\$0\.42/);
 
-    // Same reading logged once (deduplicated).
+    // Every pool logged once with its own tag (deduplicated per pool).
     await renderFromStatusLinePayload(payload, { dataDir: dir, now: T0 + 10_000, color: false, skipGit: true });
-    const logLines = fs.readFileSync(logPath, 'utf8').trim().split('\n');
-    assert.equal(logLines.length, 1);
-    const parsedLine = JSON.parse(logLines[0]);
-    assert.equal(parsedLine.five_hour.pct, 25);
-    assert.equal(parsedLine.seven_day.pct, 40);
+    const logLines = fs.readFileSync(logPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(logLines.map((l) => [l.source, l.pool]), [['antigravity', 'gemini'], ['antigravity', '3p']]);
+    assert.equal(logLines[0].five_hour.pct, 25);
+    assert.equal(logLines[0].seven_day.pct, 40);
+    assert.equal(logLines[1].seven_day.pct, 50);
 
-    // State retains cachedReading & lastCliCost for Desktop App sharing.
+    // State keeps one reading per pool & lastCliCost for Desktop App sharing.
     const st = loadState(dir);
-    assert.equal(st.cachedReading.five_hour.pct, 25);
+    assert.equal(st.cachedReadings.gemini.five_hour.pct, 25);
+    assert.equal(st.cachedReadings['3p'].seven_day.pct, 50);
     assert.equal(st.lastCliCost.usd, 0.42);
   });
 });
@@ -353,10 +407,10 @@ test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, re
     assert.ok(Buffer.byteLength(content.text, 'utf8') < 10 * 1024 * 1024);
 
     // Seed cached quota so sonar_open({}) returns real gauges even with skipUsageFetch.
-    persistQuotaReading([
+    persistQuotaReadings([{ id: 'gemini', quotas: [
       { kind: 'five_hour', percentUsed: 30, resetsAt: iso(Date.now() + 2 * H) },
       { kind: 'seven_day', percentUsed: 45, resetsAt: iso(Date.now() + 3 * J) },
-    ], Date.now(), {}, dir);
+    ] }], Date.now(), {}, dir);
 
     // Entrypoint launch with empty `{}` must succeed and return structuredContent + content.
     const emptyLaunch = await handleRpcMessage({
@@ -385,7 +439,8 @@ test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, re
 test('mcp-server.mjs stdio smoke test (including through symlink): answers initialize + tools/list', async () => {
   await withTempDir(async (dir) => {
     const linkDir = path.join(dir, 'linked-plugin');
-    fs.symlinkSync(path.join(REPO_ROOT, 'antigravity'), linkDir);
+    // A junction needs neither Developer Mode nor admin rights on Windows.
+    fs.symlinkSync(path.join(REPO_ROOT, 'antigravity'), linkDir, process.platform === 'win32' ? 'junction' : 'dir');
     const serverPath = path.join(linkDir, 'bin/mcp-server.mjs');
     const dataDir = path.join(dir, 'data');
     const child = spawn(process.execPath, [serverPath, `--data-dir=${dataDir}`], {

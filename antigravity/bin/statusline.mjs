@@ -9,11 +9,11 @@ import { fileURLToPath } from 'node:url';
 
 import {
   buildSonarView, estimateSessionCost, parseAgyTranscript, parseStatusLineQuota,
-  renderAnsiStatusLine, selectActiveGroup,
+  renderAnsiStatusLine,
 } from '../lib/agy-data.mjs';
 import {
-  detectHostLocale, findTranscriptBySessionId, getDataDir, getGitRepoInfo, isMainModule,
-  loadState, loadUserConfig, persistQuotaReading, readTranscriptFile, saveState,
+  USAGE_FILE, detectHostLocale, findTranscriptBySessionId, getDataDir, getGitRepoInfo, isMainModule,
+  loadState, loadUserConfig, persistQuotaReadings, readTranscriptFile, saveState,
 } from '../lib/runtime.mjs';
 
 async function readStdin() {
@@ -38,16 +38,14 @@ export async function renderFromStatusLinePayload(payload, {
   const sessionId = p.session_id || p.conversation_id;
 
   const parsedQuota = parseStatusLineQuota(p.quota, now);
-  const groups = parsedQuota?.groups ?? loadState(dataDir).usage?.groups ?? [];
-  const quotasFetchedAt = parsedQuota ? now : loadState(dataDir).usage?.fetchedAt;
+  const cachedUsage = parsedQuota ? undefined : loadState(dataDir, USAGE_FILE).usage;
+  const groups = parsedQuota?.groups ?? cachedUsage?.groups ?? [];
+  const quotasFetchedAt = parsedQuota ? now : cachedUsage?.fetchedAt;
 
-  // Share live CLI quota readings with Desktop App & optionally append to quota-log.jsonl.
+  // Share live CLI quota readings with Desktop App & optionally append every pool to quota-log.jsonl.
   if (parsedQuota?.groups?.length) {
-    saveState((cur) => ({ ...cur, usage: parsedQuota }), dataDir);
-    const active = selectActiveGroup(parsedQuota.groups, model);
-    if (active?.quotas?.length) {
-      persistQuotaReading(active.quotas, now, rawConfig, dataDir, homeDir);
-    }
+    saveState((cur) => ({ ...cur, usage: parsedQuota }), dataDir, USAGE_FILE);
+    persistQuotaReadings(parsedQuota.groups, now, rawConfig, dataDir, homeDir);
   }
 
   const cliUsd = typeof p.cost?.total_usd === 'number' && Number.isFinite(p.cost.total_usd) && p.cost.total_usd > 0
@@ -68,7 +66,7 @@ export async function renderFromStatusLinePayload(payload, {
   const view = buildSonarView({
     groups,
     quotasFetchedAt,
-    cachedReading: state.cachedReading,
+    cachedReadings: state.cachedReadings,
     cache: tx?.lastResponse,
     inferredTtl: tx?.inferredTtl,
     ttlForced: rawConfig.ttlForced === '5m' || rawConfig.ttlForced === '1h' ? rawConfig.ttlForced : undefined,

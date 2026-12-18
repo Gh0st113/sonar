@@ -5,8 +5,22 @@ Usage limits pace (5h & weekly), prompt cache state, git branch, and session cos
 ## Features
 
 - **Side Pane & Global Sidebar (MCP App)**: Open **Sonar** from the Side Pane `+` menu, the left sidebar, or by running `/sonar`. Displays sonar's two-tone pace bars for both **Gemini** and **Claude/GPT** pools, prompt cache countdown, git branch (highlighting protected branches), session tokens/cost, optional quota history sparkline, and live settings. Refreshes locally with zero tokens.
-- **Lifecycle Hooks (`hooks.json`)**: Automatically tracks active sessions (`transcript.jsonl`, workspace `cwd`, model) across `SessionStart`, `PostInvocation`, and `Stop`, and logs quota changes to `~/.gemini/sonar/quota-log.jsonl` when enabled.
+- **Lifecycle Hooks (`hooks.json`)**: Automatically tracks active sessions (`transcript.jsonl`, workspace `cwd`, model) on `SessionStart` and `Stop` only, never after each tool round. With `/sonar log on`, logs every quota pool's changes to `~/.gemini/sonar/quota-log.jsonl` (each line tagged `source` + `pool`) and appends each conversation's folder to `~/.gemini/sonar/sessions-index.jsonl` for `conso-tokens` (metadata only, never conversation content).
 - **CLI Status Line (`agy`)**: Add `bin/statusline.mjs` to `~/.gemini/antigravity-cli/settings.json` for a live ANSI footer (and optional pace-gauge banner) below the `agy` prompt.
+
+## Install
+
+From a local clone of the repository:
+
+```sh
+ln -s "$PWD/antigravity" ~/.gemini/config/plugins/sonar
+```
+
+On Windows (PowerShell):
+
+```powershell
+New-Item -ItemType Junction -Path "$HOME\.gemini\config\plugins\sonar" -Target "$PWD\antigravity"
+```
 
 ## CLI `statusLine` setup
 

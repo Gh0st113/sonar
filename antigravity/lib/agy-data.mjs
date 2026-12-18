@@ -1,8 +1,8 @@
 // Pure Antigravity data mappers, transcript parser, cost estimator, SVG/ANSI gauge helpers.
 // Zero I/O, zero external dependencies — directly unit-tested by antigravity/test/antigravity.test.mjs.
 import {
-  DANS_LE_PIED, DEFAUTS, SEP, SEP_PIED, TTL,
-  besoinMaison, cheminJournal, deduireTtl, elementsPied, jauges, ligne, lireCommande, lireConfig,
+  DANS_LE_PIED, DEFAUTS, SEP, SEP_PIED, TAILLE_MAX_JOURNAL, TTL,
+  besoinMaison, cheminJournal, cleReleve, deduireTtl, elementsPied, jauges, ligne, lireCommande, lireConfig,
   montant, pct, quotasFrais, quotasGardes, releve, textes,
 } from './logique.mjs';
 
@@ -22,11 +22,20 @@ const GRIS = '#888';
 
 // Default list-price table ($ per 1M tokens) for optional local cost estimation when the host
 // does not report cost.total_usd directly. Unknown models are intentionally omitted (no guessing).
-// Matches by prefix/substring in order; users can override via config.modelPricing.
+// First match wins, so specific versions come before general ones (Antigravity slugs: `claude-opus-5-5-medium`).
+// Claude rates: platform.claude.com/docs/en/about-claude/pricing (cacheWrite = 5-minute write). Users can override
+// via config.modelPricing.
+const claude = (family, version) => new RegExp(`claude[-_ ]?${family}[-_ ]?${version}`, 'i');
 export const DEFAULT_PRICING = [
-  { match: /claude[-_ ]?opus/i, input: 15, cacheRead: 1.5, cacheWrite: 18.75, output: 75 },
-  { match: /claude[-_ ]?sonnet/i, input: 3, cacheRead: 0.3, cacheWrite: 3.75, output: 15 },
-  { match: /claude[-_ ]?haiku/i, input: 0.8, cacheRead: 0.08, cacheWrite: 1, output: 4 },
+  { match: claude('opus', '5[-_.]5'), input: 4, cacheRead: 0.2, cacheWrite: 5, output: 20 },
+  { match: claude('opus', '(?:5|4[-_.][5-8])'), input: 5, cacheRead: 0.5, cacheWrite: 6.25, output: 25 },
+  { match: claude('opus', '4'), input: 15, cacheRead: 1.5, cacheWrite: 18.75, output: 75 },
+  { match: claude('sonnet', '5[-_.]5'), input: 2, cacheRead: 0.1, cacheWrite: 2.5, output: 10 },
+  { match: claude('sonnet', '5'), input: 2, cacheRead: 0.2, cacheWrite: 2.5, output: 10 },
+  { match: claude('sonnet', '4'), input: 3, cacheRead: 0.3, cacheWrite: 3.75, output: 15 },
+  // shortcut: Haiku 5.5 prompts over 100k tokens cost 5x; totals are per model, not per prompt, so the base rate is used.
+  { match: claude('haiku', '5[-_.]5'), input: 0.1, cacheRead: 0.01, cacheWrite: 0.125, output: 0.5 },
+  { match: claude('haiku', '4[-_.]5'), input: 1, cacheRead: 0.1, cacheWrite: 1.25, output: 5 },
   { match: /gemini.*flash[-_ ]?lite/i, input: 0.1, cacheRead: 0.025, cacheWrite: 0.1, output: 0.4 },
   { match: /gemini.*flash/i, input: 0.3, cacheRead: 0.075, cacheWrite: 0.3, output: 2.5 },
   { match: /gemini.*pro/i, input: 1.25, cacheRead: 0.3125, cacheWrite: 1.25, output: 10 },
@@ -56,10 +65,11 @@ function normalizeResetTime(raw) {
   return new Date(ms).toISOString();
 }
 
-function normalizeBucket(bucket, fallbackId) {
+function normalizeBucket(bucket, fallbackId, fetchedAt = Date.now()) {
   if (!bucket || typeof bucket !== 'object') return undefined;
   const id = String(bucket.id ?? fallbackId ?? '').trim();
   const rem = bucket.remaining_fraction ?? bucket.remainingFraction;
+  const resetsAt = normalizeResetTime(bucket.reset_time ?? bucket.resetTime ?? bucket.resetsAt);
   let percentUsed;
   if (fini(rem)) {
     percentUsed = Math.max(0, Math.min(100, (1 - rem) * 100));
@@ -67,11 +77,13 @@ function normalizeBucket(bucket, fallbackId) {
     percentUsed = Math.max(0, Math.min(100, bucket.percentUsed));
   } else if (fini(bucket.used_percentage)) {
     percentUsed = Math.max(0, Math.min(100, bucket.used_percentage));
+  } else if (bucket.disabled === true || (resetsAt && Date.parse(resetsAt) > fetchedAt)) {
+    // Proto3 omits a 0.0 remaining_fraction on the wire: an exhausted window keeps only its future reset_time.
+    percentUsed = 100;
   } else {
     return undefined;
   }
   const kind = normalizeWindowKind(bucket.window || id);
-  const resetsAt = normalizeResetTime(bucket.reset_time ?? bucket.resetTime ?? bucket.resetsAt);
   return {
     id: id || kind,
     kind,
@@ -108,7 +120,7 @@ export function parseAgyUsage(raw, fetchedAt = Date.now()) {
   for (const g of rawGroups) {
     if (!g || typeof g !== 'object') continue;
     const quotas = (Array.isArray(g.buckets) ? g.buckets : [])
-      .map((b) => normalizeBucket(b))
+      .map((b) => normalizeBucket(b, undefined, fetchedAt))
       .filter(Boolean);
     if (quotas.length === 0) continue;
     groups.push({
@@ -128,7 +140,7 @@ export function parseStatusLineQuota(quotaObj, fetchedAt = Date.now()) {
   if (!quotaObj || typeof quotaObj !== 'object' || Array.isArray(quotaObj)) return undefined;
   const byGroup = new Map();
   for (const [id, entry] of Object.entries(quotaObj)) {
-    const q = normalizeBucket({ ...entry, id }, id);
+    const q = normalizeBucket({ ...entry, id }, id, fetchedAt);
     if (!q) continue;
     const lower = id.toLowerCase();
     const gid = lower.startsWith('3p') || lower.includes('claude') || lower.includes('gpt') ? '3p'
@@ -194,7 +206,8 @@ export function parseAgyTranscript(text) {
     const ts = Date.parse(o.created_at ?? o.timestamp ?? '');
     if (fini(ts) && (lastActivityAt === undefined || ts > lastActivityAt)) lastActivityAt = ts;
 
-    if ((typeof o.type === 'string' && /compact/i.test(o.type)) || o.subtype === 'compact_boundary') {
+    // Antigravity records a trajectory compaction as a CHECKPOINT step.
+    if (o.type === 'CHECKPOINT' || (typeof o.type === 'string' && /compact/i.test(o.type)) || o.subtype === 'compact_boundary') {
       lastCompactIdx = responses.length;
       continue;
     }
@@ -286,6 +299,37 @@ export function resolveAgyQuotaLogPath(option, homeDir) {
   return cheminJournal(o, besoinMaison(o) ? homeDir : undefined);
 }
 
+// One reading per quota pool (`gemini`, `3p`, …), tagged `source` + `pool` so a consumer (conso-tokens) never mixes two
+// independent pools into one weekly series: { ts, source: 'antigravity', pool, five_hour?, seven_day? }.
+export function poolReadings(groups, now) {
+  return (Array.isArray(groups) ? groups : []).flatMap((g) => {
+    const r = releve(g?.quotas, now);
+    return r && g.id ? [{ ts: r.ts, source: 'antigravity', pool: g.id, ...r }] : [];
+  });
+}
+
+// Like logique.mjs majJournal(), deduplicated per pool: a reading is appended only when its own pool's windows changed
+// since that pool's last line. Past TAILLE_MAX_JOURNAL the old text goes to `archive` and the log restarts with every
+// current reading, so each pool keeps a baseline. undefined when nothing changed.
+export function majJournalPools(texte, readings) {
+  const t = String(texte ?? '');
+  const wanted = new Set(readings.map((r) => r.pool));
+  const last = new Map();
+  const lines = t.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0 && last.size < wanted.size; i--) {
+    if (!lines[i].trim()) continue;
+    try {
+      const o = JSON.parse(lines[i]);
+      if (o?.source === 'antigravity' && wanted.has(o.pool) && !last.has(o.pool)) last.set(o.pool, o);
+    } catch { /* damaged line: keep scanning up */ }
+  }
+  const added = readings.filter((r) => cleReleve(last.get(r.pool)) !== cleReleve(r));
+  if (added.length === 0) return undefined;
+  const join = (rs) => rs.map((r) => `${JSON.stringify(r)}\n`).join('');
+  const nouveau = `${t}${t && !t.endsWith('\n') ? '\n' : ''}${join(added)}`;
+  return nouveau.length > TAILLE_MAX_JOURNAL && t ? { archive: t, texte: join(readings) } : { texte: nouveau };
+}
+
 // Exact port of teinte() & svgJauge() from mod/hooks/register.tsx.
 export function gaugeColor(el) {
   if (!el || el.part === undefined) return undefined;
@@ -344,9 +388,11 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
   const groups = Array.isArray(input?.groups) ? input.groups : [];
   const activeGroup = selectActiveGroup(groups, input?.model);
   const liveQuotas = activeGroup?.quotas ?? [];
+  // Only the active pool's own kept reading: another pool's figures must never stand in for it.
+  const cachedReading = input?.cachedReadings?.[activeGroup?.id ?? detectModelGroup(input?.model)];
   const quotas = liveQuotas.length > 0
-    ? quotasFrais(liveQuotas, input?.quotasFetchedAt, input?.cachedReading, now, undefined)
-    : quotasGardes(input?.cachedReading, now, undefined);
+    ? quotasFrais(liveQuotas, input?.quotasFetchedAt, cachedReading, now, undefined)
+    : quotasGardes(cachedReading, now, undefined);
 
   const ttlKey = input?.ttlForced ?? input?.inferredTtl;
   const ttlMs = ttlKey ? TTL[ttlKey] : undefined;
