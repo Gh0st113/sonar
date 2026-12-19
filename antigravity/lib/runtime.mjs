@@ -367,7 +367,22 @@ function findAgyBinary() {
 
 let inFlightUsage = null;
 
-export async function fetchAgyUsage({ force = false, maxAgeMs = USAGE_CACHE_MS, dataDir = getDataDir(), now = Date.now() } = {}) {
+const DISABLE_AUTO_UPDATE_ENV = 'AGY_CLI_DISABLE_AUTO_UPDATE';
+
+// Avoid waking agy's detached auto-updater every 15 min (which flashes Windows Terminal on Windows
+// despite windowsHide: true). Filter case-insensitively so Windows env objects never hold duplicate keys.
+function usageChildEnv() {
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (k.toUpperCase() !== DISABLE_AUTO_UPDATE_ENV) env[k] = v;
+  }
+  env[DISABLE_AUTO_UPDATE_ENV] = 'true';
+  return env;
+}
+
+export async function fetchAgyUsage({
+  force = false, maxAgeMs = USAGE_CACHE_MS, dataDir = getDataDir(), now = Date.now(), runExec = execFileAsync,
+} = {}) {
   const st = loadState(dataDir, USAGE_FILE);
   if (!force && st.usage?.groups?.length && now - (st.usage.fetchedAt ?? 0) < maxAgeMs) {
     return { ...st.usage, fromCache: true };
@@ -377,10 +392,11 @@ export async function fetchAgyUsage({ force = false, maxAgeMs = USAGE_CACHE_MS, 
   const run = (async () => {
     try {
       const bin = findAgyBinary();
-      const { stdout } = await execFileAsync(bin, ['usage', '--json'], {
+      const { stdout } = await runExec(bin, ['usage', '--json'], {
         timeout: USAGE_TIMEOUT_MS,
         windowsHide: true,
         maxBuffer: 2 * 1024 * 1024,
+        env: usageChildEnv(),
       });
       const parsed = parseAgyUsage(stdout, now);
       if (parsed) {
