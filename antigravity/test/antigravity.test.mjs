@@ -34,7 +34,9 @@ function withTempDir(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sonar-agy-test-'));
   return Promise.resolve()
     .then(() => fn(dir))
-    .finally(() => fs.rmSync(dir, { recursive: true, force: true }));
+    // maxRetries: on Windows a folder stays locked (EBUSY) while a git child that the test did not wait for still has it
+    // as its working directory; getGitRepoInfo() returns on the first failure, before its other two lookups have exited.
+    .finally(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
 }
 
 test('parity: antigravity/lib/logique.mjs matches mod/hooks/logique.mjs byte-for-byte', () => {
