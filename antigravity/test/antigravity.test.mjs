@@ -626,7 +626,7 @@ test('panel page: speaks the MCP Apps protocol with no SDK (handshake, theme, si
     // Handshake: ui/initialize, then initialized and the first size once the host answers.
     assert.deepEqual(last(), {
       jsonrpc: '2.0', id: 1, method: 'ui/initialize',
-      params: { appInfo: { name: 'Sonar', version: '0.9.1' }, appCapabilities: {}, protocolVersion: '2026-01-26' },
+      params: { appInfo: { name: 'Sonar', version: '0.10.0' }, appCapabilities: {}, protocolVersion: '2026-01-26' },
     });
     await deliver({ jsonrpc: '2.0', id: 1, result: {
       protocolVersion: '2026-01-26', hostInfo: { name: 'host', version: '1' }, hostCapabilities: {},

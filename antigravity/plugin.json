@@ -1,7 +1,7 @@
 {
   "name": "sonar",
   "displayName": "Sonar",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Usage limits pace, prompt cache state, git branch, and session cost for Antigravity Desktop and CLI — zero tokens used.",
   "logo": "assets/logo.svg",
   "author": {
