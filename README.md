@@ -60,6 +60,41 @@ claude plugin update sonar@sonar-mods
 
 **Uninstall**: `claude plugin uninstall sonar@sonar-mods`.
 
+## Antigravity (Desktop & CLI)
+
+Sonar also ships as a native **Antigravity** plugin in [`antigravity/`](antigravity/README.md), sharing the same pace, cache, and git logic with **zero tokens used**:
+
+- **Antigravity Desktop App**: bundles an **MCP App** (**Side Pane** `+` menu and **Global Sidebar**) with sonar's SVG gauges for both Gemini and Claude/GPT quota pools, live prompt cache countdown and last cache miss (with its cause) from `transcript.jsonl`, git branch, session tokens/cost, `/sonar` skill, and lifecycle hooks (`hooks.json`).
+- **Antigravity CLI (`agy`)**: includes a `statusLine` script (`antigravity/bin/statusline.mjs`) that renders the ANSI footer (and optional multi-line pace bars) directly below the `agy` prompt.
+
+**Install in Antigravity** (from a local clone):
+
+```sh
+ln -s "$PWD/antigravity" ~/.gemini/config/plugins/sonar
+```
+
+On Windows (PowerShell), copy the folder: Antigravity Desktop does not load a plugin installed as a junction.
+
+```powershell
+Copy-Item -Recurse "$PWD\antigravity" "$HOME\.gemini\config\plugins\sonar"
+```
+
+A copy does not follow the clone: to update, delete `$HOME\.gemini\config\plugins\sonar` and copy again.
+
+To enable the CLI status line in `~/.gemini/antigravity-cli/settings.json`:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "node ~/.gemini/config/plugins/sonar/bin/statusline.mjs",
+    "stack_with_default": true
+  }
+}
+```
+
+Then open **Sonar** from the Side Pane `+` menu, the left sidebar, or type `/sonar`.
+
 ## What you see
 
 ### The footer, always there

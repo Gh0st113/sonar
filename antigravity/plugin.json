@@ -1,0 +1,16 @@
+{
+  "name": "sonar",
+  "displayName": "Sonar",
+  "version": "0.9.1",
+  "description": "Usage limits pace, prompt cache state, git branch, and session cost for Antigravity Desktop and CLI — zero tokens used.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Gh0st113"
+  },
+  "repository": "https://github.com/Gh0st113/sonar",
+  "suggestedPrompts": [
+    "Open Sonar to check my 5h and weekly usage pace, cache state, and git branch",
+    "/sonar banner",
+    "/sonar log on"
+  ]
+}
