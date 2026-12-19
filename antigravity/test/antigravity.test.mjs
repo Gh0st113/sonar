@@ -16,7 +16,7 @@ import {
 } from '../lib/agy-data.mjs';
 import { TAILLE_MAX_JOURNAL } from '../lib/logique.mjs';
 import {
-  USAGE_FILE, buildLiveSnapshot, getGitRepoInfo, loadSessions, loadState, loadUserConfig, persistQuotaReadings, readQuotaLogHistory, saveState,
+  USAGE_FILE, buildLiveSnapshot, fetchAgyUsage, getGitRepoInfo, loadSessions, loadState, loadUserConfig, persistQuotaReadings, readQuotaLogHistory, saveState,
   saveUserConfig,
 } from '../lib/runtime.mjs';
 import { processHookPayload } from '../bin/hook.mjs';
@@ -708,5 +708,49 @@ test('mcp-server.mjs stdio smoke test (including through symlink): answers initi
     child.kill();
     assert.equal(replies[0].result.serverInfo.name, 'sonar');
     assert.equal(replies[1].result.tools.length, 3);
+  });
+});
+
+test('fetchAgyUsage: disables agy auto-updater without duplicate env keys and caches result', async () => {
+  await withTempDir(async (dir) => {
+    const saved = Object.entries(process.env).filter(([k]) => k.toUpperCase() === 'AGY_CLI_DISABLE_AUTO_UPDATE');
+    for (const [k] of saved) delete process.env[k];
+    process.env.agy_cli_disable_auto_update = 'false';
+    let call;
+    try {
+      const sample = {
+        data: {
+          groups: [{
+            name: 'Gemini Models',
+            buckets: [{ id: 'g-5h', name: 'Five Hour Limit Remaining', remaining_fraction: 0.75, reset_time: '2026-12-08T17:00:00Z' }],
+          }],
+        },
+      };
+      const res = await fetchAgyUsage({
+        force: true,
+        dataDir: dir,
+        now: T0,
+        runExec: async (bin, args, opts) => {
+          call = { bin, args, opts };
+          return { stdout: JSON.stringify(sample) };
+        },
+      });
+      assert.equal(res.fromCache, false);
+      assert.equal(res.groups.length, 1);
+      assert.equal(res.groups[0].quotas[0].percentUsed, 25);
+    } finally {
+      delete process.env.agy_cli_disable_auto_update;
+      for (const [k, v] of saved) process.env[k] = v;
+    }
+    assert.deepEqual(call.args, ['usage', '--json']);
+    assert.equal(call.opts.windowsHide, true);
+    assert.equal(call.opts.timeout, 10_000);
+    assert.equal(call.opts.maxBuffer, 2 * 1024 * 1024);
+    assert.equal(call.opts.env.AGY_CLI_DISABLE_AUTO_UPDATE, 'true');
+    const matchingKeys = Object.keys(call.opts.env).filter((k) => k.toUpperCase() === 'AGY_CLI_DISABLE_AUTO_UPDATE');
+    assert.deepEqual(matchingKeys, ['AGY_CLI_DISABLE_AUTO_UPDATE']);
+    const cached = loadState(dir, USAGE_FILE);
+    assert.equal(cached.usage.fetchedAt, T0);
+    assert.equal(cached.usage.groups.length, 1);
   });
 });
