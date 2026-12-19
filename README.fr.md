@@ -74,11 +74,13 @@ Sonar existe aussi en plugin natif **Antigravity** dans [`antigravity/`](antigra
 ln -s "$PWD/antigravity" ~/.gemini/config/plugins/sonar
 ```
 
-Sous Windows (PowerShell ; une jonction ne demande ni le mode développeur ni les droits administrateur) :
+Sous Windows (PowerShell), copiez le dossier : Antigravity Desktop ne charge pas un plugin installé par une jonction.
 
 ```powershell
-New-Item -ItemType Junction -Path "$HOME\.gemini\config\plugins\sonar" -Target "$PWD\antigravity"
+Copy-Item -Recurse "$PWD\antigravity" "$HOME\.gemini\config\plugins\sonar"
 ```
+
+Une copie ne suit pas le clone : pour mettre à jour, supprimez `$HOME\.gemini\config\plugins\sonar` puis copiez de nouveau.
 
 Pour activer la ligne d'état dans le CLI (`~/.gemini/antigravity-cli/settings.json`) :
 

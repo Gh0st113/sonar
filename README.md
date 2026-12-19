@@ -73,11 +73,13 @@ Sonar also ships as a native **Antigravity** plugin in [`antigravity/`](antigrav
 ln -s "$PWD/antigravity" ~/.gemini/config/plugins/sonar
 ```
 
-On Windows (PowerShell; a junction needs neither Developer Mode nor admin rights):
+On Windows (PowerShell), copy the folder: Antigravity Desktop does not load a plugin installed as a junction.
 
 ```powershell
-New-Item -ItemType Junction -Path "$HOME\.gemini\config\plugins\sonar" -Target "$PWD\antigravity"
+Copy-Item -Recurse "$PWD\antigravity" "$HOME\.gemini\config\plugins\sonar"
 ```
+
+A copy does not follow the clone: to update, delete `$HOME\.gemini\config\plugins\sonar` and copy again.
 
 To enable the CLI status line in `~/.gemini/antigravity-cli/settings.json`:
 

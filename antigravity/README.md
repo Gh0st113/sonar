@@ -16,11 +16,13 @@ From a local clone of the repository:
 ln -s "$PWD/antigravity" ~/.gemini/config/plugins/sonar
 ```
 
-On Windows (PowerShell):
+On Windows (PowerShell), copy the folder: Antigravity Desktop does not load a plugin installed as a junction.
 
 ```powershell
-New-Item -ItemType Junction -Path "$HOME\.gemini\config\plugins\sonar" -Target "$PWD\antigravity"
+Copy-Item -Recurse "$PWD\antigravity" "$HOME\.gemini\config\plugins\sonar"
 ```
+
+A copy does not follow the clone: to update, delete `$HOME\.gemini\config\plugins\sonar` and copy again.
 
 ## CLI `statusLine` setup
 

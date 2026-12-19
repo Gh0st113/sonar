@@ -16,7 +16,7 @@ import {
 } from '../lib/agy-data.mjs';
 import { TAILLE_MAX_JOURNAL } from '../lib/logique.mjs';
 import {
-  USAGE_FILE, buildLiveSnapshot, loadSessions, loadState, loadUserConfig, persistQuotaReadings, readQuotaLogHistory, saveState,
+  USAGE_FILE, buildLiveSnapshot, getGitRepoInfo, loadSessions, loadState, loadUserConfig, persistQuotaReadings, readQuotaLogHistory, saveState,
   saveUserConfig,
 } from '../lib/runtime.mjs';
 import { processHookPayload } from '../bin/hook.mjs';
@@ -34,7 +34,9 @@ function withTempDir(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sonar-agy-test-'));
   return Promise.resolve()
     .then(() => fn(dir))
-    .finally(() => fs.rmSync(dir, { recursive: true, force: true }));
+    // Async rm with maxRetries: on Windows a folder can stay locked (EBUSY) for a moment after a child process used it,
+    // and only the async version retries on that error.
+    .finally(() => fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5 }));
 }
 
 test('parity: antigravity/lib/logique.mjs matches mod/hooks/logique.mjs byte-for-byte', () => {
@@ -510,6 +512,12 @@ test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, re
     assert.equal(cmdRes.result.structuredContent.lang, 'fr');
     assert.equal(loadUserConfig(dir).language, 'fr');
 
+    // Segments saved under their French names or aliases reach the panel under the ids its checkboxes use.
+    const segRes = await handleRpcMessage({
+      jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'sonar_set_config', arguments: { segments: 'quotas,depot,cout' } },
+    }, opts);
+    assert.equal(segRes.result.structuredContent.config.segments, 'quotas,repo,cost');
+
     // App-only sonar_set_config persists eagerly.
     const setRes = await handleRpcMessage({
       jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'sonar_set_config', arguments: { ttlForced: '1h', banner: true } },
@@ -559,6 +567,27 @@ test('buildLiveSnapshot: a cached fetch does not put an older reading back over 
     const kept = loadState(dir).cachedReadings;
     assert.deepEqual(kept.gemini, fresh);
     assert.equal(kept.claude.ts, iso(now - 60_000));
+  });
+});
+
+test('getGitRepoInfo: outside a git repository the miss is cached, so git is not spawned again at once', async () => {
+  await withTempDir(async (dir) => {
+    const cwd = path.join(dir, 'not-a-repo');
+    fs.mkdirSync(cwd);
+    // Keep git from finding a repository above the temp dir.
+    const before = process.env.GIT_CEILING_DIRECTORIES;
+    process.env.GIT_CEILING_DIRECTORIES = fs.realpathSync(dir);
+    try {
+      const opts = { useDiskCache: true, dataDir: dir };
+      assert.equal(await getGitRepoInfo(cwd, { ...opts, now: T0 }), undefined);
+      assert.equal(loadState(dir, 'git-cache.json')[path.resolve(cwd)].at, T0);
+      // Within the cache window the record is reused, not rewritten.
+      assert.equal(await getGitRepoInfo(cwd, { ...opts, now: T0 + 1000 }), undefined);
+      assert.equal(loadState(dir, 'git-cache.json')[path.resolve(cwd)].at, T0);
+    } finally {
+      if (before === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+      else process.env.GIT_CEILING_DIRECTORIES = before;
+    }
   });
 });
 
@@ -617,11 +646,15 @@ test('panel page: speaks the MCP Apps protocol with no SDK (handshake, theme, si
     assert.match(root.innerHTML, /btn-refresh/);
 
     // Notifications: a tool result re-renders, a context change re-themes; other frames are ignored.
-    const fr = { ...snapshot, structuredContent: { ...snapshot.structuredContent, lang: 'fr' } };
+    const totals = { inputTokens: 1200, cacheReadTokens: 300, outputTokens: 50, turns: 2, cacheHitPct: 20 };
+    const fr = { ...snapshot, structuredContent: { ...snapshot.structuredContent, lang: 'fr', session: { ...snapshot.structuredContent.session, totals } } };
     await deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: fr }, {});
     assert.doesNotMatch(root.innerHTML, /Actualiser/);
     await deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: fr });
     assert.match(root.innerHTML, /Actualiser/);
+    // The token row is translated too.
+    assert.match(root.innerHTML, />neufs</);
+    assert.match(root.innerHTML, />sortie · /);
     await deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'light' } });
     assert.equal(html.attrs['data-theme'], 'light');
 
