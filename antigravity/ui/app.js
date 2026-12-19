@@ -561,7 +561,7 @@ function watchSize() {
 async function init() {
   render();
   const host = await request('ui/initialize', {
-    appInfo: { name: 'Sonar', version: '0.9.1' },
+    appInfo: { name: 'Sonar', version: '0.10.0' },
     appCapabilities: {},
     protocolVersion: PROTOCOL_VERSION,
   });
