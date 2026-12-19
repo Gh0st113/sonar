@@ -312,11 +312,14 @@ export async function getGitRepoInfo(cwd, { useDiskCache = false, dataDir = getD
 
   try {
     const opts = { cwd: key, timeout: GIT_TIMEOUT_MS, windowsHide: true, maxBuffer: 2 * 1024 * 1024 };
+    // A failed status is rethrown only once all three have exited: no git child outlives this call (on Windows a
+    // running child keeps its working directory locked).
     const [statusRes, rootRes, remoteRes] = await Promise.all([
-      execFileAsync('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '--branch'], opts),
+      execFileAsync('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '--branch'], opts).catch((err) => ({ err })),
       execFileAsync('git', ['--no-optional-locks', 'rev-parse', '--show-toplevel'], opts).catch(() => ({ stdout: '' })),
       execFileAsync('git', ['--no-optional-locks', 'config', '--get', 'remote.origin.url'], opts).catch(() => ({ stdout: '' })),
     ]);
+    if (statusRes.err) throw statusRes.err;
     const st = lireStatut(statusRes.stdout);
     if (!st) return undefined;
     const root = rootRes.stdout.trim() || key;
