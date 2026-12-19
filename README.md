@@ -67,21 +67,33 @@ Sonar also ships as a native **Antigravity** plugin in [`antigravity/`](antigrav
 - **Antigravity Desktop App**: bundles an **MCP App** (**Side Pane** `+` menu and **Global Sidebar**) with sonar's SVG gauges for both Gemini and Claude/GPT quota pools, live prompt cache countdown and last cache miss (with its cause) from `transcript.jsonl`, git branch, session tokens/cost, `/sonar` skill, and lifecycle hooks (`hooks.json`).
 - **Antigravity CLI (`agy`)**: includes a `statusLine` script (`antigravity/bin/statusline.mjs`) that renders the ANSI footer (and optional multi-line pace bars) directly below the `agy` prompt.
 
-**Install in Antigravity** (from a local clone):
+### Install in Antigravity
+
+**1. Check what it needs.** In a terminal, each of these three lines must print a version number:
+[Node.js](https://nodejs.org) 22 or later, git, and Antigravity's `agy` command.
 
 ```sh
-ln -s "$PWD/antigravity" ~/.gemini/config/plugins/sonar
+node --version
+```
+```sh
+git --version
+```
+```sh
+agy --version
 ```
 
-On Windows (PowerShell), copy the folder: Antigravity Desktop does not load a plugin installed as a junction.
+**2. Install sonar.**
 
-```powershell
-Copy-Item -Recurse "$PWD\antigravity" "$HOME\.gemini\config\plugins\sonar"
+```sh
+agy plugin install https://github.com/Gh0st113/sonar/tree/main/antigravity
 ```
 
-A copy does not follow the clone: to update, delete `$HOME\.gemini\config\plugins\sonar` and copy again.
+Type the address in full: the repository's address alone installs the Claude Desktop mod, which shows nothing in
+Antigravity.
 
-To enable the CLI status line in `~/.gemini/antigravity-cli/settings.json`:
+**3. Show it.** Open **Sonar** from the Side Pane `+` menu, the left sidebar, or type `/sonar`.
+
+**4. Status line in the CLI (optional).** Add this to `~/.gemini/antigravity-cli/settings.json`:
 
 ```json
 {
@@ -93,7 +105,8 @@ To enable the CLI status line in `~/.gemini/antigravity-cli/settings.json`:
 }
 ```
 
-Then open **Sonar** from the Side Pane `+` menu, the left sidebar, or type `/sonar`.
+**Update**: run the command of step 2 again, it replaces the installed copy. **Uninstall**:
+`agy plugin uninstall sonar`.
 
 ## What you see
 

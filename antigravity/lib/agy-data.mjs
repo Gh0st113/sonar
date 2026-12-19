@@ -8,7 +8,7 @@ import {
 
 const H = 3_600_000;
 
-// Same iconic sonar palette as mod/hooks/register.tsx & docs/captures/captures.html.
+// Same iconic sonar palette as claude/hooks/register.tsx & docs/captures/captures.html.
 export const TEINTES = {
   temps: '#5b8def',
   marge: '#3fa66b',
@@ -349,7 +349,7 @@ export function majJournalPools(texte, readings) {
     : { texte: nouveau, ajout };
 }
 
-// Exact port of teinte() from mod/hooks/register.tsx.
+// Exact port of teinte() from claude/hooks/register.tsx.
 export function gaugeColor(el) {
   if (!el || el.part === undefined) return undefined;
   const seuil = el.niveau === 'alerte' ? TEINTES.alerte : el.niveau === 'attention' ? TEINTES.avance : undefined;

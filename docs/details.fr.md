@@ -168,19 +168,19 @@ les tendances et les coûts.
 
 ## Fonctionnement
 
-Un plugin Claude Code en **TypeScript/JSX** (`mod/hooks/register.tsx`), chargé tel quel par le moteur : ni npm, ni build.
+Un plugin Claude Code en **TypeScript/JSX** (`claude/hooks/register.tsx`), chargé tel quel par le moteur : ni npm, ni build.
 
 - **Données** : le mod s'abonne aux événements du moteur — `session.measure` (quotas, coût) et `turn.step` (usage du
   cache de chaque requête) — et garde les derniers chiffres dans des `atom()`.
 - **Affichage** : des crochets `ui.render` sur les emplacements de l'appli — `SessionMode` (pied), `AbovePrompt` (bandeau),
   `Pane` (panneau) — renvoient du JSX avec les composants fournis par l'appli (`Box`, `Text`, `Svg` pour les jauges).
   Dans le terminal, pas de `Svg` : le même contenu sort en texte.
-- **Logique pure** (rythme, seuils, textes) dans `mod/hooks/logique.mjs`, testée à part.
+- **Logique pure** (rythme, seuils, textes) dans `claude/hooks/logique.mjs`, testée à part.
 
 ## Tests
 
 ```sh
-node --test mod/test/
+node --test claude/test/
 node --test antigravity/test/antigravity.test.mjs
 claude plugin validate mod
 claude plugin test mod
@@ -214,7 +214,7 @@ elle était installée, téléchargez le dépôt à son dernier état ([commit `
 
 Les images de `docs/` sont des rendus reconstitués, pas des captures d'écran : `docs/captures/captures.html` redessine
 le bandeau, le pied, les états d'une barre et le panneau avec les mêmes couleurs et proportions que le mod
-(`svgJauge` dans `mod/hooks/register.tsx`). Une vue par ancre (`#bandeau-fr`, `#pied-en`, `#barres-fr`,
+(`svgJauge` dans `claude/hooks/register.tsx`). Une vue par ancre (`#bandeau-fr`, `#pied-en`, `#barres-fr`,
 `#panneau-en`…), capturée par Edge sans fenêtre, par exemple :
 
 ```powershell

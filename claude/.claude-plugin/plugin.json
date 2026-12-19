@@ -4,7 +4,9 @@
   "description": "A quiet status line for the Claude Desktop Code tab: prompt cache and cost, branch, usage pace with gauges on demand; no tokens used",
   "author": { "name": "Gh0st113" },
   "license": "MIT",
+  "homepage": "https://github.com/Gh0st113/sonar",
   "repository": "https://github.com/Gh0st113/sonar",
+  "keywords": ["usage-limits", "quota", "prompt-cache", "cost", "git", "status-line"],
   "types": "./types/index.d.ts",
   "userConfig": {
     "language": { "type": "string", "title": "Language", "description": "Display language; auto follows the system locale", "default": "auto", "options": ["auto", "en", "fr"] },

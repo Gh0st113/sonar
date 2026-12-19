@@ -68,21 +68,33 @@ Sonar existe aussi en plugin natif **Antigravity** dans [`antigravity/`](antigra
 - **Antigravity Desktop** : embarque une **MCP App** (**panneau latéral** via le menu `+` et **barre latérale globale**) affichant les jauges SVG pour les groupes de quotas Gemini et Claude/GPT, le compte à rebours du cache et le dernier défaut de cache (avec sa cause) lus dans `transcript.jsonl`, la branche git, les jetons/coût de session, la commande `/sonar` et les hooks de cycle de vie (`hooks.json`).
 - **Antigravity CLI (`agy`)** : fournit un script `statusLine` (`antigravity/bin/statusline.mjs`) qui dessine le pied en couleurs ANSI (et le bandeau de jauges en option) directement sous l'invite `agy`.
 
-**Installer dans Antigravity** (depuis un clone local) :
+### Installer dans Antigravity
+
+**1. Vérifier ce qu'il lui faut.** Dans un terminal, chacune de ces trois lignes doit afficher un numéro de version :
+[Node.js](https://nodejs.org) 22 ou plus récent, git, et la commande `agy` d'Antigravity.
 
 ```sh
-ln -s "$PWD/antigravity" ~/.gemini/config/plugins/sonar
+node --version
+```
+```sh
+git --version
+```
+```sh
+agy --version
 ```
 
-Sous Windows (PowerShell), copiez le dossier : Antigravity Desktop ne charge pas un plugin installé par une jonction.
+**2. Installer sonar.**
 
-```powershell
-Copy-Item -Recurse "$PWD\antigravity" "$HOME\.gemini\config\plugins\sonar"
+```sh
+agy plugin install https://github.com/Gh0st113/sonar/tree/main/antigravity
 ```
 
-Une copie ne suit pas le clone : pour mettre à jour, supprimez `$HOME\.gemini\config\plugins\sonar` puis copiez de nouveau.
+Tapez l'adresse en entier : l'adresse du dépôt seule installe le mod Claude Desktop, qui n'affiche rien dans
+Antigravity.
 
-Pour activer la ligne d'état dans le CLI (`~/.gemini/antigravity-cli/settings.json`) :
+**3. L'afficher.** Ouvrez **Sonar** depuis le menu `+` du panneau latéral, la barre latérale gauche, ou tapez `/sonar`.
+
+**4. Ligne d'état dans le CLI (facultatif).** Ajoutez ceci à `~/.gemini/antigravity-cli/settings.json` :
 
 ```json
 {
@@ -94,7 +106,8 @@ Pour activer la ligne d'état dans le CLI (`~/.gemini/antigravity-cli/settings.j
 }
 ```
 
-Ouvrez ensuite **Sonar** depuis le menu `+` du panneau latéral, la barre latérale gauche, ou tapez `/sonar`.
+**Mettre à jour** : relancez la commande de l'étape 2, elle remplace la copie installée. **Désinstaller** :
+`agy plugin uninstall sonar`.
 
 ## Ce que vous voyez
 

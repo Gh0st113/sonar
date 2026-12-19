@@ -39,8 +39,8 @@ function withTempDir(fn) {
     .finally(() => fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5 }));
 }
 
-test('parity: antigravity/lib/logique.mjs matches mod/hooks/logique.mjs byte-for-byte', () => {
-  const modLogique = path.join(REPO_ROOT, 'mod/hooks/logique.mjs');
+test('parity: antigravity/lib/logique.mjs matches claude/hooks/logique.mjs byte-for-byte', () => {
+  const modLogique = path.join(REPO_ROOT, 'claude/hooks/logique.mjs');
   const agyLogique = path.join(REPO_ROOT, 'antigravity/lib/logique.mjs');
   if (fs.existsSync(modLogique)) {
     assert.equal(fs.readFileSync(agyLogique, 'utf8'), fs.readFileSync(modLogique, 'utf8'));

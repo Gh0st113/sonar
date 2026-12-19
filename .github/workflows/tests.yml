@@ -25,6 +25,6 @@ jobs:
         with:
           node-version: '22'
       - name: Tests de la logique du mod
-        run: node --test mod/test/logique.test.mjs
+        run: node --test claude/test/logique.test.mjs
       - name: Tests du plugin Antigravity
         run: node --test antigravity/test/antigravity.test.mjs

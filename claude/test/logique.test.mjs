@@ -1,4 +1,4 @@
-// Logique pure du mod « sonar » (hooks/logique.mjs) : node --test mod/test/
+// Logique pure du mod « sonar » (hooks/logique.mjs) : node --test claude/test/
 // Le mod lui-même : `claude plugin test mod`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

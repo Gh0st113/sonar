@@ -165,19 +165,19 @@ dependencies) reads this JSONL file alongside Claude Code session logs to chart 
 
 ## How it works
 
-A Claude Code plugin in **TypeScript/JSX** (`mod/hooks/register.tsx`), loaded as is by the engine: no npm, no build.
+A Claude Code plugin in **TypeScript/JSX** (`claude/hooks/register.tsx`), loaded as is by the engine: no npm, no build.
 
 - **Data**: the mod subscribes to engine events — `session.measure` (limits, cost) and `turn.step` (cache usage of each
   request) — and keeps the latest figures in `atom()`s.
 - **Display**: `ui.render` hooks on the app's slots — `SessionMode` (footer), `AbovePrompt` (banner), `Pane` (pane) —
   return JSX built from components the app provides (`Box`, `Text`, `Svg` for the gauges). In the terminal there is no
   `Svg`: the same content comes out as text.
-- **Pure logic** (pace, thresholds, texts) in `mod/hooks/logique.mjs`, tested on its own.
+- **Pure logic** (pace, thresholds, texts) in `claude/hooks/logique.mjs`, tested on its own.
 
 ## Tests
 
 ```sh
-node --test mod/test/
+node --test claude/test/
 node --test antigravity/test/antigravity.test.mjs
 claude plugin validate mod
 claude plugin test mod
@@ -211,7 +211,7 @@ installed, download the repository at its last state ([commit `c86aecb`](https:/
 
 The images in `docs/` are reconstructed renders, not screenshots: `docs/captures/captures.html` redraws the banner,
 the footer, the states of a bar and the pane with the mod's own colours and proportions (`svgJauge` in
-`mod/hooks/register.tsx`). One view per anchor (`#bandeau-fr`, `#pied-en`, `#barres-fr`, `#panneau-en`…),
+`claude/hooks/register.tsx`). One view per anchor (`#bandeau-fr`, `#pied-en`, `#barres-fr`, `#panneau-en`…),
 captured by headless Edge, for example:
 
 ```powershell
