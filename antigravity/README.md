@@ -10,23 +10,31 @@ Usage limits pace (5h & weekly), prompt cache state, git branch, and session cos
 
 ## Install
 
-From a local clone of the repository:
+**1. Check what it needs.** In a terminal, each of these three lines must print a version number:
+[Node.js](https://nodejs.org) 22 or later, git, and Antigravity's `agy` command.
 
 ```sh
-ln -s "$PWD/antigravity" ~/.gemini/config/plugins/sonar
+node --version
+```
+```sh
+git --version
+```
+```sh
+agy --version
 ```
 
-On Windows (PowerShell), copy the folder: Antigravity Desktop does not load a plugin installed as a junction.
+**2. Install sonar.**
 
-```powershell
-Copy-Item -Recurse "$PWD\antigravity" "$HOME\.gemini\config\plugins\sonar"
+```sh
+agy plugin install https://github.com/Gh0st113/sonar/tree/main/antigravity
 ```
 
-A copy does not follow the clone: to update, delete `$HOME\.gemini\config\plugins\sonar` and copy again.
+Type the address in full: the repository's address alone installs the Claude Desktop mod, which shows nothing in
+Antigravity.
 
-## CLI `statusLine` setup
+**3. Show it.** Open **Sonar** from the Side Pane `+` menu, the left sidebar, or type `/sonar`.
 
-In `~/.gemini/antigravity-cli/settings.json`:
+**4. Status line in the CLI (optional).** Add this to `~/.gemini/antigravity-cli/settings.json`:
 
 ```json
 {
@@ -37,6 +45,9 @@ In `~/.gemini/antigravity-cli/settings.json`:
   }
 }
 ```
+
+**Update**: run the command of step 2 again, it replaces the installed copy. **Uninstall**:
+`agy plugin uninstall sonar`.
 
 ## `/sonar` commands (English or French)
 

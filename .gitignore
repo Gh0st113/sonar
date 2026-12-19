@@ -1,6 +1,6 @@
 .superpowers/
 # Types écrits par le moteur à chaque chargement du mod
-mod/.claude-plugin/types/
+claude/.claude-plugin/types/
 node_modules/
 # Fichiers du Finder (macOS)
 .DS_Store
