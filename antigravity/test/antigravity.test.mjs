@@ -1,0 +1,756 @@
+// Tests for the Antigravity Sonar plugin (parsers, gauges, ANSI statusLine, hooks, MCP App server).
+// Run: node --test antigravity/test/antigravity.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+import {
+  TEINTES, buildSonarView, detectModelGroup, estimateSessionCost, gaugeColor,
+  inferAgyTtl, majJournalPools, parseAgyCommand, parseAgyTranscript, parseAgyUsage,
+  parseStatusLineQuota, poolReadings, renderAnsiStatusLine, resolveAgyQuotaLogPath, selectActiveGroup,
+} from '../lib/agy-data.mjs';
+import { TAILLE_MAX_JOURNAL } from '../lib/logique.mjs';
+import {
+  USAGE_FILE, buildLiveSnapshot, fetchAgyUsage, getGitRepoInfo, loadSessions, loadState, loadUserConfig, persistQuotaReadings, readQuotaLogHistory, saveState,
+  saveUserConfig,
+} from '../lib/runtime.mjs';
+import { processHookPayload } from '../bin/hook.mjs';
+import { renderFromStatusLinePayload } from '../bin/statusline.mjs';
+import { handleRpcMessage } from '../bin/mcp-server.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, '../..');
+const H = 3_600_000;
+const J = 24 * H;
+const T0 = Date.parse('2026-12-08T13:00:00Z');
+const iso = (ms) => new Date(ms).toISOString();
+
+function withTempDir(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sonar-agy-test-'));
+  return Promise.resolve()
+    .then(() => fn(dir))
+    // Async rm with maxRetries: on Windows a folder can stay locked (EBUSY) for a moment after a child process used it,
+    // and only the async version retries on that error.
+    .finally(() => fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+}
+
+test('parity: antigravity/lib/logique.mjs matches mod/hooks/logique.mjs byte-for-byte', () => {
+  const modLogique = path.join(REPO_ROOT, 'mod/hooks/logique.mjs');
+  const agyLogique = path.join(REPO_ROOT, 'antigravity/lib/logique.mjs');
+  if (fs.existsSync(modLogique)) {
+    assert.equal(fs.readFileSync(agyLogique, 'utf8'), fs.readFileSync(modLogique, 'utf8'));
+  }
+});
+
+test('parseAgyUsage: parses real agy usage --json output and filters 1970 epoch unused reset_time', () => {
+  const raw = JSON.stringify({
+    conversation_id: '',
+    status: 'SUCCESS',
+    num_turns: 0,
+    usage: { total_tokens: 0 },
+    command: {
+      name: 'usage',
+      data: {
+        groups: [
+          {
+            name: 'Gemini Models',
+            description: 'Gemini 4 Neon, Carbon, Hydrogen',
+            buckets: [
+              { id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 0.84, reset_time: iso(T0 + 4 * J) },
+              { id: 'gemini-5h', name: 'Five Hour Limit Remaining', window: '5h', remaining_fraction: 0.77, reset_time: iso(T0 + 2 * H) },
+            ],
+          },
+          {
+            name: 'Claude and GPT models',
+            buckets: [
+              { id: '3p-weekly', window: 'weekly', remaining_fraction: 0.95, reset_time: iso(T0 + 3 * J) },
+              { id: '3p-5h', window: '5h', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
+            ],
+          },
+        ],
+      },
+    },
+  });
+  const parsed = parseAgyUsage(raw, T0);
+  assert.equal(parsed.groups.length, 2);
+  assert.equal(parsed.groups[0].id, 'gemini');
+  assert.equal(parsed.groups[1].id, '3p');
+
+  const g5 = parsed.groups[0].quotas.find((q) => q.kind === 'five_hour');
+  const g7 = parsed.groups[0].quotas.find((q) => q.kind === 'seven_day');
+  assert.equal(g5.percentUsed, 23);
+  assert.equal(g7.percentUsed, 16);
+
+  // Floating-point drift guard: 1 - 0.93 = 0.06999999999999995 must round to exact 7, not 6.999...
+  const exact7 = parseStatusLineQuota({ 'gemini-5h': { remaining_fraction: 0.93, reset_time: iso(T0 + 2 * H) } }, T0);
+  assert.equal(exact7.groups[0].quotas[0].percentUsed, 7);
+
+  // Unused 3p-5h has epoch 0 reset_time: resetsAt must be omitted so rythme() shows 0%, not "reset".
+  const c5 = parsed.groups[1].quotas.find((q) => q.kind === 'five_hour');
+  assert.equal(c5.percentUsed, 0);
+  assert.equal(c5.resetsAt, undefined);
+
+  assert.equal(parseAgyUsage('not json'), undefined);
+  assert.equal(parseAgyUsage({}), undefined);
+});
+
+test('parseStatusLineQuota & model group detection', () => {
+  assert.equal(detectModelGroup('gemini-4-neon-xhigh'), 'gemini');
+  assert.equal(detectModelGroup('Gemini 4 Argon (Medium)'), 'gemini');
+  assert.equal(detectModelGroup('claude-opus-5-5'), '3p');
+  assert.equal(detectModelGroup('gpt-5'), '3p');
+
+  const parsed = parseStatusLineQuota({
+    'gemini-weekly': { remaining_fraction: 0.6, reset_time: iso(T0 + 3 * J) },
+    'gemini-5h': { remaining_fraction: 0.8, reset_time: iso(T0 + 2 * H) },
+    '3p-weekly': { remaining_fraction: 0.9, reset_time: iso(T0 + 4 * J) },
+  }, T0);
+  assert.equal(parsed.groups.length, 2);
+  assert.equal(selectActiveGroup(parsed.groups, 'claude-sonnet-5-5').id, '3p');
+  assert.equal(selectActiveGroup(parsed.groups, 'gemini-4-neon').id, 'gemini');
+
+  // Proto3 drops remaining_fraction 0.0: a window with only a future reset_time (or disabled) is exhausted.
+  const exhausted = parseStatusLineQuota({
+    'gemini-5h': { reset_time: iso(T0 + 2 * H) },
+    'gemini-weekly': { disabled: true },
+    '3p-5h': { reset_time: iso(T0 - H) },
+  }, T0);
+  assert.deepEqual(exhausted.groups.map((g) => g.id), ['gemini']);
+  assert.deepEqual(exhausted.groups[0].quotas.map((q) => [q.kind, q.percentUsed]), [['five_hour', 100], ['seven_day', 100]]);
+});
+
+test('parseAgyTranscript: extracts uncached input, cache reads, hit ratio, TTL inference, and compaction boundary', () => {
+  const lines = [
+    JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: iso(T0 - 20 * 60_000) }),
+    JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', created_at: iso(T0 - 20 * 60_000), model: 'gemini-4-neon-xhigh', input_tokens: 15000, cache_read_tokens: 0, output_tokens: 500 }),
+    JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', created_at: iso(T0 - 10 * 60_000), model: 'gemini-4-neon-xhigh', input_tokens: 3000, cache_read_tokens: 15000, output_tokens: 400 }),
+    JSON.stringify({ step_index: 3, type: 'PLANNER_RESPONSE', created_at: iso(T0 - 60_000), model: 'gemini-4-neon-xhigh', input_tokens: 2000, cache_read_tokens: 18000, output_tokens: 300 }),
+    // Malformed trailing line (mid-write) is silently skipped.
+    '{"step_index":4,"type":"PLANNER_',
+  ].join('\n');
+
+  const tx = parseAgyTranscript(lines);
+  assert.equal(tx.model, 'gemini-4-neon-xhigh');
+  assert.equal(tx.totals.turns, 3);
+  assert.equal(tx.totals.inputTokens, 20000);
+  assert.equal(tx.totals.cacheReadTokens, 33000);
+  assert.equal(tx.totals.outputTokens, 1200);
+  assert.equal(tx.totals.cacheHitPct, 62);
+
+  // Claude cache writes count as prompt tokens: 10,000 / 60,100, like the Cache gauge (not 99%).
+  const claude = parseAgyTranscript(JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: iso(T0), model: 'claude-sonnet-5', input_tokens: 100, cache_creation_tokens: 50000, cache_read_tokens: 10000, output_tokens: 10 }));
+  assert.equal(claude.totals.cacheWriteTokens, 50000);
+  assert.equal(claude.totals.cacheHitPct, 17);
+  assert.deepEqual(tx.lastResponse, {
+    a: T0 - 60_000,
+    lu: 18000,
+    ecrit: 0,
+    neuf: 2000,
+    modele: 'gemini-4-neon-xhigh',
+  });
+  // Gap from step 1 (-20m) to step 2 (-10m) was 10m with cache_read_tokens > 0 -> proves 1h TTL!
+  assert.equal(tx.inferredTtl, '1h');
+
+  // Gemini implicit cache miss after 10 min infers 5m TTL.
+  assert.equal(
+    inferAgyTtl(
+      { a: T0 - 10 * 60_000, lu: 10000, ecrit: 0, neuf: 500, modele: 'gemini-4-neon' },
+      { a: T0, lu: 0, ecrit: 0, neuf: 12000, modele: 'gemini-4-neon' },
+    ),
+    '5m',
+  );
+
+  // Compaction boundary resets active cache state.
+  const compacted = parseAgyTranscript([
+    JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: iso(T0 - 5 * 60_000), model: 'gemini-4-neon', input_tokens: 1000, cache_read_tokens: 9000, output_tokens: 100 }),
+    JSON.stringify({ type: 'CHECKPOINT', created_at: iso(T0 - 60_000) }),
+  ].join('\n'));
+  assert.equal(compacted.lastResponse, undefined);
+});
+
+test('cache miss: the latest one is kept with its cause (compaction, model switch, expiry, unexplained)', () => {
+  const g = 'gemini-4-neon';
+  const r = (min, model, neuf, lu, extra = {}) => JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: iso(T0 + min * 60_000), model, input_tokens: neuf, cache_read_tokens: lu, output_tokens: 10, ...extra });
+  const miss = (...lines) => parseAgyTranscript(lines.join('\n')).lastMiss;
+
+  // No miss: the previous prompt is under the floor, or the cache was read back.
+  assert.equal(miss(r(0, g, 5000, 0), r(1, g, 5000, 0)), undefined);
+  assert.equal(miss(r(0, g, 20000, 0), r(1, g, 500, 20000)), undefined);
+
+  // Same model, one minute later, nothing read back: no proven cause. A later good turn does not clear it.
+  const plain = { a: T0 + 60_000, gapMs: 60_000, tokens: 201500 };
+  assert.deepEqual(miss(r(0, g, 1000, 200000), r(1, g, 201500, 0), r(2, g, 300, 201500)), plain);
+  // A newer miss replaces it; Claude cache writes count as uncached tokens.
+  assert.deepEqual(
+    miss(r(0, g, 1000, 200000), r(1, g, 201500, 0), r(2, 'claude-sonnet-5', 100, 0, { cache_creation_tokens: 50000 })),
+    { a: T0 + 2 * 60_000, gapMs: 60_000, tokens: 50100, cause: 'model' },
+  );
+  // Compaction wins over a model switch.
+  assert.equal(miss(r(0, g, 1000, 200000), JSON.stringify({ type: 'CHECKPOINT', created_at: iso(T0) }), r(1, 'gemini-4-carbon', 30000, 0)).cause, 'compact');
+
+  const line = (lastMiss, cfg = {}, extra = {}) => buildSonarView({ lastMiss, ...extra }, T0 + 5 * 60_000, { language: 'en', clock: '24h', ...cfg }).missLine;
+  assert.match(line(plain), /^last cache miss \d\d:\d\d · unexplained · 201\.5k uncached$/);
+  assert.match(line(plain, { language: 'fr' }), /^dernier défaut de cache \d\d:\d\d · inexpliqué · 201\.5k hors cache$/);
+  assert.match(line({ ...plain, cause: 'compact' }), / · compaction · /);
+  assert.match(line({ ...plain, cause: 'model' }), / · model switch · /);
+  // Expiry needs the gap to exceed the known TTL; with no TTL known, only a gap over one hour proves it.
+  const tenMin = { ...plain, gapMs: 10 * 60_000 };
+  assert.match(line(tenMin, {}, { inferredTtl: '5m' }), / · cache expired · /);
+  assert.match(line(tenMin, {}, { ttlForced: '1h', inferredTtl: '5m' }), / · unexplained · /);
+  assert.match(line(tenMin), / · unexplained · /);
+  assert.match(line({ ...plain, gapMs: 2 * H }), / · cache expired · /);
+  // Hidden with the cache segment.
+  assert.equal(line(plain, { segments: 'quotas' }), undefined);
+  assert.equal(line(undefined), undefined);
+});
+
+test('estimateSessionCost: computes list price for matched models and omits unknown models honestly', () => {
+  const est = estimateSessionCost({
+    'claude-sonnet-5-5': { input: 100_000, cacheRead: 1_000_000, cacheWrite: 0, output: 10_000 },
+  });
+  // 0.1*2 + 1*0.1 + 0.01*10 = 0.20 + 0.10 + 0.10 = $0.40
+  assert.ok(Math.abs(est.usd - 0.4) < 1e-9);
+  assert.equal(est.estimated, true);
+
+  // Version-specific rates: Antigravity's effort-suffixed Opus 5.5 slug, Opus 4.5 and Haiku 4.5 ($ per 1M input).
+  const perM = (model) => estimateSessionCost({ [model]: { input: 1_000_000, cacheRead: 0, output: 0 } })?.usd;
+  assert.equal(perM('claude-opus-5-5-medium'), 4);
+  assert.equal(perM('claude-opus-4-5-20251101'), 5);
+  assert.equal(perM('claude-opus-4-1'), 15);
+  assert.equal(perM('claude-haiku-4-5'), 1);
+
+  // Unknown model without custom pricing -> undefined (no fake prices).
+  assert.equal(estimateSessionCost({ 'gemini-4-neon-xhigh': { input: 10000, cacheRead: 50000, output: 500 } }), undefined);
+
+  // Custom pricing override works.
+  const custom = estimateSessionCost(
+    { 'gemini-4-neon-xhigh': { input: 1_000_000, cacheRead: 0, output: 0 } },
+    { 'gemini-4-neon-xhigh': { input: 2, cacheRead: 0.5, output: 8 } },
+  );
+  assert.equal(custom.usd, 2);
+});
+
+test('gaugeColor: matches sonar palette, two-tone pace bar, cache cooling blue, stale dimming', () => {
+  const spare = { cle: 'five_hour', etiquette: '5h limit', valeur: '23%', niveau: 'ok', part: 0.23, repere: 0.6 };
+  assert.equal(gaugeColor(spare), TEINTES.marge);
+
+  const alert = { cle: 'seven_day', etiquette: 'Week', valeur: '92%', niveau: 'alerte', part: 0.92, repere: 0.5 };
+  assert.equal(gaugeColor(alert), TEINTES.alerte);
+
+  const warm = { cle: 'cache', etiquette: 'Cache', valeur: 'warm', niveau: 'ok', part: 0.6 };
+  assert.equal(gaugeColor(warm), TEINTES.cache);
+  const cooling = { cle: 'cache', etiquette: 'Cache', valeur: 'warm', niveau: 'ok', part: 0.15 };
+  assert.equal(gaugeColor(cooling), TEINTES.temps);
+
+  const stale = { cle: 'five_hour', etiquette: '5h limit', valeur: '≥ 40%', niveau: 'ok', part: 0.4, releve: true };
+  assert.equal(gaugeColor(stale), TEINTES.temps);
+});
+
+test('parseAgyCommand & resolveAgyQuotaLogPath', () => {
+  assert.deepEqual(parseAgyCommand('banner'), { bandeau: true });
+  assert.deepEqual(parseAgyCommand('bandeau off'), { bandeau: false });
+  assert.deepEqual(parseAgyCommand('ttl 1h'), { ttl: '1h' });
+  assert.deepEqual(parseAgyCommand('lang fr'), { language: 'fr' });
+  assert.deepEqual(parseAgyCommand('clock 12h'), { clock: '12h' });
+  assert.deepEqual(parseAgyCommand('log on'), { quotaLog: true });
+  assert.deepEqual(parseAgyCommand('journal off'), { quotaLog: false });
+  assert.deepEqual(parseAgyCommand('refresh'), { refresh: true });
+  assert.equal(parseAgyCommand('bogus').erreur, 'bogus');
+
+  assert.equal(resolveAgyQuotaLogPath('', '/Users/test'), '/Users/test/.gemini/sonar/quota-log.jsonl');
+  assert.equal(resolveAgyQuotaLogPath('~/custom/q.jsonl', '/Users/test'), '/Users/test/custom/q.jsonl');
+  assert.equal(resolveAgyQuotaLogPath('/var/tmp/q.jsonl', '/Users/test'), '/var/tmp/q.jsonl');
+});
+
+test('buildSonarView & renderAnsiStatusLine: footer-only, banner + footer, hidden, secondary groups', () => {
+  const usage = parseAgyUsage({
+    groups: [
+      {
+        name: 'Gemini Models',
+        buckets: [
+          { id: 'gemini-5h', window: '5h', remaining_fraction: 0.77, reset_time: iso(T0 + 2 * H) },
+          { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.59, reset_time: iso(T0 + 3 * J) },
+        ],
+      },
+      {
+        name: 'Claude and GPT models',
+        buckets: [
+          { id: '3p-weekly', window: 'weekly', remaining_fraction: 0.9, reset_time: iso(T0 + 4 * J) },
+        ],
+      },
+    ],
+  }, T0);
+
+  const baseInput = {
+    groups: usage.groups,
+    quotasFetchedAt: T0,
+    cache: { a: T0 - 60_000, lu: 9200, ecrit: 0, neuf: 800, modele: 'gemini-4-neon' },
+    inferredTtl: '1h',
+    model: 'gemini-4-neon',
+    repo: { nom: 'sonar', branche: 'main', modifies: 2 },
+    costUsd: 1.23,
+  };
+
+  const vFooter = buildSonarView(baseInput, T0, { language: 'en', clock: '24h', banner: false });
+  assert.equal(vFooter.secondaryGroups.length, 1);
+  assert.equal(vFooter.secondaryGroups[0].id, '3p');
+  assert.equal(renderAnsiStatusLine(vFooter, { color: false }), '🔥 $1.23 · ⎇ main');
+
+  const vBanner = buildSonarView({ ...baseInput, bannerOverride: true }, T0, { language: 'en', clock: '24h' });
+  const plainBanner = renderAnsiStatusLine(vBanner, { color: false });
+  const lines = plainBanner.split('\n');
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /5h limit 23%/);
+  assert.match(lines[0], /Week 41%/);
+  assert.match(lines[0], /Cache warm/);
+  assert.equal(lines[1], '$1.23 · ⎇ main');
+
+  // ANSI mode includes escape codes.
+  assert.match(renderAnsiStatusLine(vBanner, { color: true }), /\x1b\[/);
+
+  // Hidden mode outputs empty string.
+  const vHidden = buildSonarView({ ...baseInput, hidden: true }, T0, { language: 'en' });
+  assert.equal(renderAnsiStatusLine(vHidden, { color: false }), '');
+});
+
+test('hook.mjs: records session metadata and fails open on invalid payloads', async () => {
+  await withTempDir((dir) => {
+    const res = processHookPayload({
+      conversationId: 'conv-1',
+      transcriptPath: '/tmp/t.jsonl',
+      cwd: '/tmp/my-repo',
+      modelName: 'gemini-4-neon-xhigh',
+      hookEventName: 'SessionStart',
+    }, { dataDir: dir, homeDir: dir, now: T0, spawnRefresh: false });
+    assert.deepEqual(res, {});
+    const sessions = loadSessions(dir);
+    assert.equal(sessions.length, 1);
+    assert.equal(sessions[0].conversationId, 'conv-1');
+    assert.equal(sessions[0].cwd, '/tmp/my-repo');
+    // quotaLog off: no sessions-index.jsonl.
+    const indexPath = path.join(dir, '.gemini', 'sonar', 'sessions-index.jsonl');
+    assert.equal(fs.existsSync(indexPath), false);
+
+    assert.deepEqual(processHookPayload(null, { dataDir: dir }), {});
+  });
+});
+
+test('hook.mjs: with quotaLog on, appends sessions-index.jsonl once per conversation folder', async () => {
+  await withTempDir((dir) => {
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ quotaLog: true }));
+    const transcriptPath = path.join(dir, '.gemini', 'antigravity-cli', 'brain', 'conv-2', 'transcript.jsonl');
+    const hook = (event, cwd, now) => processHookPayload(
+      { conversationId: 'conv-2', transcriptPath, cwd, hookEventName: event },
+      { dataDir: dir, homeDir: dir, now, spawnRefresh: false },
+    );
+    hook('SessionStart', '/tmp/repo-a', T0);
+    hook('Stop', '/tmp/repo-a', T0 + 60_000);
+    hook('Stop', '/tmp/repo-b', T0 + 120_000);
+    const lines = fs.readFileSync(path.join(dir, '.gemini', 'sonar', 'sessions-index.jsonl'), 'utf8')
+      .trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(lines.map((l) => [l.source, l.app, l.conversationId, l.cwd]), [
+      ['antigravity', 'antigravity-cli', 'conv-2', '/tmp/repo-a'],
+      ['antigravity', 'antigravity-cli', 'conv-2', '/tmp/repo-b'],
+    ]);
+  });
+});
+
+test('majJournalPools: tags each pool, deduplicates per pool, rotates with all baselines, and filters sparkline by pool', async () => {
+  const pools = (g5, p5) => poolReadings([
+    { id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: g5, resetsAt: iso(T0 + 2 * H) }] },
+    { id: '3p', quotas: [{ kind: 'seven_day', percentUsed: p5, resetsAt: iso(T0 + 3 * J) }] },
+  ], T0);
+  const first = majJournalPools('', pools(10, 20));
+  assert.deepEqual(first.texte.trim().split('\n').map((l) => JSON.parse(l).pool), ['gemini', '3p']);
+  assert.equal(first.ajout, first.texte);
+  assert.equal(JSON.parse(first.texte.split('\n')[0]).source, 'antigravity');
+  assert.equal(majJournalPools(first.texte, pools(10, 20)), undefined);
+  const second = majJournalPools(first.texte, pools(10, 21));
+  assert.deepEqual(second.texte.trim().split('\n').map((l) => JSON.parse(l).pool), ['gemini', '3p', '3p']);
+  assert.deepEqual(second.ajout.trim().split('\n').map((l) => JSON.parse(l).pool), ['3p']);
+
+  // Rotation past TAILLE_MAX_JOURNAL archives old text and restarts with every pool's baseline.
+  const padded = first.texte + 'x'.repeat(TAILLE_MAX_JOURNAL) + '\n';
+  const rotated = majJournalPools(padded, pools(10, 22));
+  assert.equal(rotated.archive, padded);
+  assert.equal(rotated.ajout, undefined);
+  assert.deepEqual(rotated.texte.trim().split('\n').map((l) => JSON.parse(l).pool), ['gemini', '3p']);
+
+  // persistQuotaReadings + readQuotaLogHistory: appends per pool and filters sparkline to active pool only.
+  await withTempDir((dir) => {
+    const logPath = path.join(dir, 'quota-log.jsonl');
+    const cfg = { quotaLog: true, quotaLogPath: logPath };
+    persistQuotaReadings([
+      { id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: 12, resetsAt: iso(T0 + 2 * H) }] },
+      { id: '3p', quotas: [{ kind: 'seven_day', percentUsed: 40, resetsAt: iso(T0 + 3 * J) }] },
+    ], T0, cfg, dir, dir);
+    persistQuotaReadings([
+      { id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: 15, resetsAt: iso(T0 + 2 * H) }] },
+      { id: '3p', quotas: [{ kind: 'seven_day', percentUsed: 40, resetsAt: iso(T0 + 3 * J) }] },
+    ], T0 + 60_000, cfg, dir, dir);
+    const geminiHist = readQuotaLogHistory(cfg, 40, dir, 'gemini');
+    assert.deepEqual(geminiHist.entries.map((e) => [e.pool, e.five_hour.pct]), [['gemini', 12], ['gemini', 15]]);
+    const thirdPartyHist = readQuotaLogHistory(cfg, 40, dir, '3p');
+    assert.deepEqual(thirdPartyHist.entries.map((e) => [e.pool, e.seven_day.pct]), [['3p', 40]]);
+  });
+});
+
+test('statusline.mjs: renders CLI stdin JSON, shares quota snapshot, and appends deduplicated quota-log.jsonl', async () => {
+  await withTempDir(async (dir) => {
+    const logPath = path.join(dir, 'quota-log.jsonl');
+    const txPath = path.join(dir, 'transcript.jsonl');
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
+      language: 'en',
+      clock: '24h',
+      banner: true,
+      quotaLog: true,
+      quotaLogPath: logPath,
+    }));
+    fs.writeFileSync(txPath, JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      created_at: iso(T0 - 30_000),
+      model: 'gemini-4-neon',
+      input_tokens: 500,
+      cache_read_tokens: 9500,
+      output_tokens: 200,
+    }) + '\n');
+
+    const payload = {
+      session_id: 'cli-sess-1',
+      transcript_path: txPath,
+      model: { id: 'gemini-4-neon' },
+      quota: {
+        'gemini-5h': { remaining_fraction: 0.75, reset_time: iso(T0 + 2 * H) },
+        'gemini-weekly': { remaining_fraction: 0.6, reset_time: iso(T0 + 3 * J) },
+        '3p-weekly': { remaining_fraction: 0.5, reset_time: iso(T0 + 4 * J) },
+      },
+      cost: { total_usd: 0.42 },
+    };
+
+    const out = await renderFromStatusLinePayload(payload, { dataDir: dir, now: T0, color: false, skipGit: true });
+    assert.match(out, /5h limit 25%/);
+    assert.match(out, /Week 40%/);
+    assert.match(out, /Cache warm \[#+[-]*\] \(95% reused/);
+    assert.match(out, /\$0\.42/);
+
+    // Every pool logged once with its own tag (deduplicated per pool).
+    await renderFromStatusLinePayload(payload, { dataDir: dir, now: T0 + 10_000, color: false, skipGit: true });
+    const logLines = fs.readFileSync(logPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(logLines.map((l) => [l.source, l.pool]), [['antigravity', 'gemini'], ['antigravity', '3p']]);
+    assert.equal(logLines[0].five_hour.pct, 25);
+    assert.equal(logLines[0].seven_day.pct, 40);
+    assert.equal(logLines[1].seven_day.pct, 50);
+
+    // State keeps one reading per pool & lastCliCost for Desktop App sharing.
+    const st = loadState(dir);
+    assert.equal(st.cachedReadings.gemini.five_hour.pct, 25);
+    assert.equal(st.cachedReadings['3p'].seven_day.pct, 50);
+    assert.equal(st.lastCliCost.usd, 0.42);
+  });
+});
+
+test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, resources/read, sonar_open, sonar_set_config)', async () => {
+  await withTempDir(async (dir) => {
+    // Temp home and a pinned language: the result must not depend on the machine's locale or real conversations.
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    saveUserConfig({ language: 'en' }, dir);
+    const init = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, opts);
+    assert.equal(init.result.protocolVersion, '2025-03-26');
+    assert.ok(init.result.capabilities.tools);
+    assert.ok(init.result.capabilities.resources);
+
+    // Notifications return null.
+    assert.equal(await handleRpcMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }, opts), null);
+
+    const toolsRes = await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, opts);
+    const openTool = toolsRes.result.tools.find((t) => t.name === 'sonar_open');
+    const snapTool = toolsRes.result.tools.find((t) => t.name === 'sonar_snapshot');
+    const cfgTool = toolsRes.result.tools.find((t) => t.name === 'sonar_set_config');
+    assert.equal(openTool._meta.ui.resourceUri, 'ui://sonar/app.html');
+    assert.deepEqual(
+      openTool._meta['com.google.antigravity/ui'].entrypoints.map((e) => e.type),
+      ['aux_pane', 'global'],
+    );
+    assert.deepEqual(snapTool._meta.ui.visibility, ['app']);
+    assert.deepEqual(cfgTool._meta.ui.visibility, ['app']);
+
+    const resRead = await handleRpcMessage({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'ui://sonar/app.html' } }, opts);
+    const content = resRead.result.contents[0];
+    assert.equal(content.mimeType, 'text/html;profile=mcp-app');
+    assert.ok(content.text.startsWith('<!doctype html>'));
+    assert.ok(Buffer.byteLength(content.text, 'utf8') < 10 * 1024 * 1024);
+
+    // Seed cached quota so sonar_open({}) returns real gauges even with skipUsageFetch.
+    persistQuotaReadings([{ id: 'gemini', quotas: [
+      { kind: 'five_hour', percentUsed: 30, resetsAt: iso(Date.now() + 2 * H) },
+      { kind: 'seven_day', percentUsed: 45, resetsAt: iso(Date.now() + 3 * J) },
+    ] }], Date.now(), {}, dir);
+
+    // Entrypoint launch with empty `{}` must succeed and return structuredContent + content.
+    const emptyLaunch = await handleRpcMessage({
+      jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'sonar_open', arguments: {} },
+    }, opts);
+    assert.ok(emptyLaunch.result.content[0].text.length > 0);
+    assert.ok(Array.isArray(emptyLaunch.result.structuredContent.gauges));
+
+    // Unknown command shows Antigravity help (not Claude Desktop's pluginConfigs hint).
+    const badCmd = await handleRpcMessage({
+      jsonrpc: '2.0', id: 50, method: 'tools/call', params: { name: 'sonar_open', arguments: { args: 'bogus' } },
+    }, opts);
+    assert.match(badCmd.result.structuredContent.message, /\/sonar log on\|off/);
+    assert.doesNotMatch(badCmd.result.structuredContent.message, /sonar@sonar-mods/);
+
+    // Command via sonar_open persists settings.
+    const cmdRes = await handleRpcMessage({
+      jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'sonar_open', arguments: { args: 'lang fr' } },
+    }, opts);
+    assert.equal(cmdRes.result.structuredContent.lang, 'fr');
+    assert.equal(loadUserConfig(dir).language, 'fr');
+
+    // Segments saved under their French names or aliases reach the panel under the ids its checkboxes use.
+    const segRes = await handleRpcMessage({
+      jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'sonar_set_config', arguments: { segments: 'quotas,depot,cout' } },
+    }, opts);
+    assert.equal(segRes.result.structuredContent.config.segments, 'quotas,repo,cost');
+
+    // App-only sonar_set_config persists eagerly.
+    const setRes = await handleRpcMessage({
+      jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'sonar_set_config', arguments: { ttlForced: '1h', banner: true } },
+    }, opts);
+    assert.equal(setRes.result.structuredContent.ttlKey, '1h');
+    assert.equal(setRes.result.structuredContent.bannerOn, true);
+    assert.equal(loadUserConfig(dir).ttlForced, '1h');
+  });
+});
+
+test('buildLiveSnapshot: a requested conversation is never swapped for the newest one on disk', async () => {
+  await withTempDir(async (dir) => {
+    const write = (id, mtime) => {
+      const p = path.join(dir, '.gemini', 'antigravity', 'brain', id, '.system_generated', 'logs', 'transcript.jsonl');
+      fs.mkdirSync(path.dirname(p), { recursive: true });
+      fs.writeFileSync(p, '{}\n');
+      fs.utimesSync(p, mtime, mtime);
+      return p;
+    };
+    const wanted = write('wanted', new Date(T0));
+    const newest = write('newest', new Date(T0 + H));
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+
+    // No hook recorded either conversation: with no id the newest wins, with an id that conversation is used.
+    assert.equal((await buildLiveSnapshot(opts)).session.transcriptPath, newest);
+    const snap = await buildLiveSnapshot({ ...opts, conversationId: 'wanted' });
+    assert.equal(snap.session.conversationId, 'wanted');
+    assert.equal(snap.session.transcriptPath, wanted);
+    // Unknown id: nothing, rather than someone else's figures.
+    assert.equal((await buildLiveSnapshot({ ...opts, conversationId: 'missing' })).session.transcriptPath, undefined);
+  });
+});
+
+test('buildLiveSnapshot: a cached fetch does not put an older reading back over a newer one', async () => {
+  await withTempDir(async (dir) => {
+    const now = Date.now();
+    const quotas = (pct) => [{ kind: 'five_hour', percentUsed: pct, resetsAt: iso(now + 2 * H) }];
+    // The CLI status line saved gemini a moment ago; the cached fetch is one minute older and also knows claude.
+    persistQuotaReadings([{ id: 'gemini', quotas: quotas(30) }], now, {}, dir);
+    const fresh = loadState(dir).cachedReadings.gemini;
+    saveState((cur) => ({ ...cur, usage: {
+      groups: [{ id: 'gemini', quotas: quotas(10) }, { id: 'claude', quotas: quotas(50) }],
+      fetchedAt: now - 60_000,
+    } }), dir, USAGE_FILE);
+
+    await buildLiveSnapshot({ dataDir: dir, homeDir: dir, skipUsageFetch: true, now });
+    const kept = loadState(dir).cachedReadings;
+    assert.deepEqual(kept.gemini, fresh);
+    assert.equal(kept.claude.ts, iso(now - 60_000));
+  });
+});
+
+test('getGitRepoInfo: outside a git repository the miss is cached, so git is not spawned again at once', async () => {
+  await withTempDir(async (dir) => {
+    const cwd = path.join(dir, 'not-a-repo');
+    fs.mkdirSync(cwd);
+    // Keep git from finding a repository above the temp dir.
+    const before = process.env.GIT_CEILING_DIRECTORIES;
+    process.env.GIT_CEILING_DIRECTORIES = fs.realpathSync(dir);
+    try {
+      const opts = { useDiskCache: true, dataDir: dir };
+      assert.equal(await getGitRepoInfo(cwd, { ...opts, now: T0 }), undefined);
+      assert.equal(loadState(dir, 'git-cache.json')[path.resolve(cwd)].at, T0);
+      // Within the cache window the record is reused, not rewritten.
+      assert.equal(await getGitRepoInfo(cwd, { ...opts, now: T0 + 1000 }), undefined);
+      assert.equal(loadState(dir, 'git-cache.json')[path.resolve(cwd)].at, T0);
+    } finally {
+      if (before === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+      else process.env.GIT_CEILING_DIRECTORIES = before;
+    }
+  });
+});
+
+test('panel page: speaks the MCP Apps protocol with no SDK (handshake, theme, size, tool call, notifications, host requests)', async () => {
+  await withTempDir(async (dir) => {
+    // Temp home and a pinned language: the result must not depend on the machine's locale or real conversations.
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    saveUserConfig({ language: 'en' }, dir);
+    const page = (await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'ui://sonar/app.html' } }, opts)).result.contents[0].text;
+    // Plain source served inline: one script, nothing to fetch (the host CSP is `default-src 'none'`).
+    assert.doesNotMatch(page, /\b(src|href)=|^\s*import\s/m);
+    const script = page.match(/<script>([\s\S]*)<\/script>/)[1];
+
+    // The smallest fake of the frame the host gives the page.
+    const sent = [];
+    const timers = [];
+    let onMessage;
+    const parent = { postMessage: (msg) => sent.push(msg) };
+    const root = { innerHTML: '', querySelectorAll: () => [] };
+    const html = { attrs: {}, style: { setProperty(k, v) { this[k] = v; } }, setAttribute(k, v) { this.attrs[k] = v; }, getBoundingClientRect: () => ({ height: 321 }) };
+    vm.runInNewContext(script, {
+      window: { parent, innerWidth: 400, addEventListener: (type, fn) => { if (type === 'message') onMessage = fn; } },
+      document: { documentElement: html, body: {}, visibilityState: 'visible', getElementById: (id) => (id === 'root' ? root : null) },
+      requestAnimationFrame: (fn) => fn(),
+      ResizeObserver: class { observe() {} },
+      setTimeout: (fn) => timers.push(fn),
+      clearTimeout: () => {},
+      setInterval: () => 0,
+    });
+    const deliver = async (data, source = parent) => {
+      onMessage({ source, data });
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    const last = () => JSON.parse(JSON.stringify(sent.at(-1)));
+
+    // Handshake: ui/initialize, then initialized and the first size once the host answers.
+    assert.deepEqual(last(), {
+      jsonrpc: '2.0', id: 1, method: 'ui/initialize',
+      params: { appInfo: { name: 'Sonar', version: '0.9.1' }, appCapabilities: {}, protocolVersion: '2026-01-26' },
+    });
+    await deliver({ jsonrpc: '2.0', id: 1, result: {
+      protocolVersion: '2026-01-26', hostInfo: { name: 'host', version: '1' }, hostCapabilities: {},
+      hostContext: { theme: 'dark', styles: { variables: { '--color-text-primary': '#fff' } } },
+    } });
+    assert.deepEqual(sent.slice(1).map((m) => m.method), ['ui/notifications/initialized', 'ui/notifications/size-changed']);
+    assert.deepEqual(last().params, { width: 400, height: 321 });
+    assert.equal(html.attrs['data-theme'], 'dark');
+    assert.equal(html.style.colorScheme, 'dark');
+    assert.equal(html.style['--color-text-primary'], '#fff');
+
+    // Mounted with no tool result: the fallback asks the server for a snapshot and renders the answer.
+    timers.at(-1)();
+    assert.deepEqual(last(), { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'sonar_snapshot', arguments: { forceRefresh: false } } });
+    const snapshot = (await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: last().params }, opts)).result;
+    await deliver({ jsonrpc: '2.0', id: 2, result: snapshot });
+    assert.match(root.innerHTML, /btn-refresh/);
+
+    // Notifications: a tool result re-renders, a context change re-themes; other frames are ignored.
+    const totals = { inputTokens: 1200, cacheReadTokens: 300, outputTokens: 50, turns: 2, cacheHitPct: 20 };
+    const fr = { ...snapshot, structuredContent: { ...snapshot.structuredContent, lang: 'fr', session: { ...snapshot.structuredContent.session, totals } } };
+    await deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: fr }, {});
+    assert.doesNotMatch(root.innerHTML, /Actualiser/);
+    await deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: fr });
+    assert.match(root.innerHTML, /Actualiser/);
+    // The token row is translated too.
+    assert.match(root.innerHTML, />neufs</);
+    assert.match(root.innerHTML, />sortie · /);
+    await deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'light' } });
+    assert.equal(html.attrs['data-theme'], 'light');
+
+    // Requests from the host: ping and teardown get an empty result, anything else "method not found".
+    await deliver({ jsonrpc: '2.0', id: 'h1', method: 'ping' });
+    assert.deepEqual(last(), { jsonrpc: '2.0', id: 'h1', result: {} });
+    await deliver({ jsonrpc: '2.0', id: 'h2', method: 'ui/resource-teardown', params: {} });
+    assert.deepEqual(last(), { jsonrpc: '2.0', id: 'h2', result: {} });
+    await deliver({ jsonrpc: '2.0', id: 'h3', method: 'tools/list' });
+    assert.equal(last().error.code, -32601);
+  });
+});
+
+test('mcp-server.mjs stdio smoke test (including through symlink): answers initialize + tools/list', async () => {
+  await withTempDir(async (dir) => {
+    const linkDir = path.join(dir, 'linked-plugin');
+    // A junction needs neither Developer Mode nor admin rights on Windows.
+    fs.symlinkSync(path.join(REPO_ROOT, 'antigravity'), linkDir, process.platform === 'win32' ? 'junction' : 'dir');
+    const serverPath = path.join(linkDir, 'bin/mcp-server.mjs');
+    const dataDir = path.join(dir, 'data');
+    const child = spawn(process.execPath, [serverPath, `--data-dir=${dataDir}`], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, HOME: dir, USERPROFILE: dir },
+    });
+    const replies = [];
+    let buf = '';
+    const done = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('MCP server stdio timeout')), 5000);
+      child.stdout.on('data', (chunk) => {
+        buf += chunk.toString('utf8');
+        let idx;
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (line) replies.push(JSON.parse(line));
+          if (replies.length === 2) {
+            clearTimeout(timer);
+            resolve();
+          }
+        }
+      });
+      child.on('error', (e) => {
+        clearTimeout(timer);
+        reject(e);
+      });
+    });
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }) + '\n');
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) + '\n');
+    child.stdin.end();
+    await done;
+    child.kill();
+    assert.equal(replies[0].result.serverInfo.name, 'sonar');
+    assert.equal(replies[1].result.tools.length, 3);
+  });
+});
+
+test('fetchAgyUsage: disables agy auto-updater without duplicate env keys and caches result', async () => {
+  await withTempDir(async (dir) => {
+    const saved = Object.entries(process.env).filter(([k]) => k.toUpperCase() === 'AGY_CLI_DISABLE_AUTO_UPDATE');
+    for (const [k] of saved) delete process.env[k];
+    process.env.agy_cli_disable_auto_update = 'false';
+    let call;
+    try {
+      const sample = {
+        data: {
+          groups: [{
+            name: 'Gemini Models',
+            buckets: [{ id: 'g-5h', name: 'Five Hour Limit Remaining', remaining_fraction: 0.75, reset_time: '2026-12-08T17:00:00Z' }],
+          }],
+        },
+      };
+      const res = await fetchAgyUsage({
+        force: true,
+        dataDir: dir,
+        now: T0,
+        runExec: async (bin, args, opts) => {
+          call = { bin, args, opts };
+          return { stdout: JSON.stringify(sample) };
+        },
+      });
+      assert.equal(res.fromCache, false);
+      assert.equal(res.groups.length, 1);
+      assert.equal(res.groups[0].quotas[0].percentUsed, 25);
+    } finally {
+      delete process.env.agy_cli_disable_auto_update;
+      for (const [k, v] of saved) process.env[k] = v;
+    }
+    assert.deepEqual(call.args, ['usage', '--json']);
+    assert.equal(call.opts.windowsHide, true);
+    assert.equal(call.opts.timeout, 10_000);
+    assert.equal(call.opts.maxBuffer, 2 * 1024 * 1024);
+    assert.equal(call.opts.env.AGY_CLI_DISABLE_AUTO_UPDATE, 'true');
+    const matchingKeys = Object.keys(call.opts.env).filter((k) => k.toUpperCase() === 'AGY_CLI_DISABLE_AUTO_UPDATE');
+    assert.deepEqual(matchingKeys, ['AGY_CLI_DISABLE_AUTO_UPDATE']);
+    const cached = loadState(dir, USAGE_FILE);
+    assert.equal(cached.usage.fetchedAt, T0);
+    assert.equal(cached.usage.groups.length, 1);
+  });
+});

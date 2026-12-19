@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "telemetry": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/bin/mcp-server.mjs", "--data-dir=${PLUGIN_DATA}"]
+    }
+  }
+}
