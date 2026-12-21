@@ -5,6 +5,7 @@ import {
   besoinMaison, cheminJournal, cleReleve, deduireTtl, echeance, elementsPied, jauges, ligne, lireCommande, lireConfig,
   montant, pct, quotasFrais, quotasGardes, releve, textes,
 } from './logique.mjs';
+import { isSafeLogPath } from './settings.mjs';
 
 const H = 3_600_000;
 
@@ -40,6 +41,8 @@ export const DEFAULT_PRICING = [
 ];
 
 const fini = (x) => typeof x === 'number' && Number.isFinite(x);
+// Lookup by a name that comes from outside (model, pool): never an inherited property such as `constructor`.
+export const own = (obj, key) => (obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined);
 
 export function detectModelGroup(modelName) {
   const s = String(modelName ?? '').trim();
@@ -290,8 +293,7 @@ export function estimateSessionCost(totalsByModel, customPricing = {}) {
 
   for (const [model, t] of Object.entries(totalsByModel)) {
     if (!t) continue;
-    const custom = customPricing && typeof customPricing === 'object' ? customPricing[model] : undefined;
-    const rate = custom ?? DEFAULT_PRICING.find((p) => p.match.test(model));
+    const rate = own(customPricing, model) ?? DEFAULT_PRICING.find((p) => p.match.test(model));
     if (!rate) continue;
     matchedAny = true;
     totalUsd += ((t.input ?? 0) / 1e6) * (rate.input ?? 0);
@@ -304,10 +306,11 @@ export function estimateSessionCost(totalsByModel, customPricing = {}) {
 }
 
 // Resolves the default Antigravity quota log path (~/.gemini/sonar/quota-log.jsonl),
-// while honoring an explicit custom quotaLogPath via logique.mjs cheminJournal().
+// while honoring an explicit custom quotaLogPath via logique.mjs cheminJournal(). An unsafe path left in config.json
+// (older version, hand edit) falls back to the default.
 export function resolveAgyQuotaLogPath(option, homeDir) {
   const o = String(option ?? '').trim();
-  if (!o) {
+  if (!o || !isSafeLogPath(o)) {
     if (!homeDir) return undefined;
     const m = String(homeDir).replace(/\\/g, '/').replace(/\/+$/, '');
     return `${m}/.gemini/sonar/quota-log.jsonl`;
@@ -322,6 +325,21 @@ export function poolReadings(groups, now) {
     const r = releve(g?.quotas, now);
     return r && g.id ? [{ ts: r.ts, source: 'antigravity', pool: g.id, ...r }] : [];
   });
+}
+
+// True for an empty text or a quota log (Antigravity's or Claude's): its first or last line is a reading. Anything else
+// belongs to another program. A line cut by an interrupted write is known by its start.
+export function isQuotaLogText(text) {
+  const lines = String(text ?? '').replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim());
+  const isReading = (l) => {
+    try {
+      const o = JSON.parse(l);
+      return Boolean(o?.ts && (o.five_hour || o.seven_day));
+    } catch {
+      return l.startsWith('{"ts":"');
+    }
+  };
+  return lines.length === 0 || isReading(lines[0]) || isReading(lines.at(-1));
 }
 
 // Like logique.mjs majJournal(), deduplicated per pool: a reading is appended only when its own pool's windows changed
@@ -388,7 +406,7 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
   const activeGroup = selectActiveGroup(groups, input?.model);
   const liveQuotas = activeGroup?.quotas ?? [];
   // Only the active pool's own kept reading: another pool's figures must never stand in for it.
-  const cachedReading = input?.cachedReadings?.[activeGroup?.id ?? detectModelGroup(input?.model)];
+  const cachedReading = own(input?.cachedReadings, activeGroup?.id ?? detectModelGroup(input?.model));
   const quotas = liveQuotas.length > 0
     ? quotasFrais(liveQuotas, input?.quotasFetchedAt, cachedReading, now, undefined)
     : quotasGardes(cachedReading, now, undefined);
@@ -496,7 +514,9 @@ export function renderAnsiBar(el, width = 10) {
 // Renders ANSI statusLine output for `agy` CLI (footer line, plus optional banner line above it).
 export function renderAnsiStatusLine(view, { color = true, barWidth = 10 } = {}) {
   if (!view || view.hidden) return '';
-  const paint = (code, s) => (color && code ? `${code}${s}${ANSI.reset}` : s);
+  // Names come from outside (pool, branch, folder): no control character may reach the terminal.
+  const clean = (s) => s.replace(/[\x00-\x1f\x7f-\x9f]/g, '');
+  const paint = (code, s) => (color && code ? `${code}${clean(s)}${ANSI.reset}` : clean(s));
 
   const lines = [];
   if (view.bannerOn && view.bannerGauges.length > 0) {

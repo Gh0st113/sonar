@@ -3,17 +3,19 @@
 // Exposes one model-visible tool (`sonar_open`) mounted in both the Side Pane (`aux_pane`) and Global Sidebar (`global`),
 // plus two app-only tools (`sonar_snapshot`, `sonar_set_config`) for zero-token live polling and eager config writes.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import {
-  formatTokensCompact, gaugeColor, parseAgyCommand, TEINTES,
+  formatTokensCompact, gaugeColor, parseAgyCommand, resolveAgyQuotaLogPath, TEINTES,
 } from '../lib/agy-data.mjs';
 import {
-  buildLiveSnapshot, detectHostLocale, getDataDir, isMainModule, loadUserConfig, saveUserConfig,
+  buildLiveSnapshot, detectHostLocale, getDataDir, isMainModule, loadUserConfig, readQuotaLogText, saveUserConfig,
 } from '../lib/runtime.mjs';
 import { lireConfig, textes } from '../lib/logique.mjs';
+import { checkArguments } from '../lib/settings.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.resolve(__dirname, '../ui');
@@ -21,6 +23,7 @@ const APP_URI = 'ui://sonar/app.html';
 const SERVER_INFO = { name: 'sonar', version: '0.10.0' };
 const DEFAULT_PROTOCOL = '2025-03-26';
 
+const PERCENT = { type: ['number', 'null'], minimum: 0, maximum: 100 };
 export const TOOLS = [
   {
     name: 'sonar_open',
@@ -31,8 +34,7 @@ export const TOOLS = [
       properties: {
         args: { type: 'string', description: 'Optional /sonar command arguments (e.g. "banner", "banner off", "ttl 1h", "ttl auto", "hide", "show", "lang fr", "log on", "refresh").' },
         conversationId: { type: 'string', description: 'Optional Antigravity conversation ID to inspect.' },
-        cwd: { type: 'string', description: 'Optional workspace directory for git status.' },
-        transcriptPath: { type: 'string', description: 'Optional path to transcript.jsonl.' },
+        cwd: { type: 'string', description: 'Optional workspace directory for git status (only a workspace already opened in Antigravity).' },
         forceRefresh: { type: 'boolean', description: 'Force a fresh zero-token `agy usage --json` fetch.' },
       },
       additionalProperties: false,
@@ -75,12 +77,12 @@ export const TOOLS = [
         clock: { type: 'string', enum: ['auto', '24h', '12h'] },
         banner: { type: 'boolean' },
         hidden: { type: 'boolean' },
-        ttlForced: { type: ['string', 'null'] },
+        ttlForced: { type: ['string', 'null'], enum: ['auto', '5m', '1h'] },
         segments: { type: 'string' },
-        paceWarn: { type: 'number' },
-        paceAlert: { type: 'number' },
-        quotaWarn: { type: 'number' },
-        quotaAlert: { type: 'number' },
+        paceWarn: PERCENT,
+        paceAlert: PERCENT,
+        quotaWarn: PERCENT,
+        quotaAlert: PERCENT,
         protectedBranches: { type: 'string' },
         quotaLog: { type: 'boolean' },
         quotaLogPath: { type: 'string' },
@@ -120,6 +122,9 @@ function serializeGauge(el) {
 
 function formatStructuredSnapshot(snap, message) {
   const { view } = snap;
+  const oneOf = (list, v) => (list.includes(v) ? v : 'auto');
+  // A threshold the panel could have saved, else (hand-edited file) the value really in use.
+  const percent = (v, used) => (typeof v === 'number' && v >= PERCENT.minimum && v <= PERCENT.maximum ? v : used);
   return {
     now: snap.now,
     locale: snap.locale,
@@ -149,7 +154,6 @@ function formatStructuredSnapshot(snap, message) {
     })),
     session: {
       conversationId: snap.session.conversationId ?? null,
-      cwd: snap.session.cwd ?? null,
       model: snap.session.model ?? null,
       totals: snap.session.totals ?? null,
       costUsd: snap.session.costUsd ?? null,
@@ -159,18 +163,18 @@ function formatStructuredSnapshot(snap, message) {
     quotaLog: snap.quotaLog,
     sessions: snap.sessions,
     config: {
-      language: snap.config.language ?? 'auto',
-      clock: snap.config.clock ?? 'auto',
+      language: oneOf(['en', 'fr'], snap.config.language),
+      clock: oneOf(['24h', '12h'], snap.config.clock),
       banner: typeof snap.config.banner === 'boolean' ? snap.config.banner : false,
       hidden: Boolean(snap.config.hidden),
-      ttlForced: snap.config.ttlForced ?? 'auto',
+      ttlForced: oneOf(['5m', '1h'], snap.config.ttlForced),
       // As logique.mjs resolved them (French names and aliases included), under the ids the panel's checkboxes use.
       segments: view.cfg.segments.map((seg) => ({ depot: 'repo', cout: 'cost' })[seg] ?? seg).join(','),
-      paceWarn: snap.config.paceWarn ?? view.cfg.rythme.attention,
-      paceAlert: snap.config.paceAlert ?? view.cfg.rythme.alerte,
-      quotaWarn: snap.config.quotaWarn ?? view.cfg.quota.attention,
-      quotaAlert: snap.config.quotaAlert ?? view.cfg.quota.alerte,
-      protectedBranches: snap.config.protectedBranches ?? view.cfg.branches.join(','),
+      paceWarn: percent(snap.config.paceWarn, view.cfg.rythme.attention),
+      paceAlert: percent(snap.config.paceAlert, view.cfg.rythme.alerte),
+      quotaWarn: percent(snap.config.quotaWarn, view.cfg.quota.attention),
+      quotaAlert: percent(snap.config.quotaAlert, view.cfg.quota.alerte),
+      protectedBranches: view.cfg.branches.join(','),
       quotaLog: Boolean(snap.config.quotaLog),
       quotaLogPath: snap.config.quotaLogPath ?? '',
     },
@@ -218,7 +222,15 @@ const AGY_HELP = {
   ].join('\n'),
 };
 
-function applyCommand(argsStr, dataDir) {
+function refusal(name, dataDir) {
+  const fr = lireConfig(loadUserConfig(dataDir), detectHostLocale()).langue === 'fr';
+  const hint = name === 'quotaLogPath' ? (fr
+    ? ' : chemin absolu ou ~/…, terminé par .jsonl, pas le fichier d\'un autre programme'
+    : ': absolute path or ~/…, ending in .jsonl, not another program\'s file') : '';
+  return fr ? `Valeur refusée pour ${name}${hint}. Rien n'est changé.` : `Invalid value for ${name}${hint}. Nothing was changed.`;
+}
+
+function applyCommand(argsStr, dataDir, homeDir = os.homedir()) {
   const raw = String(argsStr ?? '').trim();
   if (!raw) return { forceRefresh: false };
 
@@ -256,6 +268,9 @@ function applyCommand(argsStr, dataDir) {
     return { message: `Clock: ${cmd.clock}`, forceRefresh: false };
   }
   if (cmd.quotaLog !== undefined) {
+    if (cmd.quotaLog && readQuotaLogText(resolveAgyQuotaLogPath(loadUserConfig(dataDir).quotaLogPath, homeDir)) === undefined) {
+      return { message: refusal('quotaLogPath', dataDir), forceRefresh: false };
+    }
     saveUserConfig({ quotaLog: cmd.quotaLog }, dataDir);
     return {
       message: curCfg.langue === 'fr'
@@ -355,15 +370,17 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, s
 
     if (method === 'tools/call') {
       const name = params?.name;
-      const args = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+      const tool = TOOLS.find((t) => t.name === name);
+      const { values: args, bad } = tool ? checkArguments(tool.inputSchema, params?.arguments) : {};
+      const refuse = (field) => ({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: refusal(field, dataDir) }] } });
+      if (bad) return refuse(bad);
 
       if (name === 'sonar_open') {
-        const applied = applyCommand(args.args, dataDir);
+        const applied = applyCommand(args.args, dataDir, homeDir);
         const snap = await buildLiveSnapshot({
           conversationId: args.conversationId,
           cwd: args.cwd,
-          transcriptPath: args.transcriptPath,
-          forceRefresh: Boolean(args.forceRefresh || applied.forceRefresh),
+          forceRefresh: args.forceRefresh || applied.forceRefresh,
           skipUsageFetch,
           dataDir,
           homeDir,
@@ -384,7 +401,7 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, s
         const snap = await buildLiveSnapshot({
           conversationId: args.conversationId,
           cwd: args.cwd,
-          forceRefresh: Boolean(args.forceRefresh),
+          forceRefresh: args.forceRefresh,
           skipUsageFetch,
           dataDir,
           homeDir,
@@ -402,7 +419,8 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, s
 
       if (name === 'sonar_set_config') {
         const { conversationId, ...patch } = args;
-        if (patch.ttlForced === 'auto' || patch.ttlForced === '') patch.ttlForced = null;
+        if (patch.ttlForced === 'auto') patch.ttlForced = null;
+        if (patch.quotaLogPath?.trim() && readQuotaLogText(resolveAgyQuotaLogPath(patch.quotaLogPath, homeDir ?? os.homedir())) === undefined) return refuse('quotaLogPath');
         saveUserConfig(patch, dataDir);
         const snap = await buildLiveSnapshot({ conversationId, skipUsageFetch, dataDir, homeDir });
         const structured = formatStructuredSnapshot(snap);
@@ -432,7 +450,8 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, s
     return {
       jsonrpc: '2.0',
       id,
-      error: { code: -32603, message: String(err?.message ?? err) },
+      // The raw message often holds a local path.
+      error: { code: -32603, message: `Sonar internal error (${err?.code ?? err?.name ?? 'unknown'})` },
     };
   }
 }
