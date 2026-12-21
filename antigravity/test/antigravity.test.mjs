@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   TEINTES, buildSonarView, detectModelGroup, estimateSessionCost, gaugeColor,
@@ -15,6 +15,7 @@ import {
   parseStatusLineQuota, poolReadings, renderAnsiStatusLine, resolveAgyQuotaLogPath, selectActiveGroup,
 } from '../lib/agy-data.mjs';
 import { TAILLE_MAX_JOURNAL } from '../lib/logique.mjs';
+import { isSafeLogPath } from '../lib/settings.mjs';
 import {
   USAGE_FILE, buildLiveSnapshot, fetchAgyUsage, getGitRepoInfo, loadSessions, loadState, loadUserConfig, persistQuotaReadings, readQuotaLogHistory, saveState,
   saveUserConfig,
@@ -264,7 +265,9 @@ test('parseAgyCommand & resolveAgyQuotaLogPath', () => {
 
   assert.equal(resolveAgyQuotaLogPath('', '/Users/test'), '/Users/test/.gemini/sonar/quota-log.jsonl');
   assert.equal(resolveAgyQuotaLogPath('~/custom/q.jsonl', '/Users/test'), '/Users/test/custom/q.jsonl');
-  assert.equal(resolveAgyQuotaLogPath('/var/tmp/q.jsonl', '/Users/test'), '/var/tmp/q.jsonl');
+  assert.equal(resolveAgyQuotaLogPath('~\\custom\\q.jsonl', '/Users/test'), '/Users/test/custom/q.jsonl');
+  const absolute = process.platform === 'win32' ? 'D:/tmp/q.jsonl' : '/var/tmp/q.jsonl';
+  assert.equal(resolveAgyQuotaLogPath(absolute, '/Users/test'), absolute);
 });
 
 test('buildSonarView & renderAnsiStatusLine: footer-only, banner + footer, hidden, secondary groups', () => {
@@ -752,5 +755,279 @@ test('fetchAgyUsage: disables agy auto-updater without duplicate env keys and ca
     const cached = loadState(dir, USAGE_FILE);
     assert.equal(cached.usage.fetchedAt, T0);
     assert.equal(cached.usage.groups.length, 1);
+  });
+});
+
+const callTool = async (name, args, opts) => (await handleRpcMessage({
+  jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args },
+}, opts)).result;
+
+test('tool arguments: checked against the declared inputSchema (unknown keys dropped, wrong types refused, nothing saved)', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    saveUserConfig({ language: 'en' }, dir);
+    const refused = async (name, args, about) => {
+      const before = loadUserConfig(dir);
+      const res = await callTool(name, args, opts);
+      assert.equal(res.isError, true, JSON.stringify(args));
+      assert.match(res.content[0].text, about);
+      assert.deepEqual(loadUserConfig(dir), before);
+    };
+    await refused('sonar_open', { forceRefresh: 'false' }, /forceRefresh/);
+    await refused('sonar_open', { args: { banner: true } }, /args/);
+    await refused('sonar_snapshot', ['x'], /arguments/);
+    await refused('sonar_set_config', ['x', 'y'], /arguments/);
+    await refused('sonar_open', 'x', /arguments/);
+    assert.ok((await callTool('sonar_open', null, opts)).structuredContent);
+    await refused('sonar_set_config', { banner: 'false' }, /banner/);
+    await refused('sonar_set_config', { clock: '13h' }, /clock/);
+    await refused('sonar_set_config', { ttlForced: '2h' }, /ttlForced/);
+    for (const key of ['paceWarn', 'paceAlert', 'quotaWarn', 'quotaAlert']) {
+      for (const v of [-1, 101, '20']) await refused('sonar_set_config', { [key]: v }, new RegExp(`^Invalid value for ${key}\\.`));
+      for (const v of [0, 100, null]) assert.equal((await callTool('sonar_set_config', { [key]: v }, opts)).isError, undefined);
+      // Hand-edited, out of range: the value in use is shown.
+      saveUserConfig({ [key]: 101 }, dir);
+      assert.ok((await callTool('sonar_snapshot', {}, opts)).structuredContent.config[key] <= 90);
+      saveUserConfig({ [key]: null }, dir);
+    }
+    for (const v of ['5m', '1h', null]) assert.equal((await callTool('sonar_set_config', { ttlForced: v }, opts)).isError, undefined);
+    // One bad value refuses the whole call: half a change is never saved.
+    await refused('sonar_set_config', { banner: true, quotaWarn: 'x' }, /quotaWarn/);
+
+    // Models often send null for an optional argument: same as absent. Unknown and inherited names are dropped.
+    assert.ok((await callTool('sonar_open', { args: null, cwd: null, conversationId: null, forceRefresh: null, extra: 1 }, opts)).structuredContent);
+    const res = await callTool('sonar_set_config', JSON.parse('{"evil":1,"__proto__":{"x":1},"constructor":2,"banner":true,"hidden":null,"paceWarn":20}'), opts);
+    assert.deepEqual(loadUserConfig(dir), { language: 'en', banner: true, paceWarn: 20 });
+    // A valid value shows as saved, even while its pair is not consistent yet (20 > default alert).
+    assert.equal(res.structuredContent.config.paceWarn, 20);
+    // null resets the settings that declare it.
+    await callTool('sonar_set_config', { paceWarn: null, ttlForced: 'auto' }, opts);
+    assert.deepEqual(loadUserConfig(dir), { language: 'en', banner: true });
+
+    // Hand-edited nonsense is not shown as if it were in use.
+    saveUserConfig({ paceWarn: -5, quotaWarn: '80', clock: '13h', ttlForced: '2h', quotaLogPath: 'q.jsonl' }, dir);
+    const shown = (await callTool('sonar_snapshot', {}, opts)).structuredContent.config;
+    assert.deepEqual([shown.paceWarn, shown.quotaWarn, shown.clock, shown.ttlForced, shown.quotaLogPath], [5, 70, 'auto', 'auto', '']);
+
+    saveUserConfig({ protectedBranches: 'main, release' }, dir);
+    assert.equal((await callTool('sonar_snapshot', {}, opts)).structuredContent.config.protectedBranches, 'main,release');
+
+    // The message follows the panel's language.
+    saveUserConfig({ language: 'fr' }, dir);
+    assert.match((await callTool('sonar_set_config', { quotaLogPath: 'q.jsonl' }, opts)).content[0].text, /refusée pour quotaLogPath : chemin absolu/);
+  });
+});
+
+test('quotaLogPath: a relative, network or non-.jsonl path is refused, and never used from a hand-edited config.json', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    const bad = ['quota-log.jsonl', './q.jsonl', '../q.jsonl', '~q.jsonl', '//host/share/q.jsonl', '\\\\host\\share\\q.jsonl', '\\/host/q.jsonl', '~/notes.txt', '~', `${dir}/a\0.jsonl`];
+    for (const p of bad) {
+      assert.equal((await callTool('sonar_set_config', { quotaLogPath: p }, opts)).isError, true, p);
+      assert.equal(resolveAgyQuotaLogPath(p, '/Users/test'), '/Users/test/.gemini/sonar/quota-log.jsonl', p);
+    }
+    const good = ['', '~/logs/q.jsonl', path.join(dir, 'Q.JSONL')];
+    for (const p of good) assert.equal((await callTool('sonar_set_config', { quotaLogPath: p }, opts)).isError, undefined, p);
+
+    assert.equal(isSafeLogPath('//host/q.jsonl', 'linux'), false);
+    assert.equal(isSafeLogPath(' ~/q.jsonl '), true);
+    // What is absolute depends on the system.
+    for (const [p, win, posix] of [['/q.jsonl', false, true], ['\\q.jsonl', false, false], ['C:/q.jsonl', true, false], ['C:q.jsonl', false, false], ['C:/notes.txt:q.jsonl', false, false], ['~/notes.txt:q.jsonl', false, true]]) {
+      assert.deepEqual([isSafeLogPath(p, 'win32'), isSafeLogPath(p, 'linux')], [win, posix], p);
+    }
+
+    // The CLI status line runs in every repository the user visits: it must not leave a log there.
+    const repo = path.join(dir, 'repo');
+    fs.mkdirSync(repo);
+    const back = process.cwd();
+    process.chdir(repo);
+    try {
+      persistQuotaReadings([{ id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: 30, resetsAt: iso(T0 + H) }] }], T0,
+        { quotaLog: true, quotaLogPath: 'quota-log.jsonl' }, dir, dir);
+    } finally {
+      process.chdir(back);
+    }
+    assert.deepEqual(fs.readdirSync(repo), []);
+    assert.ok(fs.existsSync(path.join(dir, '.gemini', 'sonar', 'quota-log.jsonl')));
+  });
+});
+
+test('sonar_open: no transcript path from the model, and cwd only for a workspace the hooks recorded', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    const open = (await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, opts)).result.tools.find((t) => t.name === 'sonar_open');
+    assert.equal('transcriptPath' in open.inputSchema.properties, false);
+
+    const known = path.join(dir, 'known');
+    const second = path.join(dir, 'second');
+    const other = path.join(dir, 'other');
+    const older = path.join(dir, 'older');
+    for (const d of [known, second, other, older, path.join(known, 'nested')]) fs.mkdirSync(d);
+    for (const [d, branch] of [[second, 'known-branch'], [other, 'hidden-branch']]) spawnSync('git', ['init', '-q', '-b', branch], { cwd: d });
+    processHookPayload({ conversationId: 'c1', cwd: known, workspacePaths: [known, second], hookEventName: 'SessionStart' }, { dataDir: dir, homeDir: dir, now: T0 });
+    const used = async (cwd) => (await buildLiveSnapshot({ ...opts, cwd })).session.cwd;
+    assert.equal(await used(second), second);
+    assert.equal(await used(`${second}${path.sep}`), second);
+    // Known only from an older session, or recorded with no list of workspaces; a session without a folder is harmless.
+    processHookPayload({ conversationId: 'c2', cwd: older, hookEventName: 'Stop' }, { dataDir: dir, homeDir: dir, now: T0 - H });
+    processHookPayload({ conversationId: 'c1', cwd: known, workspacePaths: [known, second], hookEventName: 'Stop' }, { dataDir: dir, homeDir: dir, now: T0 });
+    processHookPayload({ conversationId: 'c3', hookEventName: 'Stop' }, { dataDir: dir, homeDir: dir, now: T0 - 2 * H });
+    processHookPayload({ conversationId: 'c1', cwd: known, workspacePaths: [known, second], hookEventName: 'Stop' }, { dataDir: dir, homeDir: dir, now: T0 });
+    assert.equal(await used(older), older);
+    assert.equal(await used(undefined), known);
+    // Anything else shows nothing, not the latest session's folder; a named conversation keeps its own.
+    for (const cwd of [other, path.join(known, 'nested'), '.', '//host/share', '\\\\host\\share']) {
+      assert.equal(await used(cwd), undefined, cwd);
+      assert.equal((await buildLiveSnapshot({ ...opts, cwd, conversationId: 'c2' })).session.cwd, older, cwd);
+    }
+    assert.equal(await used(second.toUpperCase()), process.platform === 'win32' ? second : undefined);
+
+    // Through both tools, with real repositories: the branch shows for a known workspace only.
+    for (const tool of ['sonar_open', 'sonar_snapshot']) {
+      assert.match(JSON.stringify((await callTool(tool, { cwd: second }, opts)).structuredContent.gauges), /known-branch/);
+      assert.doesNotMatch(JSON.stringify(await callTool(tool, { cwd: other }, opts)), /hidden-branch/);
+    }
+
+    // A transcript the model names is not read, and the answer lists no folder path.
+    const secret = path.join(dir, 'secret.jsonl');
+    fs.writeFileSync(secret, `${JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: iso(T0), model: 'claude-opus-5-5', input_tokens: 123456, output_tokens: 7 })}\n`);
+    const res = await callTool('sonar_open', { transcriptPath: secret, args: 'log on' }, opts);
+    assert.equal(res.structuredContent.quotaLog.path, '~/.gemini/sonar/quota-log.jsonl');
+    assert.equal(res.structuredContent.session.totals, null);
+    assert.deepEqual(res.structuredContent.sessions.map((s) => s.repoName), ['known', undefined, 'older']);
+    for (const d of [dir, dir.split(path.sep).join('/')]) assert.ok(!JSON.stringify(res).includes(JSON.stringify(d).slice(1, -1)));
+  });
+});
+
+test('lookups by model or pool name never reach inherited properties', () => {
+  // Same shape as `constructor` on a plain object, with values that would show if they were read.
+  const rates = Object.create({ inherited: { input: 3 } }, { mine: { value: { input: 3 }, enumerable: true } });
+  assert.equal(estimateSessionCost({ inherited: { input: 1e6 } }, rates), undefined);
+  assert.equal(estimateSessionCost({ mine: { input: 1e6 } }, rates).usd, 3);
+  const [reading] = poolReadings([{ id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: 42, resetsAt: iso(T0 + H) }] }], T0);
+  const gauges = (cachedReadings) => buildSonarView({ groups: [], cachedReadings }, T0, {}).allGauges.length;
+  assert.equal(gauges({ gemini: reading }), 1);
+  assert.equal(gauges(Object.create({ gemini: reading })), 0);
+});
+
+test('panel page: escapes text, ignores inherited notification names, shows a refused setting', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    saveUserConfig({ language: 'en' }, dir);
+    const page = (await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'ui://sonar/app.html' } }, opts)).result.contents[0].text;
+    const sent = [];
+    let onMessage;
+    const parent = { postMessage: (msg) => sent.push(msg) };
+    const input = { dataset: { cfgNum: 'paceWarn' }, value: '', addEventListener(type, fn) { this[type] = fn; } };
+    const root = { innerHTML: '', querySelectorAll: (sel) => (sel === '[data-cfg-num]' ? [input] : []) };
+    vm.runInNewContext(page.match(/<script>([\s\S]*)<\/script>/)[1], {
+      window: { parent, addEventListener: (type, fn) => { onMessage = fn; } },
+      document: { getElementById: (id) => (id === 'root' ? root : null) },
+      setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0,
+    });
+    const deliver = async (data) => {
+      onMessage({ source: parent, data: { jsonrpc: '2.0', ...data } });
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    for (const method of ['__proto__', 'constructor', 'toString']) await deliver({ method, params: {} });
+
+    const { structuredContent } = await callTool('sonar_snapshot', {}, opts);
+    const evil = `"'><img src=x>`;
+    const gauge = { cle: 'five_hour', etiquette: evil, valeur: evil, detail: evil, niveau: 'ok', part: 0.5, color: evil };
+    await deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: { ...structuredContent, gauges: [gauge], message: evil } } });
+    assert.match(root.innerHTML, /fill="&quot;&#39;&gt;&lt;img/);
+    assert.doesNotMatch(root.innerHTML, /<img|"'>/);
+
+    // An emptied number field means "default", not 0.
+    input.change();
+    assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1).params)), { name: 'sonar_set_config', arguments: { paceWarn: null } });
+    await deliver({ id: sent.at(-1).id, result: { isError: true, content: [{ type: 'text', text: 'Refused <b>value</b>' }] } });
+    assert.match(root.innerHTML, /Refused &lt;b&gt;value/);
+    input.change();
+    await deliver({ id: sent.at(-1).id, error: { code: -32602, message: 'Refused by host' } });
+    assert.match(root.innerHTML, /Refused by host/);
+  });
+});
+
+test('quota log: another program\'s .jsonl is neither appended to nor rotated, and cannot be chosen', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    const groups = [{ id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: 30, resetsAt: iso(T0 + H) }] }];
+    const target = path.join(dir, 'log.jsonl');
+    fs.mkdirSync(path.join(dir, 'folder.jsonl'));
+    const persist = () => persistQuotaReadings(groups, T0, { quotaLog: true, quotaLogPath: target }, dir, dir);
+    const foreign = `${JSON.stringify({ type: 'USER_INPUT', text: 'x'.repeat(100) })}\n`;
+    for (const text of [foreign, foreign.repeat(Math.ceil(TAILLE_MAX_JOURNAL / foreign.length) + 1)]) {
+      fs.writeFileSync(target, text);
+      assert.equal(persist().written, false);
+      assert.equal(fs.readFileSync(target, 'utf8'), text);
+      assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith('log.')), ['log.jsonl']);
+    }
+    assert.equal((await callTool('sonar_set_config', { quotaLogPath: target }, opts)).isError, true);
+    // Already in config.json: turning the log on says why nothing would be written.
+    saveUserConfig({ language: 'en', quotaLogPath: target }, dir);
+    assert.match((await callTool('sonar_open', { args: 'log on' }, opts)).structuredContent.message, /^Invalid value for quotaLogPath/);
+    assert.equal(loadUserConfig(dir).quotaLog, undefined);
+    // Present but unreadable (here a folder): left alone.
+    assert.equal(persistQuotaReadings(groups, T0, { quotaLog: true, quotaLogPath: path.join(dir, 'folder.jsonl') }, dir, dir).written, false);
+    // Claude's own log, or one whose last line was cut by an interrupted write, is still a quota log.
+    const reading = JSON.stringify({ ts: iso(T0 - H), five_hour: { pct: 1 } });
+    for (const text of ['', `${reading}\n`, `\uFEFF${reading}\n`, `${reading}\n{"ts":"20`, '{"ts":"2026-12-2']) {
+      fs.writeFileSync(target, text);
+      assert.equal(persist().written, true, text);
+      assert.ok(fs.readFileSync(target, 'utf8').startsWith(text));
+    }
+    const chosen = await callTool('sonar_set_config', { quotaLogPath: target }, opts);
+    assert.equal(chosen.structuredContent.config.quotaLogPath, '~/log.jsonl');
+  });
+});
+
+test('answers hold no local path: internal error, usage error stored by an older version', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    saveState({ lastUsageError: `Command failed: ${path.join(dir, 'agy.exe')} usage --json` }, dir, USAGE_FILE);
+    assert.equal((await callTool('sonar_snapshot', {}, opts)).structuredContent.usage.error, 'agy usage failed');
+    // A failing agy: neither its command line nor its folder comes back. force: true is what reaches it here.
+    const back = process.env.SONAR_AGY_BIN;
+    process.env.SONAR_AGY_BIN = path.join(dir, 'no-such-agy');
+    try {
+      saveState({ lastUsageError: undefined, usage: { groups: [{ id: 'gemini', name: 'g', quotas: [{ kind: 'five_hour', percentUsed: 1 }] }], fetchedAt: Date.now() } }, dir, USAGE_FILE);
+      const live = { ...opts, skipUsageFetch: false };
+      assert.equal((await callTool('sonar_open', {}, live)).structuredContent.usage.error, undefined);
+      assert.equal((await callTool('sonar_open', { forceRefresh: true }, live)).structuredContent.usage.error, 'agy CLI not found');
+    } finally {
+      if (back === undefined) delete process.env.SONAR_AGY_BIN;
+      else process.env.SONAR_AGY_BIN = back;
+    }
+    const failing = (props) => fetchAgyUsage({ force: true, dataDir: dir, runExec: async () => { throw Object.assign(new Error(`Command failed: ${dir}`), props); } });
+    assert.equal((await failing({ code: 1 })).error, 'agy usage failed (1)');
+    assert.equal((await failing({ killed: true })).error, 'agy usage timed out');
+
+    fs.mkdirSync(path.join(dir, 'config.json'));
+    const res = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sonar_open', arguments: { args: 'hide' } } }, opts);
+    assert.match(res.error.message, /^Sonar internal error \(\w+\)$/);
+  });
+});
+
+test('status line: control characters in outside names never reach the terminal', () => {
+  const view = buildSonarView({ groups: [{ id: 'x', name: 'x', quotas: [{ kind: '\x1b]0;pwn\x07', percentUsed: 10 }] }], bannerOverride: true }, T0, {});
+  for (const color of [true, false]) {
+    // Sonar's own colour codes aside, only the line break is left.
+    const out = renderAnsiStatusLine(view, { color }).replace(/\x1b\[[\d;]*m/g, '');
+    assert.match(out, /pwn/);
+    assert.doesNotMatch(out, /[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
+  }
+});
+
+test('git is never taken from the workspace folder (Windows looks there first)', async () => {
+  await withTempDir(async (dir) => {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== 'nodefaultcurrentdirectoryinexepath'));
+    const run = (cmd, args) => spawnSync(cmd, args, { cwd: dir, env: { ...env, SONAR_DATA_DIR: dir }, encoding: 'utf8' });
+    assert.equal(run('git', ['init', '-q', '-b', 'main']).status, 0);
+    // A harmless Windows program under git's name: it knows none of git's options, so no branch would come back.
+    if (process.platform === 'win32') fs.copyFileSync(path.join(process.env.SystemRoot, 'System32', 'whoami.exe'), path.join(dir, 'git.exe'));
+    const url = pathToFileURL(path.join(REPO_ROOT, 'antigravity/lib/runtime.mjs')).href;
+    const child = run(process.execPath, ['--input-type=module', '-e', `import { getGitRepoInfo } from '${url}'; console.log((await getGitRepoInfo(process.cwd()))?.branche);`]);
+    assert.equal(child.stdout.trim(), 'main', child.stderr);
   });
 });

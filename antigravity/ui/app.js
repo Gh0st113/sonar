@@ -126,7 +126,8 @@ function esc(s) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function fmtNum(n) {
@@ -150,7 +151,7 @@ function fmtTime(ms, clock) {
 function buildGaugeSvg(el) {
   if (el.part === undefined || el.part === null) return '';
   const wPct = (x) => Math.round(1000 * Math.min(1, Math.max(0, x))) / 10;
-  const rect = (w, fill, extra = '') => `<rect y="1" width="${w}%" height="6" rx="3" fill="${fill}"${extra}/>`;
+  const rect = (w, fill, extra = '') => `<rect y="1" width="${w}%" height="6" rx="3" fill="${esc(fill)}"${extra}/>`;
   const usage = wPct(el.part);
   const col = el.color;
   let bars = [];
@@ -434,11 +435,15 @@ async function saveConfig(patch) {
         ...(selectedConversationId ? { conversationId: selectedConversationId } : {}),
       },
     });
-    if (res?.structuredContent) {
-      state = res.structuredContent;
-      render();
-    }
-  } catch { /* ignore */ }
+    if (res?.structuredContent) state = res.structuredContent;
+    // Refused value: say why and put the saved one back in the field.
+    else if (res?.isError && state) state = { ...state, message: res.content?.[0]?.text };
+    render();
+  } catch (err) {
+    // Some hosts turn a refusal into a protocol error.
+    if (state) state = { ...state, message: err.message };
+    render();
+  }
 }
 
 function wireEvents() {
@@ -465,8 +470,8 @@ function wireEvents() {
   }
   for (const el of root.querySelectorAll('[data-cfg-num]')) {
     el.addEventListener('change', () => {
-      const n = Number(el.value);
-      if (Number.isFinite(n)) void saveConfig({ [el.dataset.cfgNum]: n });
+      // Emptied field: back to the default value.
+      void saveConfig({ [el.dataset.cfgNum]: el.value === '' ? null : Number(el.value) });
     });
   }
   for (const el of root.querySelectorAll('[data-cfg-bool]')) {
@@ -516,7 +521,7 @@ window.addEventListener('message', (event) => {
   const msg = event.data;
   if (event.source !== window.parent || msg?.jsonrpc !== '2.0') return;
   if (msg.method) {
-    if (msg.id === undefined) NOTIFICATIONS[msg.method]?.(msg.params ?? {});
+    if (msg.id === undefined) { if (Object.hasOwn(NOTIFICATIONS, msg.method)) NOTIFICATIONS[msg.method](msg.params ?? {}); }
     // Requests from the host: ping and teardown only need an empty answer.
     else if (msg.method === 'ping' || msg.method === 'ui/resource-teardown') post({ id: msg.id, result: {} });
     else post({ id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } });

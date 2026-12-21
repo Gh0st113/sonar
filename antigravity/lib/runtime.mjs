@@ -21,11 +21,16 @@ import {
   cheminArchive, langueHote, lireConfig, lireStatut, localeSysteme, nomDepot,
 } from './logique.mjs';
 import {
-  buildSonarView, detectModelGroup, estimateSessionCost, majJournalPools, parseAgyTranscript, parseAgyUsage, poolReadings,
+  buildSonarView, detectModelGroup, estimateSessionCost, isQuotaLogText, majJournalPools, own, parseAgyTranscript, parseAgyUsage, poolReadings,
   resolveAgyQuotaLogPath, selectActiveGroup,
 } from './agy-data.mjs';
+import { isSafeLogPath } from './settings.mjs';
 
 const execFileAsync = promisify(execFile);
+
+// Windows looks for `git` in the working folder before PATH: a repository holding its own git.exe would get it run.
+// This variable, read by Windows when a program is started, turns that off (no effect elsewhere).
+process.env.NoDefaultCurrentDirectoryInExePath = '1';
 
 const GIT_TIMEOUT_MS = 3_000;
 const GIT_CACHE_MS = 5_000;
@@ -405,7 +410,8 @@ export async function fetchAgyUsage({
       }
       return st.usage ? { ...st.usage, fromCache: true } : undefined;
     } catch (err) {
-      const msg = err?.code === 'ENOENT' ? 'agy CLI not found' : String(err?.message ?? err).slice(0, 160);
+      // The panel shows this and the model may read it: no command line, which holds the user's folder.
+      const msg = err?.code === 'ENOENT' ? 'agy CLI not found' : err?.killed ? 'agy usage timed out' : `agy usage failed (${err?.code ?? err?.name ?? 'error'})`;
       saveState((cur) => ({ ...cur, lastUsageError: msg }), dataDir, USAGE_FILE);
       return st.usage ? { ...st.usage, fromCache: true, error: msg } : { groups: [], fetchedAt: undefined, error: msg };
     } finally {
@@ -415,6 +421,14 @@ export async function fetchAgyUsage({
 
   inFlightUsage = run;
   return run;
+}
+
+// The text of the quota log ('' when the file does not exist yet), or undefined when sonar must not write there:
+// unreadable, or another program's file.
+export function readQuotaLogText(logPath) {
+  const text = readTextFile(logPath);
+  if (text === undefined) return fs.existsSync(logPath) ? undefined : '';
+  return isQuotaLogText(text) ? text : undefined;
 }
 
 // Records one reading per quota pool: `cachedReadings[pool]` in state.json for cold-session fallback (`≥`), and, when
@@ -435,7 +449,9 @@ export function persistQuotaReadings(groups, now, rawConfig, dataDir = getDataDi
   if (!logPath) return { readings };
 
   try {
-    const updated = majJournalPools(readTextFile(logPath) ?? '', readings);
+    const text = readQuotaLogText(logPath);
+    if (text === undefined) return { readings, logPath, written: false };
+    const updated = majJournalPools(text, readings);
     if (!updated) return { readings, logPath, written: false };
     ensureDir(path.dirname(logPath));
     if (updated.archive !== undefined) {
@@ -472,11 +488,20 @@ export function readQuotaLogHistory(rawConfig, limit = 40, homeDir = os.homedir(
   }
 }
 
+// The recorded workspace equal to `cwd`, else undefined. The model may name a folder, but `git status` runs the filter
+// programs set in a repository's own config: only folders the user opened in Antigravity (seen by the hooks) are used.
+function knownWorkspace(cwd, sessions) {
+  if (!cwd) return undefined;
+  const norm = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+  const wanted = norm(cwd);
+  return sessions.flatMap((s) => [s.cwd, ...(Array.isArray(s.workspacePaths) ? s.workspacePaths : [])])
+    .find((p) => typeof p === 'string' && p && norm(p) === wanted);
+}
+
 // Builds a full telemetry snapshot for the MCP App UI and /sonar command.
 export async function buildLiveSnapshot({
   conversationId,
   cwd,
-  transcriptPath,
   forceRefresh = false,
   skipUsageFetch = false,
   dataDir = getDataDir(),
@@ -492,13 +517,15 @@ export async function buildLiveSnapshot({
   let session = conversationId
     ? sessions.find((s) => s.conversationId === conversationId)
     : sessions[0];
-  if (!session && !conversationId && !transcriptPath) {
+  if (!session && !conversationId) {
     const discovered = discoverLatestTranscript(homeDir);
     if (discovered) session = discovered;
   }
 
-  const resolvedTranscript = transcriptPath || session?.transcriptPath || (conversationId ? findTranscriptBySessionId(conversationId, homeDir) : undefined);
-  const resolvedCwd = cwd || session?.cwd || session?.workspacePaths?.[0];
+  const resolvedTranscript = session?.transcriptPath || (conversationId ? findTranscriptBySessionId(conversationId, homeDir) : undefined);
+  // A folder that is not a known workspace shows no branch at all, unless the conversation is named: the latest session's
+  // folder could be another repository.
+  const resolvedCwd = knownWorkspace(cwd, sessions) || (cwd && !conversationId ? undefined : session?.cwd || session?.workspacePaths?.[0]);
 
   const [usage, repo] = await Promise.all([
     skipUsageFetch
@@ -516,7 +543,7 @@ export async function buildLiveSnapshot({
   // Save only the pools whose kept reading is older than this fetch: the CLI status line saves its own readings, and a
   // cached fetch must not put older figures back over them.
   const kept = loadState(dataDir).cachedReadings ?? {};
-  const older = usage?.fetchedAt ? groups.filter((g) => !(Date.parse(kept[g.id]?.ts ?? '') >= usage.fetchedAt)) : [];
+  const older = usage?.fetchedAt ? groups.filter((g) => !(Date.parse(own(kept, g.id)?.ts ?? '') >= usage.fetchedAt)) : [];
   if (older.length) persistQuotaReadings(older, usage.fetchedAt, rawConfig, dataDir, homeDir);
 
   const state = loadState(dataDir);
@@ -542,11 +569,20 @@ export async function buildLiveSnapshot({
   }, now, rawConfig, locale);
 
   const history = readQuotaLogHistory(rawConfig, 30, homeDir, pool);
+  // Shown in the panel and in the answer to the model: `~` instead of the user's folder.
+  const short = (p) => {
+    if (typeof p !== 'string') return p;
+    const home = `${homeDir.split(path.sep).join('/').replace(/\/+$/, '')}/`;
+    const full = p.trim().split(path.sep).join('/');
+    const same = process.platform === 'win32' ? full.toLowerCase().startsWith(home.toLowerCase()) : full.startsWith(home);
+    return same ? `~/${full.slice(home.length)}` : p;
+  };
+  const usageError = usage?.error ?? loadState(dataDir, USAGE_FILE).lastUsageError;
 
   return {
     now,
     locale,
-    config: rawConfig,
+    config: { ...rawConfig, quotaLogPath: isSafeLogPath(rawConfig.quotaLogPath) ? short(rawConfig.quotaLogPath) : '' },
     view,
     session: {
       conversationId: session?.conversationId ?? conversationId,
@@ -560,12 +596,12 @@ export async function buildLiveSnapshot({
     usage: {
       fetchedAt: usage?.fetchedAt,
       fromCache: Boolean(usage?.fromCache),
-      error: usage?.error ?? loadState(dataDir, USAGE_FILE).lastUsageError,
+      // 0.10.0 stored the full command line, with the user's folder.
+      error: usageError && !/^agy /.test(usageError) ? 'agy usage failed' : usageError,
     },
-    quotaLog: history,
+    quotaLog: { ...history, path: short(history.path) },
     sessions: sessions.slice(0, 8).map((s) => ({
       conversationId: s.conversationId,
-      cwd: s.cwd,
       repoName: s.cwd ? path.basename(s.cwd) : undefined,
       modelName: s.modelName,
       updatedAt: s.updatedAt,
