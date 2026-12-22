@@ -14,7 +14,7 @@ svg{display:block;width:100%;height:8px}
 .plus{color:#c3c2b7;font-size:20px;margin-right:14px}
 .micro{margin-left:auto;width:auto;height:18px}
 .pied{display:flex;justify-content:flex-end;column-gap:14px;padding:8px 10px 2px;font-size:12px}
-.dim{color:#7d7b73}.orange{color:#e0913a}
+.dim{color:#7d7b73}
 .etats{display:grid;grid-template-columns:1fr auto;column-gap:18px;row-gap:9px;align-items:center;padding:6px 6px 4px}
 .pane{background:#262624;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;row-gap:12px}
 .titre{display:flex;justify-content:space-between;font-weight:700;font-size:14px}
@@ -54,8 +54,8 @@ const VUES = {
     ${jauge(t.h5, t.p(53), C.alerte, t.r5, barre(53, 27, C.alerte))}
     ${jauge(t.sem, t.p(22), C.marge, t.rs, barre(22, 40, C.marge))}
     ${jauge(t.cache, t.chaud, C.cache, t.rc, barre(70, undefined, C.cache))}
-  </div>${saisie}<div class="pied"><span>${t.cout} · ⎇ <span class="orange">main</span></span>${natifs}</div>`,
-  pied: () => `${saisie}<div class="pied"><span>🔥 ${t.cout2} · ⎇ <span class="orange">main</span></span>${natifs}</div>`,
+  </div>${saisie}<div class="pied"><span>${t.cout}</span>${natifs}</div>`,
+  pied: () => `${saisie}<div class="pied"><span>🔥 ${t.cout2}</span>${natifs}</div>`,
   barres: () => `<div class="etats">
     ${barre(22, 40, C.marge)}<span><b style="color:${C.marge}">${t.marge}</b></span>
     ${barre(48, 38, C.avance)}<span><b style="color:${C.avance}">${t.avance}</b></span>

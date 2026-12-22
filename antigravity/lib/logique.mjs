@@ -51,7 +51,7 @@ const TEXTES = {
       'Seuils, langue, segments, branches : réglages du plugin (pluginConfigs["sonar@sonar-mods"] dans settings.json).',
     ].join('\n'),
     etat: (bandeau, ttl, force) => `Sonar : pied${bandeau ? ' + bandeau' : ''}, durée du cache ${ttl ?? 'inconnue'}${force ? ' (forcée)' : ''}.`,
-    bandeauOui: 'Bandeau affiché : quotas et cache au-dessus de la saisie, coût et branche au pied.',
+    bandeauOui: 'Bandeau affiché : quotas et cache au-dessus de la saisie, le reste au pied.',
     bandeauNon: 'Bandeau retiré : le pied seul.',
     bandeauFerme: 'Bandeau retiré. /sonar bandeau pour le rouvrir.',
     ttlAuto: 'Durée du cache : déduite des réponses.',
@@ -81,7 +81,7 @@ const TEXTES = {
       'Thresholds, language, segments, branches: plugin options (pluginConfigs["sonar@sonar-mods"] in settings.json).',
     ].join('\n'),
     etat: (bandeau, ttl, force) => `Sonar: footer${bandeau ? ' + banner' : ''}, cache lifetime ${ttl ?? 'unknown'}${force ? ' (forced)' : ''}.`,
-    bandeauOui: 'Banner shown: limits and cache above the prompt, cost and branch in the footer.',
+    bandeauOui: 'Banner shown: limits and cache above the prompt, the rest in the footer.',
     bandeauNon: 'Banner removed: footer only.',
     bandeauFerme: 'Banner removed. /sonar banner to bring it back.',
     ttlAuto: 'Cache lifetime: inferred from responses.',
@@ -277,12 +277,13 @@ const valeurQuota = (r, t, cfg) => (r.remis ? t.remis : r.epuise ? t.epuise : pc
 //   1. l'icône du cache collée au coût de la session : 🔥 chaud, ❄️ froid (orange), ❔ incertain (orange), puis le
 //      montant (`🔥 2,40 $`) ; pas d'icône si l'état du cache est inconnu, pas de montant si le coût l'est ;
 //      bandeau actif (`sansCache`) : le cache est dans le bandeau, le pied n'a que le montant ;
-//   2. la branche, raccourcie (brancheCourte) : `⎇ master` ; orange sur une branche protégée ; rien hors dépôt.
+//   2. la branche, raccourcie (brancheCourte) : `⎇ master` ; orange sur une branche protégée ; rien hors dépôt,
+//      ni sur le bureau (`sansDepot`) : l'appli y montre déjà la branche.
 // Les limites (5 h, semaine) n'y sont jamais : bandeau, panneau et /sonar.
 // Chacun { cle, etiquette, valeur, niveau } ; l'étiquette peut être vide.
 export const SEP_PIED = ' · ';
 const ICONES = { chaud: '🔥', froid: '❄️', incertain: '❔' };
-export function elementsPied(d, maintenant, cfg = DEFAUTS, { sansCache = false } = {}) {
+export function elementsPied(d, maintenant, cfg = DEFAUTS, { sansCache = false, sansDepot = false } = {}) {
   const t = textes(cfg.langue);
   const actif = (k) => cfg.segments.includes(k);
   const e = [];
@@ -294,7 +295,7 @@ export function elementsPied(d, maintenant, cfg = DEFAUTS, { sansCache = false }
   } else if (cout) {
     e.push({ cle: 'cout', etiquette: '', valeur: cout, niveau: 'ok' });
   }
-  if (actif('depot') && d.depot?.nom) {
+  if (actif('depot') && !sansDepot && d.depot?.nom) {
     const b = d.depot.detachee ? t.detacheeCourt : brancheCourte(d.depot.branche);
     if (b) e.push({ cle: 'depot', etiquette: '⎇', valeur: b, niveau: protegee(d.depot, cfg) ? 'attention' : 'ok' });
   }

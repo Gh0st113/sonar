@@ -40,37 +40,56 @@ const PANNEAU = {
 // Le « moteur » sous le mod : ce que le test répond à ses appels, et le dessin par défaut de chaque composant.
 // `panneau` : ce que répond $.ui.open (placé ou non).
 // `tail` : ce que répond `tail -c` (Linux, macOS) ; absent, tail est introuvable (Windows). `argvTail` : son dernier appel.
+// `surfaces` : où la session s'affiche (bureau et terminal par défaut). `gitLances` : nombre de `git status`. `ouverts` : ce que répond $.ui.panes.
+// `gitLent` : git répond après 20 ms. `gitCasse` : git tombe en panne en cours de test.
 // `store` : ce que le store du mod contient déjà (choix d'une version d'avant). `statuts` : appels à $.ui.status.
 let argvTail: string[] = []
 let statuts = 0
+let gitLances = 0
+let gitCasse = false
+let ouverts: { id: string }[] = []
 // `storeLibre` : pas de store simulé, le test branche le sien.
-function moteur(on: On, opts: { git?: 'ok' | 'main' | 'panne' | 'hors-depot'; panneau?: boolean; tail?: string; store?: Record<string, unknown>; storeLibre?: boolean } = {}) {
+function moteur(on: On, opts: { git?: 'ok' | 'main' | 'panne' | 'hors-depot'; panneau?: boolean; tail?: string; store?: Record<string, unknown>; storeLibre?: boolean; surfaces?: ('desktop' | 'terminal')[] | 'panne'; gitLent?: boolean } = {}) {
   const horloge = mock.clock(on, { now: T0 })
   // Remis à zéro : un appel d'un test précédent ne doit pas passer pour celui du test en cours.
   argvTail = []
   statuts = 0
+  gitLances = 0
+  ouverts = []
+  gitCasse = false
+  on('session.surfaces', () => {
+    if (opts.surfaces === 'panne') throw new Error('inconnu de ce moteur')
+    return { value: opts.surfaces ?? ['terminal', 'desktop'] }
+  })
+  on('ui.panes' as never, (() => ({ value: ouverts })) as never)
   if (!opts.storeLibre) mock.store(on, opts.store)
   on('command.register', () => ({ value: { command: 'sonar' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: { startedAt: T0, context: { window: 200_000 }, rateLimits: [] } }))
   on('session.repo', () => ({ value: opts.git === 'hors-depot' ? null : { root: 'C:/Code/projet-a', remote: 'git@github.com:octo/projet-a.git', internal: false, name: null } }))
-  on('process.run', (_, e) => {
+  on('process.run', async (_, e) => {
     if (e.argv[0] === 'tail') {
       argvTail = [...e.argv]
       if (opts.tail === undefined) throw new Error('tail introuvable')
       return { value: { exitCode: 0, stdout: opts.tail, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
-    if (opts.git === 'panne') throw new Error('git introuvable')
+    gitLances++
+    if (opts.gitLent) await new Promise(r => setTimeout(r, 20))
+    if (opts.git === 'panne' || gitCasse) throw new Error('git introuvable')
     const tete = opts.git === 'main' ? '## main...origin/main' : '## feat/x...origin/feat/x'
     return { value: { exitCode: 0, stdout: `${tete}\n M a.js\n?? b.js\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('session.end', () => ({ sessionId: 's1' }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
   on('ui.status', () => {
     statuts++
     return { value: undefined }
   })
-  on('ui.open', () => ({ value: opts.panneau ? { isPlaced: true } : { isPlaced: false, reason: 'pas de surface' } }))
+  on('ui.open', (_, e) => {
+    if (opts.panneau) ouverts = [{ id: e.id }]
+    return { value: opts.panneau ? { isPlaced: true } : { isPlaced: false, reason: 'pas de surface' } }
+  })
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)
     if (e.component === 'SessionMode') return <Text>{(e.props as { modes: string[] }).modes.join(' & ') || '(rien)'}</Text>
@@ -108,23 +127,26 @@ async function pied($: Moteur, surface: 'terminal' | 'desktop', modes: string[] 
   return t === '(rien)' ? '' : t
 }
 
-test('pied (défaut) : cas normal = coût et branche, ni semaine, ni contexte, ni % des 5 h', FR, async ($, on) => {
+test('pied (défaut) : cas normal = coût, et la branche hors du bureau (l’appli l’y montre), ni semaine, ni contexte, ni % des 5 h', FR, async ($, on) => {
   moteur(on)
   await demarrer($)
   expect(await pied($, 'terminal')).toBe('1,23 $ · ⎇ x')
-  expect(await pied($, 'desktop')).toBe('1,23 $ · ⎇ x')
+  expect(await pied($, 'desktop')).toBe('1,23 $')
   // Sur le bureau, notre dessin remplace celui du moteur : un mode natif reste devant.
-  expect(await pied($, 'desktop', ['focus'])).toBe('focus & 1,23 $ · ⎇ x')
+  expect(await pied($, 'desktop', ['focus'])).toBe('focus & 1,23 $')
 })
 
-test('pied : branche protégée en orange, les limites (5 h, semaine) jamais même en alerte', FR, async ($, on) => {
+test('branche protégée : jamais au pied du bureau, en orange dans le panneau ; les limites (5 h, semaine) jamais au pied, même en alerte', FR, async ($, on) => {
   moteur(on, { git: 'main' })
   await demarrer($)
   const calme = await $.ui.mount({ ...PIED, surface: 'desktop' })
-  expect((await calme.find({ type: 'Text' }))?.text).toBe('1,23 $ · ⎇ main')
-  expect((await calme.find({ type: 'Text', text: /^1,23 \$$/ }))?.props.color).toBeUndefined()
-  expect((await calme.find({ type: 'Text', text: /^main$/ }))?.props.color).toBe('warning')
+  expect((await calme.find({ type: 'Text' }))?.text).toBe('1,23 $')
+  // Rien d'orange au pied quand tout va bien.
+  expect((await calme.findAll({ type: 'Text' })).map(t => t.props.color).filter(Boolean)).toEqual([])
   await calme.unmount()
+  const panneau = await $.ui.mount({ ...PANNEAU, surface: 'desktop' })
+  expect((await panneau.find({ type: 'Text', text: /^main$/ }))?.props.color).toBe('warning')
+  await panneau.unmount()
   // 5 h : 3 h écoulées sur 5, 80 % utilisés = 20 points d'avance ; semaine à 95 % : ni l'une ni l'autre au pied.
   await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 80 }, { ...QUOTAS[1]!, percentUsed: 95 }] })
   expect(await pied($, 'terminal')).toBe('1,23 $ · ⎇ main')
@@ -214,19 +236,20 @@ test('cache : la réponse du fil principal compte, celle d’un sous-agent non ;
   for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', messageCount: 3 })) { /* rien */ }
   for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'claude-haiku-5-5', messageCount: 1, agentId: 'a1' })) { /* rien */ }
   // Cache chaud : 🔥 devant le coût ; le détail (durée de vie encore inconnue : « au moins ») dans /sonar.
-  expect(await pied($, 'desktop')).toBe('🔥 1,23 $ · ⎇ x')
+  expect(await pied($, 'desktop')).toBe('🔥 1,23 $')
   expect(await commande($, '')).toMatch(/Cache chaud \(92 % relu, au moins jusqu'à \d\d:\d\d\)/)
   await horloge.advance(H + 60_000)
   // Froid : ❄️, en orange.
-  expect(await pied($, 'desktop')).toBe('❄️ 1,23 $ · ⎇ x')
+  expect(await pied($, 'desktop')).toBe('❄️ 1,23 $')
   expect(await pied($, 'terminal')).toBe('❄️ 1,23 $ · ⎇ x')
   const ui = await $.ui.mount({ ...PIED, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /^❄️ 1,23 \$$/ }))?.props.color).toBe('warning')
+  // Le cadre, puis la valeur, seule à porter la couleur.
+  expect((await ui.findAll({ type: 'Text', text: /^❄️ 1,23 \$$/ })).map(t => t.props.color).filter(Boolean)).toEqual(['warning'])
   await ui.unmount()
   expect(await commande($, '')).toContain('Cache froid')
-  // Bandeau actif : le cache y passe, le pied garde coût et branche sans l'icône ; retiré, l'icône revient.
-  expect(await commande($, 'bandeau')).toBe('Bandeau affiché : quotas et cache au-dessus de la saisie, coût et branche au pied.')
-  expect(await pied($, 'desktop')).toBe('1,23 $ · ⎇ x')
+  // Bandeau actif : le cache y passe, le pied garde le reste sans l'icône ; retiré, l'icône revient.
+  expect(await commande($, 'bandeau')).toBe('Bandeau affiché : quotas et cache au-dessus de la saisie, le reste au pied.')
+  expect(await pied($, 'desktop')).toBe('1,23 $')
   expect(await pied($, 'terminal')).toBe('1,23 $ · ⎇ x')
   const haut = await $.ui.mount({ ...BANDEAU, surface: 'terminal' })
   expect((await haut.find({ type: 'Text', text: /^Limite 5 h/ }))?.text).toMatch(/ {3}Cache froid$/)
@@ -241,7 +264,7 @@ test('cache : la réponse du fil principal compte, celle d’un sous-agent non ;
   expect(colonnes).toHaveLength(3)
   expect(svgs[2]!.source).not.toMatch(/#5b8def|mask/)
   expect(await commande($, 'bandeau off')).toBe('Bandeau retiré : le pied seul.')
-  expect(await pied($, 'desktop')).toBe('❄️ 1,23 $ · ⎇ x')
+  expect(await pied($, 'desktop')).toBe('❄️ 1,23 $')
 })
 
 // Journal local d'une session, tel que Claude Code l'écrit : une ligne JSON par événement.
@@ -401,7 +424,7 @@ test('fiche de Claude Desktop d’une autre session : rien', FR, async ($, on) =
   expect(await pied($, 'desktop')).toBe('1,23 $')
 })
 
-test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal, le pied garde coût et branche ; masquer puis afficher, bandeau off', FR, async ($, on) => {
+test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal, le pied garde le reste ; masquer puis afficher, bandeau off', FR, async ($, on) => {
   moteur(on)
   await demarrer($)
   // Semaine très en avance : alerte.
@@ -440,7 +463,7 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   // Branche et coût sont au pied, plus dans le bandeau.
   expect(await bureau.find({ type: 'Text', text: /branche|coût|1,23/ })).toBeUndefined()
   await bureau.unmount()
-  expect(await pied($, 'desktop')).toBe('1,23 $ · ⎇ x')
+  expect(await pied($, 'desktop')).toBe('1,23 $')
   // Usage devant sans alerte (5 h : 65 % pour 60 % écoulé, sous les seuils) : orange, jamais rouge ni vert.
   await $.session.measure({ ...MESURE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 65 }, QUOTAS[1]!] })
   const avance = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
@@ -491,16 +514,16 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   const remis = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
   expect(await remis.find({ type: 'Text', text: /Semaine/ })).toBeDefined()
   await remis.unmount()
-  expect(await pied($, 'desktop')).toBe('1,23 $ · ⎇ x')
+  expect(await pied($, 'desktop')).toBe('1,23 $')
   // Bandeau retiré : la zone revient au moteur, le pied reste ; « bandeau » pendant un masquage réaffiche tout.
   await commande($, 'bandeau off')
   const retire = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
   expect((await retire.find({ type: 'Text' }))?.text).toBe('(moteur)')
   await retire.unmount()
-  expect(await pied($, 'desktop')).toBe('1,23 $ · ⎇ x')
+  expect(await pied($, 'desktop')).toBe('1,23 $')
   await commande($, 'masquer')
   await commande($, 'bandeau')
-  expect(await pied($, 'desktop')).toBe('1,23 $ · ⎇ x')
+  expect(await pied($, 'desktop')).toBe('1,23 $')
   const revenu = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
   expect(await revenu.find({ type: 'Text', text: /Semaine/ })).toBeDefined()
   await revenu.unmount()
@@ -575,6 +598,68 @@ test('bandeau : rien de sonar tant qu’il n’est pas activé (ni image ni cadr
   expect(await terminal.find({ type: 'Svg' } as never)).toBeUndefined()
   expect((await terminal.find({ type: 'Text', text: /moteur/ }))?.text).toBe('(moteur)')
   await terminal.unmount()
+})
+
+// Un tour, puis la minuterie : les deux moments où git tourne en fond.
+async function tourEtMinute($: Moteur, horloge: ReturnType<typeof moteur>) {
+  const avant = gitLances
+  await horloge.advance(5_000)
+  await $.turn.complete({ turnId: 't', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+  await horloge.advance(5_000)
+  const tour = gitLances - avant
+  await horloge.advance(60_000)
+  return { tour, minute: gitLances - avant - tour }
+}
+
+test('git en fond : jamais sur le bureau seul, panneau fermé ; tant que le panneau est ouvert, oui', FR, async ($, on) => {
+  const horloge = moteur(on, { surfaces: ['desktop'], panneau: true })
+  await demarrer($)
+  expect(await tourEtMinute($, horloge)).toEqual({ tour: 0, minute: 0 })
+  expect(gitLances).toBe(0)
+  await commande($, '')
+  expect(gitLances).toBe(1)
+  await attendre()
+  const ui = await $.ui.mount({ ...PANNEAU, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /projet-a, 2 modifiés/ })).toBeDefined()
+  await ui.unmount()
+  expect(await tourEtMinute($, horloge)).toEqual({ tour: 1, minute: 1 })
+  // La croix du panneau.
+  ouverts = []
+  expect(await tourEtMinute($, horloge)).toEqual({ tour: 0, minute: 0 })
+})
+
+for (const [ou, surfaces] of [['au terminal seul', ['terminal']], ['au terminal et sur le bureau', ['terminal', 'desktop']], ['si le moteur ne dit pas où', 'panne']] as const) {
+  test(`git en fond : comme avant ${ou}`, FR, async ($, on) => {
+    const horloge = moteur(on, { surfaces: surfaces as never })
+    await demarrer($)
+    expect(gitLances).toBe(1)
+    expect(await tourEtMinute($, horloge)).toEqual({ tour: 1, minute: 1 })
+  })
+}
+
+test('panneau rouvert plus tard : jamais la branche d’avant, même si git tombe en panne', FR, async ($, on) => {
+  const horloge = moteur(on, { surfaces: ['desktop'], panneau: true })
+  await demarrer($)
+  const branche = async () => {
+    await commande($, '')
+    await attendre()
+    const ui = await $.ui.mount({ ...PANNEAU, surface: 'desktop' })
+    const vue = await ui.find({ type: 'Text', text: /projet-a, 2 modifiés/ })
+    await ui.unmount()
+    return vue !== undefined
+  }
+  expect(await branche()).toBe(true)
+  ouverts = []
+  await horloge.advance(3 * H)
+  gitCasse = true
+  expect(await branche()).toBe(false)
+})
+
+test('/sonar sur le bureau, sans panneau : la réponse attend git', FR, async ($, on) => {
+  moteur(on, { surfaces: ['desktop'], gitLent: true })
+  await demarrer($)
+  expect(gitLances).toBe(0)
+  expect(await commande($, '')).toContain('branche feat/x (projet-a, 2 modifiés)')
 })
 
 test('hors dépôt', FR, async ($, on) => {
@@ -707,7 +792,7 @@ test('options : anglais, segments choisis (« context » ignoré), bandeau actif
   expect(await commande($, '')).toContain('Sonar: footer + banner')
   expect(await commande($, 'footer')).toContain('unknown argument: "footer"')
   expect(await commande($, 'banner off')).toBe('Banner removed: footer only.')
-  expect(await commande($, 'banner')).toBe('Banner shown: limits and cache above the prompt, cost and branch in the footer.')
+  expect(await commande($, 'banner')).toBe('Banner shown: limits and cache above the prompt, the rest in the footer.')
 })
 
 test('ancienne option placement = banner : plus lue (0.9.0), pied seul', { options: { ...FR.options, placement: 'banner' } }, async ($, on) => {
@@ -926,7 +1011,7 @@ test('bandeau : la croix du bureau le ferme comme « bandeau off », le dit en t
   const ferme = await $.ui.mount({ ...BANDEAU, surface: 'desktop' })
   expect((await ferme.find({ type: 'Text' }))?.text).toBe('(moteur)')
   await ferme.unmount()
-  expect(await pied($, 'desktop')).toBe('1,23 $ · ⎇ x')
+  expect(await pied($, 'desktop')).toBe('1,23 $')
   expect(toasts).toEqual(['Bandeau retiré. /sonar bandeau pour le rouvrir.'])
   expect(store.bandeau).toBe(false)
   // Rouvert par la commande, la croix revient.

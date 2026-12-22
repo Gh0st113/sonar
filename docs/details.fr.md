@@ -11,18 +11,19 @@ particuliers, les options et le fonctionnement interne.
 pied trop long par « … ») :
 
 ```
-🔥 2,40 $ · ⎇ master
+🔥 2,40 $               dans Claude Desktop
+🔥 2,40 $ · ⎇ master    dans le terminal
 ```
 
 Dans cet ordre, séparés par « · », chacun seulement s'il est connu :
 
 1. l'état du cache collé au coût de la session : 🔥 chaud, ❄️ froid (orange, la prochaine réponse réécrira tout le cache),
    ❔ incertain (orange), puis le montant ; avec le bandeau, le cache y passe et le pied n'a plus que le montant ;
-2. la branche (`⎇`), raccourcie : dernier segment après « / », sans suffixe d'empreinte, 20 caractères au plus
-   (`claude/mod-pied-cache-79d924` → `mod-pied-cache`) ; orange sur une branche protégée ; `détachée` pour une tête détachée.
+2. la branche (`⎇`), sauf dans Claude Desktop, qui la montre déjà à gauche de la même barre ; raccourcie : dernier segment après « / », sans suffixe d'empreinte, 20 caractères au plus
+   (`claude/mod-pied-cache-79d924` → `mod-pied-cache`) ; `détachée` pour une tête détachée.
 
 Les limites (5 h, semaine) n'y sont jamais, même en alerte : elles sont dans le bandeau, le panneau et `/sonar`.
-Une seule couleur d'alerte au pied, l'orange, sur la valeur (le rouge est réservé au bandeau et au panneau).
+Une seule couleur d'alerte au pied, l'orange, sur la valeur, dans Claude Desktop seulement : le terminal l'écrit d'une seule couleur (le rouge est réservé au bandeau et au panneau).
 
 **Le bandeau** (`/sonar bandeau`, en option, en plus du pied) au-dessus de la saisie : une barre par fenêtre et pour le cache, à la même hauteur,
 chacune dans sa colonne, sur toute la largeur du bandeau (elles passent à la ligne si la fenêtre est étroite). Pour un
@@ -34,7 +35,7 @@ marge. Un relevé gardé d'une autre session est dessiné pâle, l'usage seul, e
 montre le temps qui lui reste, en orange sanguin comme « chaud », et passe au bleu sur les 20 derniers % de sa durée de vie
 (bientôt froid). La barre suit le temps réellement écoulé ; le niveau accorde une marge en début de fenêtre (1 h sur 5 h,
 1 jour sur 7). Au terminal, les couleurs du thème les plus proches.
-Branche et coût restent au pied.
+Le coût reste au pied, et la branche aussi dans le terminal.
 
 **Le panneau** (`/sonar`) : tout le détail, jauges comprises, avec les heures de remise à zéro, le budget par jour, le taux
 de lecture du cache, la branche et les fichiers modifiés, le coût, une ligne de synthèse (mode d'affichage et durée du
@@ -77,7 +78,7 @@ Systèmes : Windows (appli et terminal) et Linux (terminal, essayé sous Ubuntu)
 | `Limite 5 h`, heure de remise | `session.measure` | jamais, même en alerte | comme `semaine` |
 | autres limites (ex. `budget` d'une passerelle) | `session.measure` | jamais | seuils absolus seulement (durée de fenêtre inconnue) |
 | `cache` chaud (taux de lecture, heure où il refroidit), incertain, froid | dernière requête du fil principal (`turn.step`, sous-agents exclus) ; à l'ouverture d'une session déjà commencée, sa dernière réponse lue dans le journal local de la session (voir plus bas) | 1ᵉʳ : l'icône, collée au coût (🔥 chaud, ❄️ froid, ❔ incertain) ; au bandeau quand il est actif | chaud en orange sanguin (bleu sur les 20 derniers % de sa durée de vie) au bandeau et au panneau ; froid en orange |
-| `branche`, dépôt, fichiers modifiés | `$.session.repo()` + `git status` (au plus toutes les 5 s, délai 3 s) | 2ᵉ : `⎇` et le nom raccourci | orange sur une branche protégée |
+| `branche`, dépôt, fichiers modifiés | `$.session.repo()` + `git status` (au plus toutes les 5 s, délai 3 s), au démarrage, après chaque réponse et toutes les minutes ; dans Claude Desktop, seulement quand on tape `/sonar` et tant que son panneau est ouvert | 2ᵉ : `⎇` et le nom raccourci ; pas dans Claude Desktop | orange sur une branche protégée, dans le panneau |
 | `coût` estimé de la session (prix catalogue) | `session.measure` | 1ᵉʳ, après l'icône du cache (`🔥 2,40 $`) ; rien s'il vaut 0 (session neuve, ou ancienne session dont le moteur n'a pas gardé le coût) | — |
 
 Le mod n'affiche le contexte nulle part : Claude Code le montre déjà.
@@ -122,7 +123,7 @@ inconnue ; ils s'affichent sans âge et cèdent à tout relevé gardé.
 | Commande | Effet |
 |---|---|
 | `/sonar` | ouvre le panneau de détail ; répond par l'affichage actuel (pied, ou pied + bandeau), la durée du cache et l'aide |
-| `/sonar bandeau` (`banner`) | ajoute le bandeau (quotas et cache en jauges) au-dessus de la saisie ; le pied garde coût et branche |
+| `/sonar bandeau` (`banner`) | ajoute le bandeau (quotas et cache en jauges) au-dessus de la saisie ; le pied garde le reste |
 | `/sonar bandeau off` (`banner off`) | retire le bandeau : le pied seul (par défaut) |
 | `/sonar ttl` | dit la durée du cache en cours : forcée, détectée ou inconnue pour l'instant |
 | `/sonar ttl 5m` / `1h` / `auto` | durée de vie du cache ; `auto` la déduit |
