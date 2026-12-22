@@ -154,6 +154,8 @@ function formatStructuredSnapshot(snap, message) {
     })),
     session: {
       conversationId: snap.session.conversationId ?? null,
+      repoName: snap.session.repoName ?? null,
+      updatedAt: snap.session.updatedAt ?? null,
       model: snap.session.model ?? null,
       totals: snap.session.totals ?? null,
       costUsd: snap.session.costUsd ?? null,
@@ -401,6 +403,7 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, s
         const snap = await buildLiveSnapshot({
           conversationId: args.conversationId,
           cwd: args.cwd,
+          panel: true,
           forceRefresh: args.forceRefresh,
           skipUsageFetch,
           dataDir,
@@ -422,7 +425,7 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, s
         if (patch.ttlForced === 'auto') patch.ttlForced = null;
         if (patch.quotaLogPath?.trim() && readQuotaLogText(resolveAgyQuotaLogPath(patch.quotaLogPath, homeDir ?? os.homedir(), dataDir)) === undefined) return refuse('quotaLogPath');
         saveUserConfig(patch, dataDir);
-        const snap = await buildLiveSnapshot({ conversationId, skipUsageFetch, dataDir, homeDir });
+        const snap = await buildLiveSnapshot({ conversationId, panel: true, skipUsageFetch, dataDir, homeDir });
         const structured = formatStructuredSnapshot(snap);
         return {
           jsonrpc: '2.0',
