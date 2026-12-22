@@ -811,7 +811,7 @@ export async function buildLiveSnapshot({
     const same = process.platform === 'win32' ? full.toLowerCase().startsWith(home.toLowerCase()) : full.startsWith(home);
     return same ? `~/${full.slice(home.length)}` : p;
   };
-  const usageError = usage?.error ?? loadState(dataDir, USAGE_FILE).lastUsageError;
+  const usageError = measured?.fromCache === false ? undefined : usage?.error ?? loadState(dataDir, USAGE_FILE).lastUsageError;
 
   // An iterator: no transcript is opened once there are enough.
   const recent = (terminal, max) => sessions.values()

@@ -29,6 +29,7 @@ README principal.
 |---|---|
 | `/sonar` | ouvrir ou actualiser le panneau, avec un résumé dans la conversation |
 | `/sonar bandeau` / `bandeau off` | ajouter ou retirer les jauges dans la ligne d'état du CLI |
+| `/sonar ttl` | dire combien de temps dure le cache, et si cette durée est forcée |
 | `/sonar ttl 5m` / `1h` / `auto` | régler la durée de vie du cache (`auto` la déduit, sauf pour Gemini) |
 | `/sonar masquer` / `afficher` | cacher la ligne d'état du CLI et le petit résumé en haut du panneau / les réafficher |
 | `/sonar langue auto` / `en` / `fr` | choisir la langue |

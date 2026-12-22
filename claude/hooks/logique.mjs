@@ -46,7 +46,7 @@ const TEXTES = {
     aide: [
       '/sonar — ouvre le panneau de détail',
       '/sonar bandeau | bandeau off — ajoute ou retire le bandeau (quotas et cache) au-dessus de la saisie',
-      '/sonar ttl 5m | 1h | auto — durée de vie du cache (auto : déduite des réponses)',
+      '/sonar ttl | ttl 5m | 1h | auto — dit ou règle la durée de vie du cache (auto : déduite des réponses)',
       '/sonar masquer | afficher',
       'Seuils, langue, segments, branches : réglages du plugin (pluginConfigs["sonar@sonar-mods"] dans settings.json).',
     ].join('\n'),
@@ -56,6 +56,7 @@ const TEXTES = {
     bandeauFerme: 'Bandeau retiré. /sonar bandeau pour le rouvrir.',
     ttlAuto: 'Durée du cache : déduite des réponses.',
     ttlForce: (t) => `Durée du cache forcée : ${t}.`,
+    ttlEtat: (t, force) => `Durée du cache : ${t ? `${t} (${force ? 'forcée' : 'détectée'})` : 'inconnue pour l\'instant'}. /sonar ttl 5m | 1h | auto pour la changer.`,
     masquee: 'Sonar masqué (/sonar afficher pour le remettre).',
     remise: 'Sonar affiché.',
     journal: (c) => `Relevés de quota : ${c ?? 'dossier personnel introuvable, aucun relevé'}`,
@@ -75,7 +76,7 @@ const TEXTES = {
     aide: [
       '/sonar — opens the detail pane',
       '/sonar banner | banner off — adds or removes the banner (limits and cache) above the prompt',
-      '/sonar ttl 5m | 1h | auto — prompt cache lifetime (auto: inferred from responses)',
+      '/sonar ttl | ttl 5m | 1h | auto — says or sets the prompt cache lifetime (auto: inferred from responses)',
       '/sonar hide | show',
       'Thresholds, language, segments, branches: plugin options (pluginConfigs["sonar@sonar-mods"] in settings.json).',
     ].join('\n'),
@@ -85,6 +86,7 @@ const TEXTES = {
     bandeauFerme: 'Banner removed. /sonar banner to bring it back.',
     ttlAuto: 'Cache lifetime: inferred from responses.',
     ttlForce: (t) => `Cache lifetime forced: ${t}.`,
+    ttlEtat: (t, force) => `Cache lifetime: ${t ? `${t} (${force ? 'forced' : 'detected'})` : 'not known yet'}. /sonar ttl 5m | 1h | auto to change it.`,
     masquee: 'Sonar hidden (/sonar show to bring it back).',
     remise: 'Sonar shown.',
     journal: (c) => `Usage limit log: ${c ?? 'home folder not found, nothing logged'}`,
@@ -138,11 +140,12 @@ export function lireConfig(options = {}, localeHote = '') {
   };
 }
 
-// Arguments de `/sonar` (français ou anglais) : « bandeau [on|off] », « ttl 5m|1h|auto », masquer/afficher, ou rien (aide).
+// Arguments de `/sonar` (français ou anglais) : « bandeau [on|off] », « ttl [5m|1h|auto] », masquer/afficher, ou rien (aide).
 export function lireCommande(args) {
   const mots = String(args ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean).map((m) => ALIAS[m] ?? m);
   if (mots.length === 0) return { aide: true };
   if (mots[0] === 'bandeau' && (mots.length === 1 || (mots.length === 2 && ['on', 'off'].includes(mots[1])))) return { bandeau: mots[1] !== 'off' };
+  if (mots[0] === 'ttl' && mots.length === 1) return { etatTtl: true };
   if (mots[0] === 'ttl' && mots.length === 2 && ['5m', '1h', 'auto'].includes(mots[1])) return { ttl: mots[1] };
   if (mots.length === 1 && (mots[0] === 'masquer' || mots[0] === 'afficher')) return { masque: mots[0] === 'masquer' };
   return { erreur: String(args ?? '').trim() };

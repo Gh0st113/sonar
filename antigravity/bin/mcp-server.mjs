@@ -9,12 +9,12 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import {
-  formatTokensCompact, gaugeColor, parseAgyCommand, resolveAgyQuotaLogPath, TEINTES,
+  agyTexts, formatTokensCompact, gaugeColor, parseAgyCommand, resolveAgyQuotaLogPath, TEINTES,
 } from '../lib/agy-data.mjs';
 import {
   buildLiveSnapshot, detectHostLocale, getDataDir, isMainModule, loadUserConfig, readJsonFile, readQuotaLogText, saveUserConfig,
 } from '../lib/runtime.mjs';
-import { lireConfig, textes } from '../lib/logique.mjs';
+import { lireConfig } from '../lib/logique.mjs';
 import { checkArguments } from '../lib/settings.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -214,7 +214,7 @@ const AGY_HELP = {
   fr: [
     '/sonar — ouvre ou actualise le panneau Sonar',
     '/sonar bandeau | bandeau off — active ou retire le bandeau dans la statusLine CLI',
-    '/sonar ttl 5m | 1h | auto — durée de vie du cache (auto : déduite des réponses, sauf pour Gemini)',
+    '/sonar ttl | ttl 5m | 1h | auto — dit ou règle la durée de vie du cache (auto : déduite des réponses, sauf pour Gemini)',
     '/sonar masquer | afficher — masque ou affiche la statusLine CLI',
     '/sonar lang auto|en|fr · /sonar clock auto|24h|12h',
     '/sonar journal on|off · /sonar actualiser',
@@ -223,7 +223,7 @@ const AGY_HELP = {
   en: [
     '/sonar — open or refresh the Sonar panel',
     '/sonar banner | banner off — toggle the pace-gauge banner in CLI statusLine',
-    '/sonar ttl 5m | 1h | auto — prompt cache lifetime (auto: inferred from responses, except for Gemini)',
+    '/sonar ttl | ttl 5m | 1h | auto — say or set the prompt cache lifetime (auto: inferred from responses, except for Gemini)',
     '/sonar hide | show — hide or show CLI statusLine',
     '/sonar lang auto|en|fr · /sonar clock auto|24h|12h',
     '/sonar log on|off · /sonar refresh',
@@ -244,14 +244,16 @@ function applyCommand(argsStr, dataDir, homeDir = os.homedir()) {
   if (!raw) return { forceRefresh: false };
 
   const curCfg = lireConfig(loadUserConfig(dataDir), detectHostLocale());
-  const txt = textes(curCfg.langue);
+  const txt = agyTexts(curCfg.langue);
   const cmd = parseAgyCommand(raw);
 
   if (cmd.erreur !== undefined) {
     return { message: `${txt.inconnu(cmd.erreur)}\n${AGY_HELP[curCfg.langue] ?? AGY_HELP.en}`, forceRefresh: false };
   }
   if (cmd.aide) return { forceRefresh: false };
-  if (cmd.refresh) return { forceRefresh: true, message: curCfg.langue === 'fr' ? 'Mesures actualisées.' : 'Readings refreshed.' };
+  const [done, failed] = curCfg.langue === 'fr' ? ['Mesures actualisées.', 'Quotas non actualisés :'] : ['Readings refreshed.', 'Limits not refreshed:'];
+  if (cmd.refresh) return { forceRefresh: true, message: ({ usage }) => (usage?.error ? `${failed} ${usage.error}.` : done) };
+  if (cmd.etatTtl) return { forceRefresh: false, message: ({ view }) => view.ttlLine };
   if (cmd.bandeau !== undefined) {
     saveUserConfig({ banner: cmd.bandeau, hidden: false }, dataDir);
     return { message: cmd.bandeau ? txt.bandeauOui : txt.bandeauNon, forceRefresh: false };
@@ -396,8 +398,9 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, s
           dataDir,
           homeDir,
         });
-        const structured = formatStructuredSnapshot(snap, applied.message);
-        const text = buildTextSummary(snap, applied.message);
+        const message = typeof applied.message === 'function' ? applied.message(snap) : applied.message;
+        const structured = formatStructuredSnapshot(snap, message);
+        const text = buildTextSummary(snap, message);
         return {
           jsonrpc: '2.0',
           id,

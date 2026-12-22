@@ -636,6 +636,36 @@ test('durée du cache : /sonar ttl la force (ni une réponse ni un changement de
   expect(await etat($)).toBe('Sonar : pied, durée du cache 1h.')
 })
 
+test('/sonar ttl seul : dit la durée en cours et son origine, sans rien changer', FR, async ($, on) => {
+  moteur(on, { storeLibre: true })
+  const store = storeVisible(on)
+  on('classic.PostModelSwitch', () => ({}) as never)
+  await demarrer($)
+  const suite = '. /sonar ttl 5m | 1h | auto pour la changer.'
+  expect(await commande($, 'ttl')).toBe(`Durée du cache : inconnue pour l'instant${suite}`)
+  await changerModele($, '5m')
+  expect(await commande($, 'ttl')).toBe(`Durée du cache : 5m (détectée)${suite}`)
+  // Demander n'est pas forcer : le moteur peut encore la changer.
+  await changerModele($, '1h')
+  expect(await commande($, 'TTL')).toBe(`Durée du cache : 1h (détectée)${suite}`)
+  expect(store.ttl).toBeUndefined()
+  await commande($, 'ttl 5m')
+  expect(await commande($, 'ttl')).toBe(`Durée du cache : 5m (forcée)${suite}`)
+  expect(await commande($, 'ttl 10m')).toContain('argument inconnu')
+  // Une autre session force 1 h : la durée de celle-ci, détectée, n'en devient pas « forcée ».
+  await commande($, 'ttl auto')
+  await changerModele($, '5m')
+  store.ttl = '1h'
+  expect(await commande($, 'ttl')).toBe(`Durée du cache : 5m (détectée)${suite}`)
+})
+
+test('/sonar ttl seul, en anglais', { options: { language: 'en' } }, async ($, on) => {
+  moteur(on)
+  await demarrer($)
+  await commande($, 'ttl 1h')
+  expect(await commande($, 'ttl')).toBe('Cache lifetime: 1h (forced). /sonar ttl 5m | 1h | auto to change it.')
+})
+
 test('durée du cache forcée lors d’une session précédente : reprise au démarrage', FR, async ($, on) => {
   moteur(on, { store: { ttl: '1h' } })
   await demarrer($)

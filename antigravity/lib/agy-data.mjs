@@ -265,6 +265,22 @@ const MISS_MIN_PROMPT = 10_000;
 
 // Words for the "last cache miss" line (kept here: logique.mjs stays identical to the Claude Desktop mod's copy).
 const REUSED_TEXT = { en: (n) => `already reused after ${n} min`, fr: (n) => `déjà relu après ${n} min` };
+// In place of the logique.mjs texts that name Claude's footer: here the banner is in the CLI status line.
+const AGY_TEXT = {
+  en: {
+    etat: (banner, ttl, forced) => `CLI banner ${banner ? 'on' : 'off'}, cache lifetime ${ttl ?? 'unknown'}${forced ? ' (forced)' : ''}.`,
+    bandeauOui: 'Banner turned on in the CLI status line.',
+    bandeauNon: 'Banner removed from the CLI status line.',
+    ttlGemini: (reused) => `Cache lifetime: not fixed for Gemini${reused && ` (${reused})`}. /sonar ttl 5m | 1h to force it.`,
+  },
+  fr: {
+    etat: (banner, ttl, forced) => `Bandeau du CLI ${banner ? 'activé' : 'désactivé'}, durée du cache ${ttl ?? 'inconnue'}${forced ? ' (forcée)' : ''}.`,
+    bandeauOui: "Bandeau activé dans la barre d'état du CLI.",
+    bandeauNon: "Bandeau retiré de la barre d'état du CLI.",
+    ttlGemini: (reused) => `Durée du cache : pas de durée fixe pour Gemini${reused && ` (${reused})`}. /sonar ttl 5m | 1h pour la forcer.`,
+  },
+};
+export const agyTexts = (lang) => ({ ...textes(lang), ...AGY_TEXT[lang] });
 const MISS_TEXT = {
   en: { label: 'last cache miss', compact: 'compaction', model: 'model switch', ttl: 'cache expired', unexplained: 'unexplained', paid: 'uncached' },
   fr: { label: 'dernier défaut de cache', compact: 'compaction', model: 'changement de modèle', ttl: 'cache expiré', unexplained: 'inexpliqué', paid: 'hors cache' },
@@ -527,7 +543,7 @@ export function parseAgyCommand(args) {
 // Builds sonar's structured display model for a snapshot using logique.mjs directly.
 export function buildSonarView(input, now, rawConfig = {}, locale = '') {
   const cfg = lireConfig(rawConfig, locale);
-  const txt = textes(cfg.langue);
+  const txt = agyTexts(cfg.langue);
   const groups = Array.isArray(input?.groups) ? input.groups : [];
   const activeGroup = selectActiveGroup(groups, input?.model);
   const liveQuotas = activeGroup?.quotas ?? [];
@@ -608,6 +624,7 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
     secondaryGroups,
     summaryText,
     stateLine,
+    ttlLine: geminiAuto ? txt.ttlGemini(reused) : txt.ttlEtat(ttlKey, Boolean(input?.ttlForced)),
     missLine,
     data,
   };
