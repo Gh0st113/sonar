@@ -651,7 +651,8 @@ function watchSize() {
 async function init() {
   render();
   const host = await request('ui/initialize', {
-    appInfo: { name: 'Sonar', version: '0.10.1' },
+    // SONAR_VERSION: written above this script by mcp-server.mjs, from plugin.json.
+    appInfo: { name: 'Sonar', version: SONAR_VERSION },
     appCapabilities: {},
     protocolVersion: PROTOCOL_VERSION,
   });

@@ -214,7 +214,7 @@ function readTextFile(filePath) {
   }
 }
 
-function readJsonFile(filePath, fallback) {
+export function readJsonFile(filePath, fallback) {
   try {
     return JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
   } catch {
@@ -606,7 +606,10 @@ export async function fetchAgyUsage({
       return { ...usage, fromCache: false };
     } catch (err) {
       // The panel shows this and the model may read it: no command line, which holds the user's folder.
-      const msg = err?.code === 'ENOENT' ? 'agy CLI not found' : err?.killed ? 'agy usage timed out' : `agy usage failed (${err?.code ?? err?.name ?? 'error'})`;
+      // Node starts no .cmd or .bat file without a shell. The panel only shows a message that starts with "agy ".
+      const script = err?.code === 'EINVAL' && /\.(cmd|bat)$/i.test(process.env.SONAR_AGY_BIN ?? '');
+      const msg = script ? 'agy not started: SONAR_AGY_BIN must name agy.exe, not a .cmd or .bat file'
+        : err?.code === 'ENOENT' ? 'agy CLI not found' : err?.killed ? 'agy usage timed out' : `agy usage failed (${err?.code ?? err?.name ?? 'error'})`;
       saveState((cur) => ({ ...cur, lastUsageError: msg, failedAt: now }), dataDir, USAGE_FILE);
       return st.usage ? { ...st.usage, fromCache: true, error: msg } : { groups: [], fetchedAt: undefined, error: msg };
     }
