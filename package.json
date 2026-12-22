@@ -2,6 +2,6 @@
   "private": true,
   "engines": { "node": ">=22" },
   "scripts": {
-    "test": "node --test claude/test/logique.test.mjs antigravity/test/antigravity.test.mjs"
+    "test": "node --test claude/test/logique.test.mjs && node --test antigravity/test/antigravity.test.mjs"
   }
 }
