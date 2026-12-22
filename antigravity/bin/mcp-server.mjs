@@ -20,7 +20,7 @@ import { checkArguments } from '../lib/settings.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.resolve(__dirname, '../ui');
 const APP_URI = 'ui://sonar/app.html';
-const SERVER_INFO = { name: 'sonar', version: '0.10.0' };
+const SERVER_INFO = { name: 'sonar', version: '0.10.1' };
 const DEFAULT_PROTOCOL = '2025-03-26';
 
 const PERCENT = { type: ['number', 'null'], minimum: 0, maximum: 100 };
