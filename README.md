@@ -65,7 +65,7 @@ claude plugin update sonar@sonar-mods
 Sonar also ships as a native **Antigravity** plugin in [`antigravity/`](antigravity/README.md), sharing the same pace, cache, and git logic. Showing and refreshing the figures uses no tokens; having the plugin installed adds a short fixed text to what the model reads (see the [FAQ](#faq)):
 
 - **Antigravity Desktop App**: bundles an **MCP App** (**Side Pane** `+` menu and **Global Sidebar**) with sonar's SVG gauges for both Gemini and Claude/GPT quota pools, live prompt cache countdown and last cache miss (with its cause) from `transcript.jsonl`, git branch, session tokens/cost, `/sonar` skill, and lifecycle hooks (`hooks.json`).
-- **Antigravity CLI (`agy`)**: includes a `statusLine` script (`antigravity/bin/statusline.mjs`) that renders the ANSI footer (and, as an option, a one-line banner of pace gauges) directly below the `agy` prompt.
+- **Antigravity CLI (`agy`)**: includes a `statusLine` script (`antigravity/bin/statusline.mjs`) that shows sonar in colour in the CLI status line (with, as an option, a one-line banner of pace gauges), directly below the `agy` prompt.
 
 ### Install in Antigravity
 
@@ -169,6 +169,7 @@ Close it with its cross.
 | `/sonar` | open the details |
 | `/sonar banner` | add the banner |
 | `/sonar banner off` | remove the banner (in the desktop app, its × top right does the same) |
+| `/sonar ttl` | say how long the cache lasts, and whether that is forced |
 | `/sonar ttl 5m` / `1h` / `auto` | set the cache lifetime (`auto` infers it) |
 | `/sonar hide` / `/sonar show` | hide everything / show it again |
 

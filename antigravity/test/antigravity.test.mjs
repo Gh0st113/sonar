@@ -23,7 +23,7 @@ import {
 } from '../lib/runtime.mjs';
 import { processHookPayload } from '../bin/hook.mjs';
 import { renderFromStatusLinePayload } from '../bin/statusline.mjs';
-import { handleRpcMessage, TOOLS } from '../bin/mcp-server.mjs';
+import { handleRpcMessage, RESOURCES, TOOLS } from '../bin/mcp-server.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -435,6 +435,7 @@ test('parseAgyCommand & resolveAgyQuotaLogPath', () => {
   assert.deepEqual(parseAgyCommand('banner'), { bandeau: true });
   assert.deepEqual(parseAgyCommand('bandeau off'), { bandeau: false });
   assert.deepEqual(parseAgyCommand('ttl 1h'), { ttl: '1h' });
+  assert.deepEqual(parseAgyCommand('ttl'), { etatTtl: true });
   assert.deepEqual(parseAgyCommand('lang fr'), { language: 'fr' });
   assert.deepEqual(parseAgyCommand('clock 12h'), { clock: '12h' });
   assert.deepEqual(parseAgyCommand('log on'), { quotaLog: true });
@@ -2484,5 +2485,125 @@ test('text sent to the model with every request: short, and the skill header nam
   assert.ok(JSON.stringify(seen[0]).length + header.length <= 750, 'it was 1,216 characters in 0.10.1');
   for (const topic of ['banner', 'cache lifetime', 'language', 'clock', 'quota log']) assert.ok(header.replace(/\s+/g, ' ').includes(topic), topic);
   // The commands themselves are in the body.
-  for (const command of ['banner', 'banner off', 'ttl 5m', 'hide', 'show', 'lang en|fr|auto', 'clock 12h|24h|auto', 'log on|off', 'refresh']) assert.ok(body.includes(`/sonar ${command}`), command);
+  for (const command of ['banner', 'banner off', 'ttl`', 'ttl 5m', 'hide', 'show', 'lang en|fr|auto', 'clock 12h|24h|auto', 'log on|off', 'refresh']) assert.ok(body.includes(`/sonar ${command}`), command);
+});
+
+test('/sonar ttl alone: the lifetime in use and where it comes from, nothing saved', async () => {
+  await withTempDir(async (dir) => {
+    const [dataDir, transcript] = [path.join(dir, 'data'), path.join(dir, 'transcript.jsonl')];
+    const opts = { dataDir, homeDir: dir, skipUsageFetch: true };
+    // One turn per [minutes ago, tokens read from the cache].
+    const session = (model, ...turns) => {
+      fs.writeFileSync(transcript, turns.map(([min, read]) => JSON.stringify({
+        type: 'PLANNER_RESPONSE', created_at: iso(Date.now() - min * 60_000), model, input_tokens: 1000, cache_read_tokens: read, output_tokens: 0,
+      })).join('\n'));
+      fs.writeFileSync(path.join(dataDir, 'sessions.json'), JSON.stringify([{ conversationId: 's1', transcriptPath: transcript, updatedAt: Date.now() }]));
+    };
+    const ask = async (args) => {
+      const { content, structuredContent } = await callTool('sonar_open', { args, conversationId: 's1' }, opts);
+      // The panel and the conversation get the same sentence.
+      assert.ok(content[0].text.startsWith(`${structuredContent.message}\n`));
+      return structuredContent.message;
+    };
+    const change = ' /sonar ttl 5m | 1h | auto to change it.';
+    saveUserConfig({ language: 'en' }, dataDir);
+    session('claude-opus-5-6', [1, 9000]);
+    assert.equal(await ask('ttl'), `Cache lifetime: not known yet.${change}`);
+    session('claude-opus-5-6', [40, 9000], [10, 9000]);
+    assert.equal(await ask('/sonar ttl'), `Cache lifetime: 1h (detected).${change}`);
+    session('gemini-4-neon-high', [1, 9000]);
+    assert.equal(await ask('ttl'), 'Cache lifetime: not fixed for Gemini. /sonar ttl 5m | 1h to force it.');
+    session('gemini-4-neon-high', [40, 9000], [10, 9000]);
+    assert.equal(await ask('ttl'), 'Cache lifetime: not fixed for Gemini (already reused after 30 min). /sonar ttl 5m | 1h to force it.');
+    assert.deepEqual(loadUserConfig(dataDir), { language: 'en' });
+    await ask('ttl 5m');
+    assert.equal(await ask('ttl'), `Cache lifetime: 5m (forced).${change}`);
+    assert.match(await ask('ttl 10m'), /^unknown argument: "ttl 10m"/);
+
+    await ask('lang fr');
+    assert.equal(await ask('ttl'), 'Durée du cache : 5m (forcée). /sonar ttl 5m | 1h | auto pour la changer.');
+    await ask('ttl auto');
+    assert.equal(await ask('ttl'), 'Durée du cache : pas de durée fixe pour Gemini (déjà relu après 30 min). /sonar ttl 5m | 1h pour la forcer.');
+  });
+});
+
+test('/sonar refresh: says so when the measurement failed, and only then', async () => {
+  await withTempDir(async (dir) => {
+    const cwd = process.cwd();
+    const back = process.env.SONAR_AGY_BIN;
+    process.env.SONAR_AGY_BIN = path.join(dir, 'no-such-agy');
+    try {
+      const refresh = async (opts) => (await callTool('sonar_open', { args: 'refresh' }, { dataDir: dir, homeDir: dir, ...opts })).structuredContent.message;
+      saveUserConfig({ language: 'en' }, dir);
+      assert.equal(await refresh(), 'Limits not refreshed: agy CLI not found.');
+      // Older figures still on screen are not a success either.
+      saveState({ usage: { groups: [{ id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: 30 }] }], fetchedAt: Date.now() - H } }, dir, USAGE_FILE);
+      assert.equal(await refresh(), 'Limits not refreshed: agy CLI not found.');
+      saveUserConfig({ language: 'fr' }, dir);
+      assert.equal(await refresh(), 'Quotas non actualisés : agy CLI not found.');
+      // Then `agy` answers (Node running a file called `usage`), while another process holds the lock: the old error
+      // cannot be erased, but this measurement went well.
+      const measured = (pct) => fs.writeFileSync(path.join(dir, 'usage'), `console.log(${JSON.stringify(JSON.stringify({ data: { groups: [{ name: 'Gemini Models', buckets: [bucket('gemini-5h', pct, Date.now() + H)] }] } }))})`);
+      process.env.SONAR_AGY_BIN = process.execPath;
+      process.chdir(dir);
+      measured(40);
+      fs.writeFileSync(path.join(dir, '.lock'), '');
+      assert.equal(await refresh(), 'Mesures actualisées.');
+      fs.rmSync(path.join(dir, '.lock'));
+      saveUserConfig({ language: 'en' }, dir);
+      assert.equal(await refresh(), 'Readings refreshed.');
+      // Measured again although the last figures are seconds old.
+      measured(60);
+      assert.equal(await refresh(), 'Readings refreshed.');
+      assert.equal(loadState(dir, USAGE_FILE).usage.groups[0].quotas[0].percentUsed, 60);
+    } finally {
+      process.chdir(cwd);
+      if (back === undefined) delete process.env.SONAR_AGY_BIN;
+      else process.env.SONAR_AGY_BIN = back;
+    }
+  });
+});
+
+test('Antigravity has no footer: no text shown there names one, the banner is in the CLI status line', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    const seen = [];
+    // Every string of an answer, whatever its key ("footer" is one).
+    const collect = (v) => { if (typeof v === 'string') seen.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(collect); };
+    const said = {};
+    for (const lang of ['en', 'fr']) {
+      saveUserConfig({ language: lang }, dir);
+      // The unknown argument is answered with the help.
+      for (const args of ['', 'bogus', 'banner', 'banner off', 'ttl', 'ttl 5m', 'ttl auto', 'hide', 'show', 'clock 24h', 'log on', 'log off', 'refresh', 'banner']) {
+        const answer = await callTool('sonar_open', { args }, opts);
+        collect(answer);
+        (said[lang] ??= {})[args] = [answer.structuredContent.message, answer.structuredContent.stateLine];
+      }
+      collect(await callTool('sonar_set_config', { banner: true }, opts));
+      collect(await callTool('sonar_set_config', { quotaLogPath: 'x.txt' }, opts));
+      const p = await mountPanel(opts, (panel) => panel.snap({}, { lang }));
+      p.click('btn-settings');
+      const shown = (p.html() + p.settings.innerHTML).replace(/<[^>]*>/g, ' ');
+      assert.ok(shown.includes(said[lang].banner[1]), 'the state line is at the bottom of the panel');
+      seen.push(shown);
+    }
+    collect([TOOLS, RESOURCES]);
+    // Every word of the panel, whatever its state, and what the main READMEs say of the CLI.
+    const read = (file) => fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
+    seen.push(/^const STRINGS = [^]*?^};/m.exec(read('antigravity/ui/app.js'))[0]);
+    for (const file of ['README.md', 'README.fr.md']) {
+      const lines = read(file).split('\n').filter((l) => l.includes('Antigravity CLI'));
+      assert.ok(lines.length > 0, file);
+      seen.push(...lines);
+    }
+    for (const file of ['plugin.json', 'skills/sonar/SKILL.md', 'README.md', 'README.fr.md']) seen.push(read(`antigravity/${file}`));
+    assert.deepEqual(seen.filter((s) => /\b(pied|footer)/i.test(s)), []);
+
+    assert.deepEqual(said.fr.banner, ["Bandeau activé dans la barre d'état du CLI.", 'Bandeau du CLI activé, durée du cache inconnue.']);
+    assert.deepEqual(said.fr['banner off'], ["Bandeau retiré de la barre d'état du CLI.", 'Bandeau du CLI désactivé, durée du cache inconnue.']);
+    assert.equal(said.fr['ttl 5m'][1], 'Bandeau du CLI désactivé, durée du cache 5m (forcée).');
+    assert.deepEqual(said.en.banner, ['Banner turned on in the CLI status line.', 'CLI banner on, cache lifetime unknown.']);
+    assert.deepEqual(said.en['banner off'], ['Banner removed from the CLI status line.', 'CLI banner off, cache lifetime unknown.']);
+    assert.equal(said.en['ttl 5m'][1], 'CLI banner off, cache lifetime 5m (forced).');
+  });
 });

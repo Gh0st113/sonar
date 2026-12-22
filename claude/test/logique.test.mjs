@@ -7,7 +7,7 @@ import {
   pct, montant, echeance, heure, TTL, DEFAUTS, SEGMENTS,
   releve, ajouterReleve, dernierReleve, cheminJournal, cheminArchive, isoUtc, majJournal, besoinMaison, TAILLE_MAX_JOURNAL,
   derniereReponse, brancheCourte, SEP_PIED, MARGE_ENVOI_MS, dossierProjet,
-  reponseFiche, localeSysteme, langueHote, quotasFrais, quotasGardes,
+  reponseFiche, localeSysteme, langueHote, quotasFrais, quotasGardes, textes,
 } from '../hooks/logique.mjs';
 
 const H = 3_600_000;
@@ -209,11 +209,20 @@ test('commande /sonar, en français et en anglais', () => {
   assert.deepEqual(lireCommande('bandeau off'), { bandeau: false });
   for (const a of ['pied', 'footer', 'indice', 'hint', 'ligne', 'status', 'bandeau non', 'bandeau off on']) assert.equal(lireCommande(a).erreur, a);
   assert.deepEqual(lireCommande('ttl 5m'), { ttl: '5m' });
+  assert.deepEqual(lireCommande(' TTL '), { etatTtl: true });
   assert.deepEqual(lireCommande('masquer'), { masque: true });
   assert.deepEqual(lireCommande('hide'), { masque: true });
   assert.deepEqual(lireCommande('show'), { masque: false });
   assert.equal(lireCommande('ttl 10m').erreur, 'ttl 10m');
   assert.ok(lireCommande('pied bandeau').erreur);
+});
+
+test('/sonar ttl seul : la durée et son origine, en français et en anglais', () => {
+  const dit = (langue) => [['1h', true], ['5m', false], [undefined, false], [undefined, true]].map((a) => textes(langue).ttlEtat(...a).split('. /sonar ')[0]);
+  assert.deepEqual(dit('fr'), ['Durée du cache : 1h (forcée)', 'Durée du cache : 5m (détectée)', "Durée du cache : inconnue pour l'instant", "Durée du cache : inconnue pour l'instant"]);
+  assert.deepEqual(dit('en'), ['Cache lifetime: 1h (forced)', 'Cache lifetime: 5m (detected)', 'Cache lifetime: not known yet', 'Cache lifetime: not known yet']);
+  assert.match(textes('fr').ttlEtat('1h', true), / \/sonar ttl 5m \| 1h \| auto pour la changer\.$/);
+  assert.match(textes('en').ttlEtat('1h', true), / \/sonar ttl 5m \| 1h \| auto to change it\.$/);
 });
 
 test('formats selon la langue et l’horloge', () => {

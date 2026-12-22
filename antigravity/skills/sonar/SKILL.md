@@ -21,7 +21,8 @@ Show live usage limits pace, prompt cache warmth, git branch, and session cost.
 
 - `/sonar` — open/refresh the Sonar Side Pane and show the current summary
 - `/sonar banner` / `/sonar bandeau` — enable the pace-gauge banner in CLI `statusLine`
-- `/sonar banner off` / `/sonar bandeau off` — footer only in CLI `statusLine`
+- `/sonar banner off` / `/sonar bandeau off` — remove it from the CLI `statusLine`
+- `/sonar ttl` — say the current prompt cache lifetime and whether it is forced
 - `/sonar ttl 5m` | `1h` | `auto` — force the prompt cache lifetime, or let sonar infer it (`auto`, never for Gemini)
 - `/sonar hide` / `/sonar show` (`masquer` / `afficher`) — hide or show CLI `statusLine`
 - `/sonar lang en|fr|auto` — set display language

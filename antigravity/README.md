@@ -26,6 +26,7 @@ Usage limits pace (5h and weekly), prompt cache state, git branch and session co
 |---|---|
 | `/sonar` | open or refresh the panel, with a summary in the conversation |
 | `/sonar banner` / `banner off` | add or remove the gauges in the CLI status line |
+| `/sonar ttl` | say how long the cache lasts, and whether that is forced |
 | `/sonar ttl 5m` / `1h` / `auto` | set the cache lifetime (`auto` infers it, except for Gemini) |
 | `/sonar hide` / `show` | hide the CLI status line and the short summary at the top of the panel / show them again |
 | `/sonar lang auto` / `en` / `fr` | choose the language |

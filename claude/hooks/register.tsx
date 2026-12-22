@@ -471,7 +471,7 @@ export const register: Register = (on, options) => {
       await $.command.register({
         name: 'sonar',
         description: cfg.langue === 'fr' ? 'Sonar : détail complet, bandeau, durée du cache, masquer / afficher' : 'Sonar: full detail, banner, cache lifetime, hide / show',
-        argumentHint: cfg.langue === 'fr' ? '[bandeau | bandeau off | ttl 5m|1h|auto | masquer | afficher]' : '[banner | banner off | ttl 5m|1h|auto | hide | show]',
+        argumentHint: cfg.langue === 'fr' ? '[bandeau | bandeau off | ttl [5m|1h|auto] | masquer | afficher]' : '[banner | banner off | ttl [5m|1h|auto] | hide | show]',
       })
       // Le choix de /sonar bandeau, gardé d'une session à l'autre. L'emplacement des versions d'avant la 0.8.0 n'est plus
       // lu depuis la 0.9.0 : sans choix gardé, l'option du plugin décide.
@@ -601,6 +601,8 @@ export const register: Register = (on, options) => {
       }
       return { text: c.bandeau ? txt.bandeauOui : txt.bandeauNon }
     }
+    // Forcée seulement si c'est la durée gardée : une autre session a pu en garder une depuis.
+    if (c.etatTtl) return { text: await read($, ttl).then(async t => txt.ttlEtat(t ?? undefined, t === (await sansErreur(() => $.store.get('ttl'))))) }
     if (c.ttl) {
       try {
         if (c.ttl === 'auto') {
