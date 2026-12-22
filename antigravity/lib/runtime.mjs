@@ -431,14 +431,24 @@ function lastViewedConversation(homeDir) {
   for (const dir of DESKTOP.map((app) => path.join(homeDir, '.gemini', app, 'annotations'))) {
     try {
       for (const name of fs.readdirSync(dir)) {
-        const text = (readTextFile(path.join(dir, name)) ?? '').replace(/"(?:[^"\\]|\\.)*(?:"|\\?$)|'(?:[^'\\]|\\.)*(?:'|\\?$)/gs, '');
-        const at = /\blast_user_view_time[\s:]*\{\s*seconds\s*:\s*(\d+)/.exec(text)?.[1] * 1000;
+        const file = path.join(dir, name);
+        const text = (readTextFile(file) ?? '').replace(/"(?:[^"\\]|\\.)*(?:"|\\?$)|'(?:[^'\\]|\\.)*(?:'|\\?$)/gs, '');
+        const [, seconds, nanos = 0] = /\blast_user_view_time[\s:]*\{\s*seconds\s*:\s*(\d+)(?:\s+nanos\s*:\s*(\d+))?/.exec(text) ?? [];
+        const at = seconds * 1000 + nanos / 1e6;
         // Later than now (clock set back since): it would stay on top until that time comes.
-        if (at <= Date.now() && !/\barchived\s*:\s*true/.test(text)) viewed.push({ conversationId: path.parse(name).name, at });
+        if (at <= Date.now() && !/\barchived\s*:\s*true/.test(text)) viewed.push({ conversationId: path.parse(name).name, at, file });
       }
     } catch { /* not this app */ }
   }
-  viewed.sort((a, b) => b.at - a.at);
+  // A switch gives the conversation left and the one opened the same date; the one opened is saved last.
+  const savedAt = ({ file }) => {
+    try {
+      return fs.statSync(file).mtimeMs;
+    } catch {
+      return 0;
+    }
+  };
+  viewed.sort((a, b) => b.at - a.at || savedAt(b) - savedAt(a));
   for (const { conversationId, at } of viewed) {
     const transcriptPath = findTranscriptBySessionId(conversationId, homeDir);
     if (transcriptPath) return { conversationId, transcriptPath, mtimeMs: Math.max(at, fs.statSync(transcriptPath, { throwIfNoEntry: false })?.mtimeMs ?? 0) };
@@ -566,6 +576,8 @@ export async function fetchAgyUsage({
   if (!force && st.usage?.groups?.length && isRecent(st.usage.fetchedAt, now, maxAgeMs)) {
     return { ...st.usage, fromCache: true };
   }
+  // The panel asks every 10 s: a failing `agy` is not started again at once.
+  if (!force && isRecent(st.failedAt, now, maxAgeMs)) return { groups: [], ...st.usage, fromCache: true, error: st.lastUsageError };
   if (inFlightUsage && !force) return inFlightUsage;
 
   const run = (async () => {
@@ -578,21 +590,19 @@ export async function fetchAgyUsage({
         env: usageChildEnv(),
       });
       const parsed = parseAgyUsage(stdout, now);
-      if (parsed) {
-        let usage = settleUsage(parsed, st.usage);
-        saveState((cur) => {
-          // Another process may have measured in the meantime: the later figures win.
-          const late = isSince(cur.usage?.fetchedAt, now + 1);
-          usage = late ? cur.usage : settleUsage(parsed, cur.usage);
-          return late ? cur : { ...cur, usage, lastUsageError: undefined };
-        }, dataDir, USAGE_FILE);
-        return { ...usage, fromCache: false };
-      }
-      return st.usage ? { ...st.usage, fromCache: true } : undefined;
+      if (!parsed?.groups?.length) throw Object.assign(new Error(), { code: 'unreadable answer' });
+      let usage = settleUsage(parsed, st.usage);
+      saveState((cur) => {
+        // Another process may have measured in the meantime: the later figures win.
+        const late = isSince(cur.usage?.fetchedAt, now + 1);
+        usage = late ? cur.usage : settleUsage(parsed, cur.usage);
+        return late ? cur : { ...cur, usage, lastUsageError: undefined };
+      }, dataDir, USAGE_FILE);
+      return { ...usage, fromCache: false };
     } catch (err) {
       // The panel shows this and the model may read it: no command line, which holds the user's folder.
       const msg = err?.code === 'ENOENT' ? 'agy CLI not found' : err?.killed ? 'agy usage timed out' : `agy usage failed (${err?.code ?? err?.name ?? 'error'})`;
-      saveState((cur) => ({ ...cur, lastUsageError: msg }), dataDir, USAGE_FILE);
+      saveState((cur) => ({ ...cur, lastUsageError: msg, failedAt: now }), dataDir, USAGE_FILE);
       return st.usage ? { ...st.usage, fromCache: true, error: msg } : { groups: [], fetchedAt: undefined, error: msg };
     } finally {
       inFlightUsage = null;
