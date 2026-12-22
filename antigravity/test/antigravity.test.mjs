@@ -14,19 +14,20 @@ import {
   inferAgyTtl, majJournalPools, parseAgyCommand, parseAgyTranscript, parseAgyUsage,
   parseStatusLineQuota, poolReadings, renderAnsiStatusLine, resolveAgyQuotaLogPath, selectActiveGroup, settleUsage,
 } from '../lib/agy-data.mjs';
-import { TAILLE_MAX_JOURNAL } from '../lib/logique.mjs';
+import { lireConfig, TAILLE_MAX_JOURNAL } from '../lib/logique.mjs';
 import { isSafeLogPath } from '../lib/settings.mjs';
 import {
-  USAGE_FILE, buildLiveSnapshot, fetchAgyUsage, getGitRepoInfo, loadSessions, loadState, loadUserConfig, measureInBackground, persistQuotaReadings,
+  USAGE_FILE, buildLiveSnapshot, detectHostLocale, fetchAgyUsage, getGitRepoInfo, loadSessions, loadState, loadUserConfig, measureInBackground, persistQuotaReadings,
   readQuotaLogHistory, saveState,
   saveUserConfig, setLockWait, withLock,
 } from '../lib/runtime.mjs';
 import { processHookPayload } from '../bin/hook.mjs';
 import { renderFromStatusLinePayload } from '../bin/statusline.mjs';
-import { handleRpcMessage } from '../bin/mcp-server.mjs';
+import { handleRpcMessage, TOOLS } from '../bin/mcp-server.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
+const MANIFEST = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'antigravity/plugin.json'), 'utf8'));
 const H = 3_600_000;
 const J = 24 * H;
 const T0 = Date.parse('2026-12-08T13:00:00Z');
@@ -697,6 +698,7 @@ test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, re
       jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'sonar_open', arguments: { args: 'lang fr' } },
     }, opts);
     assert.equal(cmdRes.result.structuredContent.lang, 'fr');
+    assert.equal(cmdRes.result.structuredContent.message, 'Langue : français.');
     assert.equal(loadUserConfig(dir).language, 'fr');
 
     // Segments saved under their French names or aliases reach the panel under the ids its checkboxes use.
@@ -815,7 +817,7 @@ test('panel page: speaks the MCP Apps protocol with no SDK (handshake, theme, si
     // Handshake: ui/initialize, then initialized and the first size once the host answers.
     assert.deepEqual(last(), {
       jsonrpc: '2.0', id: 1, method: 'ui/initialize',
-      params: { appInfo: { name: 'Sonar', version: '0.10.1' }, appCapabilities: {}, protocolVersion: '2026-01-26' },
+      params: { appInfo: { name: 'Sonar', version: MANIFEST.version }, appCapabilities: {}, protocolVersion: '2026-01-26' },
     });
     await deliver({ jsonrpc: '2.0', id: 1, result: {
       protocolVersion: '2026-01-26', hostInfo: { name: 'host', version: '1' }, hostCapabilities: {},
@@ -2400,4 +2402,87 @@ test('quota log: when the full log cannot be replaced, no archive is left behind
     assert.equal(persist(3).written, true);
     assert.equal(files().length, 2);
   });
+});
+
+test('version: plugin.json is the only place to change', async () => {
+  await withTempDir(async (dir) => {
+    const copy = path.join(dir, 'antigravity');
+    for (const part of ['bin', 'lib', 'ui']) fs.cpSync(path.join(REPO_ROOT, 'antigravity', part), path.join(copy, part), { recursive: true });
+    // A byte order mark, which some editors add, changes nothing.
+    fs.writeFileSync(path.join(copy, 'plugin.json'), `\uFEFF${JSON.stringify({ ...MANIFEST, version: '9.8.7' })}`);
+    const server = await import(pathToFileURL(path.join(copy, 'bin/mcp-server.mjs')).href);
+    const ask = async (method, params) => (await server.handleRpcMessage({ jsonrpc: '2.0', id: 1, method, params }, { dataDir: dir, homeDir: dir, skipUsageFetch: true })).result;
+    assert.equal((await ask('initialize', {})).serverInfo.version, '9.8.7');
+    const sent = [];
+    const page = (await ask('resources/read', { uri: 'ui://sonar/app.html' })).contents[0].text;
+    vm.runInNewContext(page.match(/<script>([\s\S]*)<\/script>/)[1], {
+      window: { parent: { postMessage: (msg) => sent.push(msg) }, addEventListener() {} },
+      document: { getElementById: () => ({ addEventListener() {}, querySelectorAll: () => [] }) },
+      setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0,
+    });
+    assert.equal(sent[0].params.appInfo.version, '9.8.7');
+    // Without it, the server still starts.
+    fs.rmSync(path.join(copy, 'plugin.json'));
+    const bare = await import(`${pathToFileURL(path.join(copy, 'bin/mcp-server.mjs')).href}?bare`);
+    assert.equal((await bare.handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, { dataDir: dir, homeDir: dir })).result.serverInfo.version, '0');
+  });
+});
+
+test('/sonar lang and clock: confirmed in the language now in use', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    const say = async (args) => (await callTool('sonar_open', { args }, opts)).structuredContent;
+    for (const [args, message] of [
+      ['lang fr', 'Langue : français.'], ['clock 24h', 'Horloge : 24h.'], ['horloge auto', 'Horloge : automatique.'],
+      ['lang en', 'Language: English.'], ['clock 12h', 'Clock: 12h.'], ['clock auto', 'Clock: automatic.'],
+      // The model may leave the command's name in.
+      ['/sonar clock 24h', 'Clock: 24h.'],
+    ]) {
+      assert.equal((await say(args)).message, message);
+      const [name, value] = args.replace('/sonar ', '').split(' ');
+      assert.equal(loadUserConfig(dir)[name === 'lang' ? 'language' : 'clock'], value);
+    }
+    assert.equal((await say('/sonar')).message, null);
+    // Automatic: the machine's language, whatever was chosen before.
+    for (const before of ['fr', 'en']) {
+      await say(`lang ${before}`);
+      const auto = await say('lang auto');
+      assert.equal(auto.message, lireConfig({}, detectHostLocale()).langue === 'fr' ? 'Langue : automatique.' : 'Language: automatic.');
+      assert.equal(loadUserConfig(dir).language, 'auto');
+    }
+  });
+});
+
+test('SONAR_AGY_BIN naming a .cmd or .bat file: the error says what to change', async () => {
+  await withTempDir(async (dir) => {
+    const back = process.env.SONAR_AGY_BIN;
+    const failing = async (code) => (await fetchAgyUsage({ force: true, dataDir: dir, runExec: async () => { throw Object.assign(new Error(), { code }); } })).error;
+    try {
+      process.env.SONAR_AGY_BIN = path.join(dir, 'agy.exe');
+      assert.equal(await failing('EINVAL'), 'agy usage failed (EINVAL)');
+      for (const name of ['agy.cmd', 'AGY.BAT']) {
+        process.env.SONAR_AGY_BIN = path.join(dir, name);
+        fs.writeFileSync(process.env.SONAR_AGY_BIN, '@echo off\r\n');
+        const clear = 'agy not started: SONAR_AGY_BIN must name agy.exe, not a .cmd or .bat file';
+        assert.equal(await failing('EINVAL'), clear);
+        assert.equal(await failing(1), 'agy usage failed (1)');
+        // The real thing, on the only system where Node refuses these files.
+        if (process.platform !== 'win32') continue;
+        assert.equal((await callTool('sonar_open', { forceRefresh: true }, { dataDir: dir, homeDir: dir })).structuredContent.usage.error, clear);
+      }
+    } finally {
+      if (back === undefined) delete process.env.SONAR_AGY_BIN;
+      else process.env.SONAR_AGY_BIN = back;
+    }
+  });
+});
+
+test('text sent to the model with every request: short, and the skill header names what can be set', () => {
+  const seen = TOOLS.filter((t) => !t._meta.ui.visibility).map(({ _meta, ...sheet }) => sheet);
+  assert.deepEqual(seen.map((t) => t.name), ['sonar_open']);
+  const [, header, body] = fs.readFileSync(path.join(REPO_ROOT, 'antigravity/skills/sonar/SKILL.md'), 'utf8').replaceAll('\r', '').split('---\n');
+  assert.ok(JSON.stringify(seen[0]).length + header.length <= 750, 'it was 1,216 characters in 0.10.1');
+  for (const topic of ['banner', 'cache lifetime', 'language', 'clock', 'quota log']) assert.ok(header.replace(/\s+/g, ' ').includes(topic), topic);
+  // The commands themselves are in the body.
+  for (const command of ['banner', 'banner off', 'ttl 5m', 'hide', 'show', 'lang en|fr|auto', 'clock 12h|24h|auto', 'log on|off', 'refresh']) assert.ok(body.includes(`/sonar ${command}`), command);
 });

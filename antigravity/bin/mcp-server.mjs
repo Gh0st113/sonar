@@ -12,7 +12,7 @@ import {
   formatTokensCompact, gaugeColor, parseAgyCommand, resolveAgyQuotaLogPath, TEINTES,
 } from '../lib/agy-data.mjs';
 import {
-  buildLiveSnapshot, detectHostLocale, getDataDir, isMainModule, loadUserConfig, readQuotaLogText, saveUserConfig,
+  buildLiveSnapshot, detectHostLocale, getDataDir, isMainModule, loadUserConfig, readJsonFile, readQuotaLogText, saveUserConfig,
 } from '../lib/runtime.mjs';
 import { lireConfig, textes } from '../lib/logique.mjs';
 import { checkArguments } from '../lib/settings.mjs';
@@ -20,22 +20,26 @@ import { checkArguments } from '../lib/settings.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.resolve(__dirname, '../ui');
 const APP_URI = 'ui://sonar/app.html';
-const SERVER_INFO = { name: 'sonar', version: '0.10.1' };
+// A label only: a manifest that cannot be read does not stop the panel.
+const version = String(readJsonFile(path.join(__dirname, '../plugin.json'), {})?.version ?? '0');
+const SERVER_INFO = { name: 'sonar', version };
 const DEFAULT_PROTOCOL = '2025-03-26';
 
 const PERCENT = { type: ['number', 'null'], minimum: 0, maximum: 100 };
+// The model reads the texts of `sonar_open` with every request: keep them short. SKILL.md, read only when it is needed,
+// lists the commands, and an unknown one is answered with that list.
 export const TOOLS = [
   {
     name: 'sonar_open',
     title: 'Sonar',
-    description: 'Open or update the Sonar telemetry panel (5h & weekly usage pace, prompt cache state, git branch, session tokens/cost) and optionally apply /sonar commands (banner, banner off, ttl 5m|1h|auto, hide, show, lang en|fr|auto, clock 12h|24h|auto, log on|off, refresh).',
+    description: 'Open the Sonar panel (usage limits, cache, git branch, cost) or apply a /sonar command.',
     inputSchema: {
       type: 'object',
       properties: {
-        args: { type: 'string', description: 'Optional /sonar command arguments (e.g. "banner", "banner off", "ttl 1h", "ttl auto", "hide", "show", "lang fr", "log on", "refresh").' },
-        conversationId: { type: 'string', description: 'Optional Antigravity conversation ID to inspect.' },
-        cwd: { type: 'string', description: 'Optional workspace directory for git status (only a workspace already opened in Antigravity).' },
-        forceRefresh: { type: 'boolean', description: 'Force a fresh zero-token `agy usage --json` fetch.' },
+        args: { type: 'string', description: 'Text typed after /sonar, if any.' },
+        conversationId: { type: 'string', description: 'Conversation to show.' },
+        cwd: { type: 'string', description: 'Open workspace folder, for git status.' },
+        forceRefresh: { type: 'boolean', description: 'Measure the quotas again now.' },
       },
       additionalProperties: false,
     },
@@ -236,7 +240,7 @@ function refusal(name, dataDir) {
 }
 
 function applyCommand(argsStr, dataDir, homeDir = os.homedir()) {
-  const raw = String(argsStr ?? '').trim();
+  const raw = String(argsStr ?? '').trim().replace(/^\/sonar(\s+|$)/i, '');
   if (!raw) return { forceRefresh: false };
 
   const curCfg = lireConfig(loadUserConfig(dataDir), detectHostLocale());
@@ -264,13 +268,13 @@ function applyCommand(argsStr, dataDir, homeDir = os.homedir()) {
     saveUserConfig({ hidden: Boolean(cmd.masque) }, dataDir);
     return { message: cmd.masque ? txt.masquee : txt.remise, forceRefresh: false };
   }
-  if (cmd.language) {
-    saveUserConfig({ language: cmd.language }, dataDir);
-    return { message: `Language: ${cmd.language}`, forceRefresh: false };
-  }
-  if (cmd.clock) {
-    saveUserConfig({ clock: cmd.clock }, dataDir);
-    return { message: `Clock: ${cmd.clock}`, forceRefresh: false };
+  if (cmd.language || cmd.clock) {
+    saveUserConfig(cmd, dataDir);
+    // In the language now in use, which this command may just have changed.
+    const fr = lireConfig(loadUserConfig(dataDir), detectHostLocale()).langue === 'fr';
+    const value = { auto: fr ? 'automatique' : 'automatic', fr: 'français', en: 'English' }[cmd.language ?? cmd.clock] ?? cmd.clock;
+    const name = cmd.language ? (fr ? 'Langue :' : 'Language:') : (fr ? 'Horloge :' : 'Clock:');
+    return { message: `${name} ${value}.`, forceRefresh: false };
   }
   if (cmd.quotaLog !== undefined) {
     if (cmd.quotaLog && readQuotaLogText(resolveAgyQuotaLogPath(loadUserConfig(dataDir).quotaLogPath, homeDir, dataDir)) === undefined) {
@@ -304,6 +308,7 @@ function readUiHtml() {
 <div id="root"></div>
 <div id="settings" class="wrap"></div>
 <script>(() => {
+const SONAR_VERSION = ${JSON.stringify(version)};
 ${js}
 })();</script>
 </body>

@@ -63,10 +63,10 @@ claude plugin update sonar@sonar-mods
 
 ## Antigravity (appli de bureau et CLI)
 
-Sonar existe aussi en plugin natif **Antigravity** dans [`antigravity/`](antigravity/README.md), avec la même logique de rythme, de cache et de git, toujours à **zéro token** :
+Sonar existe aussi en plugin natif **Antigravity** dans [`antigravity/`](antigravity/README.fr.md), avec la même logique de rythme, de cache et de git. Afficher et actualiser les chiffres ne consomme aucun token ; la présence du plugin ajoute un court texte fixe à ce que lit le modèle (voir les [questions fréquentes](#questions-fréquentes)) :
 
 - **Antigravity Desktop** : embarque une **MCP App** (**panneau latéral** via le menu `+` et **barre latérale globale**) affichant les jauges SVG pour les groupes de quotas Gemini et Claude/GPT, le compte à rebours du cache et le dernier défaut de cache (avec sa cause) lus dans `transcript.jsonl`, la branche git, les jetons/coût de session, la commande `/sonar` et les hooks de cycle de vie (`hooks.json`).
-- **Antigravity CLI (`agy`)** : fournit un script `statusLine` (`antigravity/bin/statusline.mjs`) qui dessine le pied en couleurs ANSI (et le bandeau de jauges en option) directement sous l'invite `agy`.
+- **Antigravity CLI (`agy`)** : fournit un script `statusLine` (`antigravity/bin/statusline.mjs`) qui dessine le pied en couleurs ANSI (et, en option, un bandeau de jauges sur une ligne) directement sous l'invite `agy`.
 
 ### Installer dans Antigravity
 
@@ -94,7 +94,26 @@ Antigravity.
 
 **3. L'afficher.** Ouvrez **Sonar** depuis le menu `+` du panneau latéral, la barre latérale gauche, ou tapez `/sonar`.
 
-**4. Ligne d'état dans le CLI (facultatif).** Ajoutez ceci à `~/.gemini/antigravity-cli/settings.json` :
+**4. Ligne d'état dans le CLI (facultatif).** Ouvrez `.gemini/antigravity-cli/settings.json`, dans votre dossier utilisateur,
+avec un éditeur de texte.
+- Si le fichier n'existe pas, créez-le et collez tout le bloc de votre système.
+- S'il contient déjà des réglages, gardez-les : copiez seulement la partie `"statusLine": { … }` à l'intérieur des accolades
+  existantes, séparée de ses voisines par une virgule.
+- S'il a déjà un `statusLine`, remplacez-le. Sous Windows, la commande donnée ici jusqu'à la 0.10.1 ne marchait pas.
+
+Sous Windows :
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/bin/statusline.mjs",
+    "stack_with_default": true
+  }
+}
+```
+
+Sous Linux et macOS :
 
 ```json
 {
@@ -159,8 +178,11 @@ fichiers modifiés et coût. Il se ferme par sa croix.
 <details>
 <summary>Rien ne s'affiche ?</summary>
 
-C'est normal avant la première réponse de Claude : Claude Code n'a encore rien mesuré. Si rien n'apparaît après une
+Dans Claude, c'est normal avant la première réponse : Claude Code n'a encore rien mesuré. Si rien n'apparaît après une
 réponse, tapez `/reload-plugins`. Le mod fonctionne dans les sessions sur votre ordinateur, pas dans les sessions cloud.
+
+Dans Antigravity, ouvrez **Sonar** depuis le menu `+` du panneau latéral. Juste après une installation, redémarrez
+Antigravity.
 </details>
 
 <details>
@@ -173,8 +195,13 @@ dernier relevé connu, en pâle : le vrai chiffre est au moins celui-là. Une in
 <details>
 <summary>Ça coûte des tokens ?</summary>
 
-Non. Sonar n'envoie rien au modèle : il lit les chiffres que Claude Code reçoit déjà et lance `git status` sur votre
-ordinateur.
+Dans Claude : non. Sonar n'envoie rien au modèle : il lit les chiffres que Claude Code reçoit déjà et lance `git status`
+sur votre ordinateur.
+
+Dans Antigravity : afficher et actualiser les chiffres ne coûte rien, mais comme tout plugin qui apporte un outil et un
+skill, sonar ajoute leur courte description à ce que lit le modèle : environ 700 caractères, soit 180 tokens selon une
+estimation. Taper `/sonar` dans une conversation est un message normal pour le modèle ; le panneau s'actualise
+ensuite tout seul, sans lui.
 </details>
 
 <details>
@@ -188,8 +215,10 @@ texte.
 <details>
 <summary>Je ne vois pas la limite de 5 heures ou de la semaine.</summary>
 
-Ces limites n'existent qu'avec un abonnement Claude. Sonar n'affiche que les chiffres que Claude Code connaît :
+Dans Claude, ces limites n'existent qu'avec un abonnement. Sonar n'affiche que les chiffres que Claude Code connaît :
 le reste n'apparaît pas.
+
+Dans Antigravity, elles viennent de la commande `agy` : vérifiez que `agy --version` répond dans un terminal.
 </details>
 
 ## Pour aller plus loin

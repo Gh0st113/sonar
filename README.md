@@ -62,10 +62,10 @@ claude plugin update sonar@sonar-mods
 
 ## Antigravity (Desktop & CLI)
 
-Sonar also ships as a native **Antigravity** plugin in [`antigravity/`](antigravity/README.md), sharing the same pace, cache, and git logic with **zero tokens used**:
+Sonar also ships as a native **Antigravity** plugin in [`antigravity/`](antigravity/README.md), sharing the same pace, cache, and git logic. Showing and refreshing the figures uses no tokens; having the plugin installed adds a short fixed text to what the model reads (see the [FAQ](#faq)):
 
 - **Antigravity Desktop App**: bundles an **MCP App** (**Side Pane** `+` menu and **Global Sidebar**) with sonar's SVG gauges for both Gemini and Claude/GPT quota pools, live prompt cache countdown and last cache miss (with its cause) from `transcript.jsonl`, git branch, session tokens/cost, `/sonar` skill, and lifecycle hooks (`hooks.json`).
-- **Antigravity CLI (`agy`)**: includes a `statusLine` script (`antigravity/bin/statusline.mjs`) that renders the ANSI footer (and optional multi-line pace bars) directly below the `agy` prompt.
+- **Antigravity CLI (`agy`)**: includes a `statusLine` script (`antigravity/bin/statusline.mjs`) that renders the ANSI footer (and, as an option, a one-line banner of pace gauges) directly below the `agy` prompt.
 
 ### Install in Antigravity
 
@@ -93,7 +93,26 @@ Antigravity.
 
 **3. Show it.** Open **Sonar** from the Side Pane `+` menu, the left sidebar, or type `/sonar`.
 
-**4. Status line in the CLI (optional).** Add this to `~/.gemini/antigravity-cli/settings.json`:
+**4. Status line in the CLI (optional).** Open `.gemini/antigravity-cli/settings.json`, in your user folder, with a text
+editor.
+- If the file does not exist, create it and paste the whole block for your system.
+- If it already holds settings, keep them: copy only the `"statusLine": { … }` part inside the existing outer braces, with
+  a comma between it and its neighbours.
+- If it already has a `statusLine`, replace that one. On Windows, the command given here up to 0.10.1 did not work.
+
+On Windows:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/bin/statusline.mjs",
+    "stack_with_default": true
+  }
+}
+```
+
+On Linux and macOS:
 
 ```json
 {
@@ -158,8 +177,10 @@ Close it with its cross.
 <details>
 <summary>Nothing shows up?</summary>
 
-That is normal before Claude's first answer: Claude Code has not measured anything yet. If nothing appears after an
+In Claude, that is normal before the first answer: Claude Code has not measured anything yet. If nothing appears after an
 answer, type `/reload-plugins`. The mod works in sessions on your computer, not in cloud sessions.
+
+In Antigravity, open **Sonar** from the Side Pane `+` menu. Right after an install, restart Antigravity.
 </details>
 
 <details>
@@ -172,8 +193,12 @@ knows, faded: the real figure is at least that. A note such as "3h ago" gives it
 <details>
 <summary>Does it cost tokens?</summary>
 
-No. Sonar sends nothing to the model: it reads the figures Claude Code already receives and runs `git status` on your
-computer.
+In Claude: no. Sonar sends nothing to the model: it reads the figures Claude Code already receives and runs `git status`
+on your computer.
+
+In Antigravity: showing and refreshing the figures costs nothing, but like any plugin with a tool and a skill, sonar adds
+their short description to what the model reads: about 700 characters, or 180 tokens by estimate. Typing `/sonar` in a
+conversation is a normal message to the model; the panel then refreshes on its own, without it.
 </details>
 
 <details>
@@ -186,8 +211,10 @@ Windows (Claude Desktop and terminal) and Linux (terminal). macOS should work bu
 <details>
 <summary>I don't see the 5-hour or weekly limit.</summary>
 
-These limits only exist with a Claude subscription. Sonar only shows the figures Claude Code has: the rest does not
+In Claude, these limits only exist with a subscription. Sonar only shows the figures Claude Code has: the rest does not
 appear.
+
+In Antigravity, they come from the `agy` command: check that `agy --version` answers in a terminal.
 </details>
 
 ## Going further

@@ -1,0 +1,39 @@
+# Sonar pour Antigravity
+
+*[English version](README.md)*
+
+Rythme de vos limites (5 h et semaine), état du cache, branche git et coût de la session pour **Antigravity Desktop** et le
+**CLI d'Antigravity (`agy`)**.
+
+- **Panneau** : ouvrez **Sonar** depuis le menu `+` du panneau latéral, la barre latérale gauche, ou tapez `/sonar`. Barres
+  de rythme pour les groupes Gemini et Claude/GPT, compte à rebours du cache et dernier défaut de cache, branche git,
+  jetons et coût de la session, réglages. **Auto** suit la conversation ouverte dans Desktop ; vous pouvez aussi en choisir
+  une autre.
+- **Ligne d'état du CLI** : état du cache, coût de la session et branche git sous l'invite `agy`. `/sonar bandeau` ajoute les
+  jauges : limites de 5 h et de la semaine du groupe du modèle en cours, et cache.
+- **Journal des quotas** (désactivé au départ) : `/sonar journal on` écrit les changements de chaque groupe dans
+  `~/.gemini/sonar/quota-log.jsonl`. À côté, `sessions-index.jsonl` reçoit l'identifiant, le dossier et le chemin du
+  transcript de chaque conversation, jamais son contenu. Les deux servent à
+  [conso-tokens](https://github.com/Gh0st113/conso-tokens), et le panneau trace alors l'historique des quotas.
+
+**Installer, mettre à jour, désinstaller, ligne d'état du CLI** : voir
+[Installer dans Antigravity](https://github.com/Gh0st113/sonar/blob/main/README.fr.md#installer-dans-antigravity) dans le
+README principal.
+
+**Fonctionnement, sources des données, tokens** : voir
+[docs/details.fr.md](https://github.com/Gh0st113/sonar/blob/main/docs/details.fr.md#plugin-antigravity-antigravity).
+
+## Commandes
+
+| Tapez | Pour |
+|---|---|
+| `/sonar` | ouvrir ou actualiser le panneau, avec un résumé dans la conversation |
+| `/sonar bandeau` / `bandeau off` | ajouter ou retirer les jauges dans la ligne d'état du CLI |
+| `/sonar ttl 5m` / `1h` / `auto` | régler la durée de vie du cache (`auto` la déduit, sauf pour Gemini) |
+| `/sonar masquer` / `afficher` | cacher la ligne d'état du CLI et le petit résumé en haut du panneau / les réafficher |
+| `/sonar langue auto` / `en` / `fr` | choisir la langue |
+| `/sonar horloge auto` / `24h` / `12h` | choisir le format de l'heure |
+| `/sonar journal on` / `off` | activer ou désactiver le journal des quotas |
+| `/sonar actualiser` | mesurer de nouveau les quotas |
+
+Les mots anglais marchent aussi : `banner`, `hide`, `show`, `lang`, `clock`, `log`, `refresh`.

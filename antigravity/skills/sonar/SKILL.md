@@ -1,14 +1,13 @@
 ---
 name: sonar
 description: >-
-  Open the Sonar telemetry dashboard (5h and weekly usage pace, prompt cache state,
-  git branch, session cost) or run /sonar commands (banner, banner off, ttl 5m|1h|auto,
-  hide, show, lang en|fr|auto, clock 12h|24h|auto, log on|off, refresh) in English or French.
+  Show the Sonar panel (usage limits, cache, git branch, cost) or change its settings with /sonar
+  (banner, cache lifetime, language, clock, quota log).
 ---
 
 # Sonar
 
-Show live usage limits pace, prompt cache warmth, git branch, and session cost using **zero** extra model reasoning.
+Show live usage limits pace, prompt cache warmth, git branch, and session cost.
 
 ## Procedure
 
