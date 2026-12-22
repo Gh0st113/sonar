@@ -178,14 +178,14 @@ A Claude Code plugin in **TypeScript/JSX** (`claude/hooks/register.tsx`), loaded
 ## Tests
 
 ```sh
-node --test claude/test/
-node --test antigravity/test/antigravity.test.mjs
+npm test
 claude plugin validate ./claude
 claude plugin test ./claude
 agy plugin validate antigravity --strict
 ```
 
-GitHub Actions runs both the Claude mod logic tests and the Antigravity plugin tests on every push.
+`npm test` runs the Claude mod logic tests and the Antigravity plugin tests. GitHub Actions runs it, and
+`claude plugin test`, on every pull request and every push to `main`.
 
 ## Antigravity plugin (`antigravity/`)
 
