@@ -54,14 +54,15 @@ export async function renderFromStatusLinePayload(payload, {
 
   const txPath = p.transcript_path || (sessionId ? findTranscriptBySessionId(sessionId, homeDir) : undefined);
   const txFile = readTranscriptFile(txPath);
-  const tx = txFile ? parseAgyTranscript(txFile.text) : undefined;
+  const tx = txFile ? parseAgyTranscript(txFile.text, txFile.truncated) : undefined;
   const model = (typeof p.model === 'string' ? p.model : (p.model?.id || p.model?.display_name)) || tx?.model;
   // Figures that leave out the model's pool say nothing about it: use the latest that have it (none from the future: the
   // clock was set back).
   const { cliUsage, usage: measured } = loadState(dataDir, USAGE_FILE);
   const usage = [parsedQuota, cliUsage, measured].filter((u) => u?.fetchedAt <= Date.now() && selectActiveGroup(u.groups, model))
     .sort((a, b) => b.fetchedAt - a.fetchedAt)[0];
-  const costUsd = cliUsd ?? (tx ? estimateSessionCost(tx.totalsByModel, rawConfig.modelPricing)?.usd : undefined);
+  const cost = cliUsd !== undefined ? { usd: cliUsd }
+    : tx ? estimateSessionCost(tx.totalsByModel, rawConfig.modelPricing, tx.totals.partial) : undefined;
 
   const repo = skipGit ? undefined : await getGitRepoInfo(cwd, { useDiskCache: true, dataDir, now });
   const state = loadState(dataDir);
@@ -72,10 +73,12 @@ export async function renderFromStatusLinePayload(payload, {
     cachedReadings: state.cachedReadings,
     cache: tx?.lastResponse,
     inferredTtl: tx?.inferredTtl,
+    reusedAfterMs: tx?.reusedAfterMs,
     ttlForced: rawConfig.ttlForced === '5m' || rawConfig.ttlForced === '1h' ? rawConfig.ttlForced : undefined,
     model,
     repo,
-    costUsd,
+    costUsd: cost?.usd,
+    costPartial: cost?.partial,
     bannerOverride: typeof rawConfig.banner === 'boolean' ? rawConfig.banner : undefined,
     hidden: Boolean(rawConfig.hidden),
   }, now, rawConfig, locale);

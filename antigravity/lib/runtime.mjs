@@ -748,7 +748,7 @@ export async function buildLiveSnapshot({
   const usage = measured?.groups?.length ? measured : { ...measured, ...loadState(dataDir, USAGE_FILE).cliUsage };
 
   const txFile = readTranscriptFile(resolvedTranscript);
-  const tx = txFile ? parseAgyTranscript(txFile.text) : undefined;
+  const tx = txFile ? parseAgyTranscript(txFile.text, txFile.truncated) : undefined;
   const model = tx?.model || session?.modelName;
 
   const groups = usage?.groups ?? [];
@@ -757,11 +757,12 @@ export async function buildLiveSnapshot({
   if (measured?.fetchedAt) persistQuotaReadings(measured.groups, measured.fetchedAt, rawConfig, dataDir, homeDir);
 
   const state = loadState(dataDir);
-  const costEst = tx ? estimateSessionCost(tx.totalsByModel, rawConfig.modelPricing) : undefined;
+  const costEst = tx ? estimateSessionCost(tx.totalsByModel, rawConfig.modelPricing, tx.totals.partial) : undefined;
   const cliCost = state.lastCliCost?.sessionId && state.lastCliCost.sessionId === (session?.conversationId || conversationId)
     ? state.lastCliCost.usd : undefined;
   const costUsd = cliCost ?? costEst?.usd;
   const costEstimated = cliCost === undefined && costEst !== undefined;
+  const costPartial = costEstimated && costEst.partial;
 
   const view = buildSonarView({
     groups,
@@ -769,11 +770,13 @@ export async function buildLiveSnapshot({
     cachedReadings: state.cachedReadings,
     cache: tx?.lastResponse,
     inferredTtl: tx?.inferredTtl,
+    reusedAfterMs: tx?.reusedAfterMs,
     lastMiss: tx?.lastMiss,
     ttlForced: rawConfig.ttlForced === '5m' || rawConfig.ttlForced === '1h' ? rawConfig.ttlForced : undefined,
     model,
     repo,
     costUsd,
+    costPartial,
     bannerOverride: typeof rawConfig.banner === 'boolean' ? rawConfig.banner : undefined,
     hidden: Boolean(rawConfig.hidden),
   }, now, rawConfig, locale);
@@ -815,6 +818,7 @@ export async function buildLiveSnapshot({
       totals: tx?.totals,
       costUsd,
       costEstimated,
+      costPartial,
     },
     usage: {
       fetchedAt: usage?.fetchedAt,
