@@ -2404,6 +2404,11 @@ test('quota log: when the full log cannot be replaced, no archive is left behind
   });
 });
 
+test('version: both plugins carry the same one', () => {
+  const claude = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'claude/.claude-plugin/plugin.json'), 'utf8'));
+  assert.equal(MANIFEST.version, claude.version);
+});
+
 test('version: plugin.json is the only place to change', async () => {
   await withTempDir(async (dir) => {
     const copy = path.join(dir, 'antigravity');
