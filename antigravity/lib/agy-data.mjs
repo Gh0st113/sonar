@@ -2,12 +2,18 @@
 // Zero I/O, zero external dependencies — directly unit-tested by antigravity/test/antigravity.test.mjs.
 import {
   DANS_LE_PIED, DEFAUTS, SEP, SEP_PIED, TAILLE_MAX_JOURNAL, TTL,
-  besoinMaison, cheminJournal, cleReleve, deduireTtl, echeance, elementsPied, jauges, ligne, lireCommande, lireConfig,
+  besoinMaison, cheminJournal, deduireTtl, echeance, elementsPied, jauges, ligne, lireCommande, lireConfig,
   montant, pct, quotasFrais, quotasGardes, releve, textes,
 } from './logique.mjs';
 import { isSafeLogPath } from './settings.mjs';
 
 const H = 3_600_000;
+const WINDOWS = ['five_hour', 'seven_day'];
+// While a quota is in use, `agy usage` answers from two counters in turn, the second one lower by up to 0.95 point
+// (367 dips measured over 4 days). A smaller figure within this margin is that, not a drop.
+const DIP = 2;
+// A quota log with no change gets one line per pool at this interval, to show that sonar was measuring.
+const PRESENCE_MS = 15 * 60_000;
 
 // Same iconic sonar palette as claude/hooks/register.tsx & docs/captures/captures.html.
 export const TEINTES = {
@@ -94,12 +100,41 @@ function normalizeBucket(bucket, fallbackId, fetchedAt = Date.now()) {
   };
 }
 
+// The pool a counter id names, the same for `agy usage` and the status line: `gemini-weekly` → `gemini`,
+// `gemini-image-5h` → `gemini-image`. A counter of another window (`gemini-daily`) only tells its family, and nothing when
+// `exact` is asked.
+function poolOf(id, exact = false) {
+  const s = String(id ?? '').trim().toLowerCase();
+  const family = /^(gemini|3p)/.exec(s)?.[1];
+  const pool = s.replace(/[-_](5h|five_hour|weekly|7d|seven_day)$/, '');
+  if (family && pool !== s) return pool.replaceAll('_', '-');
+  return exact ? undefined : family;
+}
+
+const slug = (name) => String(name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
 function inferGroupId(name, buckets) {
-  const ids = (buckets ?? []).map((b) => String(b?.id ?? '').toLowerCase());
+  const pick = (exact) => buckets.map((b) => poolOf(b?.id, exact)).filter(Boolean)
+    .sort((a, b) => a.length - b.length || (a < b ? -1 : 1))[0];
+  const pool = pick(true) ?? pick(false);
+  if (pool) return pool;
   const n = String(name ?? '').toLowerCase();
-  if (ids.some((id) => id.startsWith('gemini')) || n.includes('gemini')) return 'gemini';
-  if (ids.some((id) => id.startsWith('3p')) || n.includes('claude') || n.includes('gpt')) return '3p';
-  return n.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'other';
+  if (n.includes('gemini')) return 'gemini';
+  if (n.includes('claude') || n.includes('gpt')) return '3p';
+  return slug(n) || 'other';
+}
+
+// Gives each group its own id. When two share one, the group whose 5h or weekly counter names it keeps it, then the first
+// by name: never the order of the answer, which would swap two series in the log.
+function separateIds(groups) {
+  const named = (g) => (g.quotas.some((q) => poolOf(q.id, true) === g.id) ? 0 : 1);
+  const taken = new Set();
+  for (const g of [...groups].sort((a, b) => named(a) - named(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    if (taken.has(g.id)) g.id = [g.id, slug(g.name)].filter(Boolean).join('-');
+    while (taken.has(g.id)) g.id += '-2';
+    taken.add(g.id);
+  }
+  return groups;
 }
 
 // Parses output of `agy usage --json` (full wrapper or inner `data` object).
@@ -120,19 +155,48 @@ export function parseAgyUsage(raw, fetchedAt = Date.now()) {
   const groups = [];
   for (const g of rawGroups) {
     if (!g || typeof g !== 'object') continue;
-    const quotas = (Array.isArray(g.buckets) ? g.buckets : [])
+    const buckets = Array.isArray(g.buckets) ? g.buckets : [];
+    const quotas = buckets
       .map((b) => normalizeBucket(b, undefined, fetchedAt))
       .filter(Boolean);
     if (quotas.length === 0) continue;
     groups.push({
-      id: inferGroupId(g.name, g.buckets),
+      id: inferGroupId(g.name, buckets),
       name: String(g.name ?? ''),
       description: g.description ? String(g.description) : undefined,
       quotas,
     });
   }
   if (groups.length === 0) return undefined;
-  return { groups, fetchedAt };
+  return { groups: separateIds(groups), fetchedAt };
+}
+
+// A figure measured at `at` ([used, reset time]), given the one before it. In the same window, one that only dipped (see
+// DIP) gives way to it; a larger drop is a reset. The reset time moves by a minute now and then, and one of the two
+// counters may leave it out: the window is then the one the other names, if still open.
+function steady(used, resetsAt, oldUsed, oldResetsAt, at) {
+  const [end, oldEnd] = [Date.parse(resetsAt ?? ''), Date.parse(oldResetsAt ?? '')];
+  const same = resetsAt && oldResetsAt ? Math.abs(end - oldEnd) < H : end > at || oldEnd > at;
+  if (!same || oldUsed - used >= DIP) return [used, resetsAt];
+  return used <= oldUsed ? [oldUsed, oldResetsAt ?? resetsAt] : [used, resetsAt ?? oldResetsAt];
+}
+
+// `next` with each figure that only dipped put back to the one measured before, for a steady display.
+export function settleUsage(next, prev) {
+  const before = Array.isArray(prev?.groups) ? prev.groups : [];
+  const settle = (q, old) => {
+    const p = Array.isArray(old) ? old.find((x) => x?.kind === q.kind && x.id === q.id) : undefined;
+    if (!p) return q;
+    const [percentUsed, resetsAt] = steady(q.percentUsed, q.resetsAt, p.percentUsed, p.resetsAt, next.fetchedAt);
+    return { ...q, percentUsed, ...(resetsAt ? { resetsAt } : {}) };
+  };
+  return {
+    ...next,
+    groups: next.groups.map((g) => {
+      const old = before.find((x) => x?.id === g.id)?.quotas;
+      return { ...g, quotas: g.quotas.map((q) => settle(q, old)) };
+    }),
+  };
 }
 
 // Parses `quota` map from `agy` CLI statusLine stdin JSON:
@@ -144,10 +208,9 @@ export function parseStatusLineQuota(quotaObj, fetchedAt = Date.now()) {
     const q = normalizeBucket({ ...entry, id }, id, fetchedAt);
     if (!q) continue;
     const lower = id.toLowerCase();
-    const gid = lower.startsWith('3p') || lower.includes('claude') || lower.includes('gpt') ? '3p'
-      : lower.startsWith('gemini') ? 'gemini' : 'default';
+    const gid = poolOf(id) ?? (lower.includes('claude') || lower.includes('gpt') ? '3p' : 'default');
     if (!byGroup.has(gid)) {
-      const name = gid === 'gemini' ? 'Gemini Models' : gid === '3p' ? 'Claude and GPT models' : 'Quota';
+      const name = gid === 'gemini' ? 'Gemini Models' : gid === '3p' ? 'Claude and GPT models' : gid === 'default' ? 'Quota' : gid;
       byGroup.set(gid, { id: gid, name, quotas: [] });
     }
     byGroup.get(gid).quotas.push(q);
@@ -157,10 +220,12 @@ export function parseStatusLineQuota(quotaObj, fetchedAt = Date.now()) {
   return { groups, fetchedAt };
 }
 
+// The model's own pool, or a generic one from a host that names no family at all. Never another pool beside or instead of
+// the family's: its figures would pass for the model's.
 export function selectActiveGroup(groups, modelName) {
   if (!Array.isArray(groups) || groups.length === 0) return undefined;
   const target = detectModelGroup(modelName);
-  return groups.find((g) => g.id === target) ?? groups[0];
+  return groups.find((g) => g.id === target) ?? (groups.some((g) => /^(gemini|3p)(-|$)/.test(g.id)) ? undefined : groups[0]);
 }
 
 // Deduces prompt cache TTL across two Antigravity PLANNER_RESPONSE steps.
@@ -338,29 +403,59 @@ export function isQuotaLogText(text) {
   return lines.length === 0 || isReading(lines[0]) || isReading(lines.at(-1));
 }
 
-// Like logique.mjs majJournal(), deduplicated per pool: a reading is appended only when its own pool's windows changed
-// since that pool's last line. Past TAILLE_MAX_JOURNAL the old text goes to `archive` and the log restarts with every
-// current reading, so each pool keeps a baseline. undefined when nothing changed.
-export function majJournalPools(texte, readings) {
-  const t = String(texte ?? '');
-  const wanted = new Set(readings.map((r) => r.pool));
-  const last = new Map();
-  const lines = t.split(/\r?\n/);
-  for (let i = lines.length - 1; i >= 0 && last.size < wanted.size; i--) {
+// What the log says last of each pool, read from the end: when it was measured (`at`), the last figure of each
+// window and the lines that hold them. Presence lines only count for `at`; a line dated after `now` (clock set back) is ignored.
+function lastOfPools(lines, now, enough = () => false) {
+  const pools = new Map();
+  for (let i = lines.length - 1; i >= 0 && !enough(pools); i--) {
     if (!lines[i].trim()) continue;
     try {
       const o = JSON.parse(lines[i]);
-      if (o?.source === 'antigravity' && wanted.has(o.pool) && !last.has(o.pool)) last.set(o.pool, o);
+      const at = Date.parse(o?.ts);
+      if (o?.source !== 'antigravity' || !(at <= now)) continue;
+      const p = pools.get(o.pool) ?? { at, lines: new Set() };
+      pools.set(o.pool, p);
+      if (o.presence) continue;
+      for (const k of WINDOWS) {
+        if (p[k] || !o[k]) continue;
+        p[k] = o[k];
+        p.lines.add(o);
+      }
     } catch { /* damaged line: keep scanning up */ }
   }
-  const added = readings.filter((r) => cleReleve(last.get(r.pool)) !== cleReleve(r));
+  return pools;
+}
+
+// Like logique.mjs majJournal(), per pool: a reading is appended when one of its windows changed since that pool's last
+// figure (more than a dip), or, marked `presence`, when nothing changed for PRESENCE_MS. One measured before the pool's
+// last line, or dated in the future, is dropped. Past TAILLE_MAX_JOURNAL the old text goes to `archive` and the log restarts with the last figures of every
+// pool, so each keeps a baseline. undefined when there is nothing to add.
+export function majJournalPools(texte, readings, now = Date.now()) {
+  const t = String(texte ?? '');
+  const lines = t.split(/\r?\n/);
+  const last = lastOfPools(lines, now, (pools) => readings.every((r) => WINDOWS.every((k) => !r[k] || pools.get(r.pool)?.[k])));
+  const added = readings.flatMap((measured) => {
+    const at = Date.parse(measured.ts);
+    const p = last.get(measured.pool);
+    const since = p ? at - p.at : Infinity;
+    if (!(since > 0) || at > now) return [];
+    const r = { ...measured };
+    for (const k of WINDOWS) {
+      if (!r[k] || !p?.[k]) continue;
+      const [pct, resets] = steady(r[k].pct, r[k].resets_at, p[k].pct, p[k].resets_at, at);
+      r[k] = resets ? { pct, resets_at: resets } : { pct };
+    }
+    if (WINDOWS.some((k) => r[k] && (r[k].pct !== p?.[k]?.pct || r[k].resets_at !== p[k].resets_at))) return [r];
+    return since >= PRESENCE_MS ? [{ ...r, presence: true }] : [];
+  });
   if (added.length === 0) return undefined;
   const join = (rs) => rs.map((r) => `${JSON.stringify(r)}\n`).join('');
   const ajout = `${t && !t.endsWith('\n') ? '\n' : ''}${join(added)}`;
   const nouveau = `${t}${ajout}`;
-  return nouveau.length > TAILLE_MAX_JOURNAL && t
-    ? { archive: t, texte: join(readings) }
-    : { texte: nouveau, ajout };
+  if (nouveau.length <= TAILLE_MAX_JOURNAL || !t) return { texte: nouveau, ajout };
+  const base = [...lastOfPools(lines, now).values()].flatMap((p) => [...p.lines])
+    .reverse().sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+  return { archive: t, texte: join([...base, ...added]) };
 }
 
 // Exact port of teinte() from claude/hooks/register.tsx.
@@ -432,7 +527,7 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
       id: g.id,
       name: g.name,
       description: g.description,
-      gauges: jauges({ quotas: g.quotas }, now, cfg),
+      gauges: jauges({ quotas: quotasFrais(g.quotas, input?.quotasFetchedAt, own(input?.cachedReadings, g.id), now, undefined) }, now, cfg),
     }))
     .filter((g) => g.gauges.length > 0);
 

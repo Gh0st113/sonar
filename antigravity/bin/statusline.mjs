@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 // Antigravity CLI (`agy`) statusLine command for Sonar.
 // Reads live session JSON on stdin (quota, cost, model, cwd, session_id) + local transcript + cached git status,
-// logs quota changes when quotaLog is enabled, and prints sonar's ANSI-colored footer (and optional pace-gauge banner).
+// starts a background measurement when quotaLog is enabled, and prints sonar's ANSI-colored footer (and optional pace-gauge banner).
 // Zero model tokens used.
 import os from 'node:os';
 
 import {
   buildSonarView, estimateSessionCost, parseAgyTranscript, parseStatusLineQuota,
-  renderAnsiStatusLine,
+  renderAnsiStatusLine, selectActiveGroup,
 } from '../lib/agy-data.mjs';
+import { lireConfig } from '../lib/logique.mjs';
 import {
   USAGE_FILE, detectHostLocale, findTranscriptBySessionId, getDataDir, getGitRepoInfo, isMainModule,
-  loadState, loadUserConfig, persistQuotaReadings, readTranscriptFile, saveState,
+  keepReadings, loadState, loadUserConfig, measureInBackground, readTranscriptFile, saveState,
 } from '../lib/runtime.mjs';
 
 async function readStdin() {
@@ -26,25 +27,23 @@ export async function renderFromStatusLinePayload(payload, {
   now = Date.now(),
   color = !process.env.NO_COLOR,
   skipGit = false,
+  measure = measureInBackground,
 } = {}) {
   const p = payload && typeof payload === 'object' ? payload : {};
   const rawConfig = loadUserConfig(dataDir);
   const locale = detectHostLocale();
 
   const cwd = p.workspace?.current_dir || p.cwd;
-  const model = typeof p.model === 'string' ? p.model : (p.model?.id || p.model?.display_name);
   const sessionId = p.session_id || p.conversation_id;
 
+  // Share these figures with the panel, beside its own measurement and not in its place: they may cover some pools only,
+  // and `agy` does not say when they were measured. For that reason the log takes only real measurements.
   const parsedQuota = parseStatusLineQuota(p.quota, now);
-  const cachedUsage = parsedQuota ? undefined : loadState(dataDir, USAGE_FILE).usage;
-  const groups = parsedQuota?.groups ?? cachedUsage?.groups ?? [];
-  const quotasFetchedAt = parsedQuota ? now : cachedUsage?.fetchedAt;
-
-  // Share live CLI quota readings with Desktop App & optionally append every pool to quota-log.jsonl.
-  if (parsedQuota?.groups?.length) {
-    saveState((cur) => ({ ...cur, usage: parsedQuota }), dataDir, USAGE_FILE);
-    persistQuotaReadings(parsedQuota.groups, now, rawConfig, dataDir, homeDir);
+  if (parsedQuota) {
+    keepReadings(parsedQuota.groups.filter((g) => g.id !== 'default'), now, dataDir);
+    saveState({ cliUsage: parsedQuota }, dataDir, USAGE_FILE);
   }
+  if (lireConfig(rawConfig, locale).journal !== null) measure(dataDir, now);
 
   const cliUsd = typeof p.cost?.total_usd === 'number' && Number.isFinite(p.cost.total_usd) && p.cost.total_usd > 0
     ? p.cost.total_usd
@@ -56,19 +55,25 @@ export async function renderFromStatusLinePayload(payload, {
   const txPath = p.transcript_path || (sessionId ? findTranscriptBySessionId(sessionId, homeDir) : undefined);
   const txFile = readTranscriptFile(txPath);
   const tx = txFile ? parseAgyTranscript(txFile.text) : undefined;
+  const model = (typeof p.model === 'string' ? p.model : (p.model?.id || p.model?.display_name)) || tx?.model;
+  // Figures that leave out the model's pool say nothing about it: use the latest that have it (none from the future: the
+  // clock was set back).
+  const { cliUsage, usage: measured } = loadState(dataDir, USAGE_FILE);
+  const usage = [parsedQuota, cliUsage, measured].filter((u) => u?.fetchedAt <= Date.now() && selectActiveGroup(u.groups, model))
+    .sort((a, b) => b.fetchedAt - a.fetchedAt)[0];
   const costUsd = cliUsd ?? (tx ? estimateSessionCost(tx.totalsByModel, rawConfig.modelPricing)?.usd : undefined);
 
   const repo = skipGit ? undefined : await getGitRepoInfo(cwd, { useDiskCache: true, dataDir, now });
   const state = loadState(dataDir);
 
   const view = buildSonarView({
-    groups,
-    quotasFetchedAt,
+    groups: usage?.groups,
+    quotasFetchedAt: usage?.fetchedAt,
     cachedReadings: state.cachedReadings,
     cache: tx?.lastResponse,
     inferredTtl: tx?.inferredTtl,
     ttlForced: rawConfig.ttlForced === '5m' || rawConfig.ttlForced === '1h' ? rawConfig.ttlForced : undefined,
-    model: model || tx?.model,
+    model,
     repo,
     costUsd,
     bannerOverride: typeof rawConfig.banner === 'boolean' ? rawConfig.banner : undefined,

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Background zero-token usage refresh helper (invoked detached on Stop when quotaLog is enabled).
+// Background zero-token usage refresh helper (started by measureInBackground when quotaLog is enabled).
 // Records every pool (Gemini, Claude/GPT…): the Stop payload does not say which one the turn used.
 import {
   fetchAgyUsage, getDataDir, loadUserConfig, persistQuotaReadings, setLockWait,
