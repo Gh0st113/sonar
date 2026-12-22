@@ -199,6 +199,7 @@ Antigravity does not expose prompt footer / above-prompt JSX slots in the deskto
   - **Cost**: uses `cost.total_usd` when provided by `agy` CLI `statusLine`, or optional local list-price estimation for matched models (unknown models omit cost rather than guessing).
 - **Lifecycle hooks (`hooks.json` + `bin/hook.mjs`)**: `SessionStart` and `Stop` record active session metadata (`conversationId`, `transcriptPath`, `cwd`, `modelName`) so opening the Side Pane from `+` immediately tracks the current conversation. There is no per-tool hook, so agent steps pay no extra Node start-up. With `quotaLog` on, they also append `{ ts, source, app, conversationId, cwd, transcriptPath }` to `~/.gemini/sonar/sessions-index.jsonl` (once per conversation folder, never conversation content) so `conso-tokens` can attribute Antigravity sessions to projects.
 - **CLI `statusLine` (`bin/statusline.mjs`)**: reads `agy`'s live `stdin` JSON and prints ANSI-colored sonar output, sharing settings and quota snapshots with the Desktop App.
+- **Data folder**: Desktop and the CLI share `~/.gemini/sonar` (settings, sessions, caches, `quota-log.jsonl`, `sessions-index.jsonl`). Version 0.10.0 kept settings and sessions in one `plugin_data/sonar` folder per app: they are taken over once, the first time the new version runs, and the old folders are left as they are. The processes take turns through a `.lock` file; one that cannot get it writes nothing. Readings are written again at the next refresh; a setting that could not be saved is reported.
 
 ## Former Windows and macOS extension
 

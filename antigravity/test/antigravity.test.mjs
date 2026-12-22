@@ -1,6 +1,6 @@
 // Tests for the Antigravity Sonar plugin (parsers, gauges, ANSI statusLine, hooks, MCP App server).
 // Run: node --test antigravity/test/antigravity.test.mjs
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,7 +18,7 @@ import { TAILLE_MAX_JOURNAL } from '../lib/logique.mjs';
 import { isSafeLogPath } from '../lib/settings.mjs';
 import {
   USAGE_FILE, buildLiveSnapshot, fetchAgyUsage, getGitRepoInfo, loadSessions, loadState, loadUserConfig, persistQuotaReadings, readQuotaLogHistory, saveState,
-  saveUserConfig,
+  saveUserConfig, setLockWait, withLock,
 } from '../lib/runtime.mjs';
 import { processHookPayload } from '../bin/hook.mjs';
 import { renderFromStatusLinePayload } from '../bin/statusline.mjs';
@@ -30,6 +30,16 @@ const H = 3_600_000;
 const J = 24 * H;
 const T0 = Date.parse('2026-12-08T13:00:00Z');
 const iso = (ms) => new Date(ms).toISOString();
+
+// No test may reach the user's real ~/.gemini: sonar would read it, write logs there or take over its old settings.
+const FAKE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'sonar-agy-home-'));
+process.env.HOME = FAKE_HOME;
+process.env.USERPROFILE = FAKE_HOME;
+after(() => {
+  const left = fs.readdirSync(FAKE_HOME);
+  fs.rmSync(FAKE_HOME, { recursive: true, force: true });
+  assert.deepEqual(left, [], 'a test used the default folder: pass dataDir and homeDir');
+});
 
 function withTempDir(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sonar-agy-test-'));
@@ -263,7 +273,7 @@ test('parseAgyCommand & resolveAgyQuotaLogPath', () => {
   assert.deepEqual(parseAgyCommand('refresh'), { refresh: true });
   assert.equal(parseAgyCommand('bogus').erreur, 'bogus');
 
-  assert.equal(resolveAgyQuotaLogPath('', '/Users/test'), '/Users/test/.gemini/sonar/quota-log.jsonl');
+  assert.equal(resolveAgyQuotaLogPath('', '/Users/test', '/Users/test/.gemini/sonar'), '/Users/test/.gemini/sonar/quota-log.jsonl');
   assert.equal(resolveAgyQuotaLogPath('~/custom/q.jsonl', '/Users/test'), '/Users/test/custom/q.jsonl');
   assert.equal(resolveAgyQuotaLogPath('~\\custom\\q.jsonl', '/Users/test'), '/Users/test/custom/q.jsonl');
   const absolute = process.platform === 'win32' ? 'D:/tmp/q.jsonl' : '/var/tmp/q.jsonl';
@@ -336,7 +346,7 @@ test('hook.mjs: records session metadata and fails open on invalid payloads', as
     assert.equal(sessions[0].conversationId, 'conv-1');
     assert.equal(sessions[0].cwd, '/tmp/my-repo');
     // quotaLog off: no sessions-index.jsonl.
-    const indexPath = path.join(dir, '.gemini', 'sonar', 'sessions-index.jsonl');
+    const indexPath = path.join(dir, 'sessions-index.jsonl');
     assert.equal(fs.existsSync(indexPath), false);
 
     assert.deepEqual(processHookPayload(null, { dataDir: dir }), {});
@@ -354,7 +364,7 @@ test('hook.mjs: with quotaLog on, appends sessions-index.jsonl once per conversa
     hook('SessionStart', '/tmp/repo-a', T0);
     hook('Stop', '/tmp/repo-a', T0 + 60_000);
     hook('Stop', '/tmp/repo-b', T0 + 120_000);
-    const lines = fs.readFileSync(path.join(dir, '.gemini', 'sonar', 'sessions-index.jsonl'), 'utf8')
+    const lines = fs.readFileSync(path.join(dir, 'sessions-index.jsonl'), 'utf8')
       .trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual(lines.map((l) => [l.source, l.app, l.conversationId, l.cwd]), [
       ['antigravity', 'antigravity-cli', 'conv-2', '/tmp/repo-a'],
@@ -396,9 +406,9 @@ test('majJournalPools: tags each pool, deduplicates per pool, rotates with all b
       { id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: 15, resetsAt: iso(T0 + 2 * H) }] },
       { id: '3p', quotas: [{ kind: 'seven_day', percentUsed: 40, resetsAt: iso(T0 + 3 * J) }] },
     ], T0 + 60_000, cfg, dir, dir);
-    const geminiHist = readQuotaLogHistory(cfg, 40, dir, 'gemini');
+    const geminiHist = readQuotaLogHistory(cfg, 40, dir, 'gemini', dir);
     assert.deepEqual(geminiHist.entries.map((e) => [e.pool, e.five_hour.pct]), [['gemini', 12], ['gemini', 15]]);
-    const thirdPartyHist = readQuotaLogHistory(cfg, 40, dir, '3p');
+    const thirdPartyHist = readQuotaLogHistory(cfg, 40, dir, '3p', dir);
     assert.deepEqual(thirdPartyHist.entries.map((e) => [e.pool, e.seven_day.pct]), [['3p', 40]]);
   });
 });
@@ -824,7 +834,7 @@ test('quotaLogPath: a relative, network or non-.jsonl path is refused, and never
     const bad = ['quota-log.jsonl', './q.jsonl', '../q.jsonl', '~q.jsonl', '//host/share/q.jsonl', '\\\\host\\share\\q.jsonl', '\\/host/q.jsonl', '~/notes.txt', '~', `${dir}/a\0.jsonl`];
     for (const p of bad) {
       assert.equal((await callTool('sonar_set_config', { quotaLogPath: p }, opts)).isError, true, p);
-      assert.equal(resolveAgyQuotaLogPath(p, '/Users/test'), '/Users/test/.gemini/sonar/quota-log.jsonl', p);
+      assert.equal(resolveAgyQuotaLogPath(p, '/Users/test', '/data/sonar'), '/data/sonar/quota-log.jsonl', p);
     }
     const good = ['', '~/logs/q.jsonl', path.join(dir, 'Q.JSONL')];
     for (const p of good) assert.equal((await callTool('sonar_set_config', { quotaLogPath: p }, opts)).isError, undefined, p);
@@ -848,7 +858,7 @@ test('quotaLogPath: a relative, network or non-.jsonl path is refused, and never
       process.chdir(back);
     }
     assert.deepEqual(fs.readdirSync(repo), []);
-    assert.ok(fs.existsSync(path.join(dir, '.gemini', 'sonar', 'quota-log.jsonl')));
+    assert.ok(fs.existsSync(path.join(dir, 'quota-log.jsonl')));
   });
 });
 
@@ -892,7 +902,7 @@ test('sonar_open: no transcript path from the model, and cwd only for a workspac
     const secret = path.join(dir, 'secret.jsonl');
     fs.writeFileSync(secret, `${JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: iso(T0), model: 'claude-opus-5-5', input_tokens: 123456, output_tokens: 7 })}\n`);
     const res = await callTool('sonar_open', { transcriptPath: secret, args: 'log on' }, opts);
-    assert.equal(res.structuredContent.quotaLog.path, '~/.gemini/sonar/quota-log.jsonl');
+    assert.equal(res.structuredContent.quotaLog.path, '~/quota-log.jsonl');
     assert.equal(res.structuredContent.session.totals, null);
     assert.deepEqual(res.structuredContent.sessions.map((s) => s.repoName), ['known', undefined, 'older']);
     for (const d of [dir, dir.split(path.sep).join('/')]) assert.ok(!JSON.stringify(res).includes(JSON.stringify(d).slice(1, -1)));
@@ -1005,7 +1015,10 @@ test('answers hold no local path: internal error, usage error stored by an older
 
     fs.mkdirSync(path.join(dir, 'config.json'));
     const res = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sonar_open', arguments: { args: 'hide' } } }, opts);
-    assert.match(res.error.message, /^Sonar internal error \(\w+\)$/);
+    assert.equal(res.result.isError, true);
+    assert.match(res.result.content[0].text, /^(Setting not saved|Réglage non enregistré)/);
+    const broken = { get name() { throw new TypeError(dir); } };
+    assert.equal((await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: broken }, opts)).error.message, 'Sonar internal error (TypeError)');
   });
 });
 
@@ -1029,5 +1042,232 @@ test('git is never taken from the workspace folder (Windows looks there first)',
     const url = pathToFileURL(path.join(REPO_ROOT, 'antigravity/lib/runtime.mjs')).href;
     const child = run(process.execPath, ['--input-type=module', '-e', `import { getGitRepoInfo } from '${url}'; console.log((await getGitRepoInfo(process.cwd()))?.branche);`]);
     assert.equal(child.stdout.trim(), 'main', child.stderr);
+  });
+});
+
+// Runs code in its own process, with `home` as the user's folder: getDataDir() reads the real one otherwise.
+const RUNTIME_URL = pathToFileURL(path.join(REPO_ROOT, 'antigravity/lib/runtime.mjs')).href;
+function inProcess(home, code, args = [], env = {}) {
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['SONAR_DATA_DIR', 'PLUGIN_DATA'].includes(k)));
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `import * as rt from '${RUNTIME_URL}'; const out = await (async () => { ${code} })(); console.log(JSON.stringify(out ?? null));`, '--', ...args],
+    { cwd: home, env: { ...clean, HOME: home, USERPROFILE: home, ...env } });
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (x) => { out += x; });
+  child.stderr.on('data', (x) => { err += x; });
+  return new Promise((resolve, reject) => child.on('close', () => (out ? resolve(JSON.parse(out)) : reject(new Error(err)))));
+}
+
+test('data folder: Desktop and CLI share ~/.gemini/sonar whatever the host passes', async () => {
+  await withTempDir(async (home) => {
+    const shared = path.join(home, '.gemini', 'sonar');
+    const cli = path.join(home, '.gemini', 'antigravity-cli', 'plugin_data', 'sonar');
+    const dir = (args, env) => inProcess(home, 'return rt.getDataDir();', args, env);
+    assert.deepEqual(await Promise.all([
+      dir(), dir([`--data-dir=${cli}`]), dir(['--data-dir=${PLUGIN_DATA}']), dir(['--data-dir=relative']), dir([], { PLUGIN_DATA: cli }), dir([], { SONAR_DATA_DIR: 'relative' }), dir([], { PLUGIN_DATA: path.join(home, 'own') }),
+    ]), Array(7).fill(shared));
+    const own = path.join(home, 'own');
+    assert.deepEqual(await Promise.all([dir([`--data-dir=${own}`]), dir(['--data-dir', own]), dir([], { SONAR_DATA_DIR: own })]), [own, own, own]);
+    assert.equal(fs.existsSync(path.join(shared, '.data-dir')), false);
+    // The host starts the panel server with no folder of its own.
+    const mcp = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'antigravity/mcp_config.json'), 'utf8'));
+    assert.deepEqual(mcp.mcpServers.telemetry.args, ['${PLUGIN_ROOT}/bin/mcp-server.mjs']);
+  });
+});
+
+test('data folder: what 0.10.0 kept per app is taken over once, by processes starting together', async () => {
+  await withTempDir(async (home) => {
+    const shared = path.join(home, '.gemini', 'sonar');
+    const old = (app, files, at) => {
+      const d = path.join(home, '.gemini', app, 'plugin_data', 'sonar');
+      fs.mkdirSync(d, { recursive: true });
+      for (const [f, v] of Object.entries(files)) {
+        fs.writeFileSync(path.join(d, f), JSON.stringify(v));
+        fs.utimesSync(path.join(d, f), new Date(at), new Date(at));
+      }
+      return d;
+    };
+    const desktop = { quotaLog: true, banner: true, paceWarn: 7 };
+    const desktopDir = old('antigravity', { 'config.json': desktop, 'sessions.json': [{ conversationId: 'd1', cwd: '/d1', updatedAt: T0 + 2 }] }, T0);
+    old('antigravity-cli', { 'config.json': { banner: false }, 'sessions.json': [{ conversationId: 'c2', cwd: '/c2', updatedAt: T0 + 3 }, { conversationId: 'c1', cwd: '/c1', updatedAt: T0 + 1 }] }, T0 + H);
+    fs.mkdirSync(shared, { recursive: true });
+    fs.writeFileSync(path.join(shared, '.data-dir'), 'x\n');
+    // Last line cut by an interrupted write: the next one starts on its own line.
+    const logged = `${JSON.stringify({ ts: iso(T0), source: 'antigravity', conversationId: 'd1', cwd: '/d1' })}\n{"ts":"2026`;
+    fs.writeFileSync(path.join(shared, 'sessions-index.jsonl'), logged);
+
+    // Newest file first for each key, and a small CLI file does not erase the Desktop settings.
+    const merged = { ...desktop, banner: false };
+    const seen = await Promise.all(Array.from({ length: 6 }, () => inProcess(home, 'return rt.loadUserConfig();')));
+    for (const s of seen) assert.deepEqual(s, merged);
+    assert.deepEqual(loadSessions(shared).map((s) => s.conversationId), ['c2', 'd1', 'c1']);
+    const indexText = fs.readFileSync(path.join(shared, 'sessions-index.jsonl'), 'utf8');
+    assert.ok(indexText.startsWith(`${logged}\n`));
+    const index = indexText.trim().split('\n').filter((l) => l.endsWith('}')).map((l) => JSON.parse(l));
+    assert.deepEqual(index.map((o) => [o.conversationId, o.ts]), [['d1', iso(T0)], ['c1', iso(T0 + 1)], ['c2', iso(T0 + 3)]]);
+    assert.deepEqual(fs.readdirSync(shared).sort(), ['config.json', 'sessions-index.jsonl', 'sessions.json']);
+    assert.deepEqual(loadUserConfig(desktopDir), desktop);
+
+    // Only once: a later change to an old folder is not read, and a reset setting stays reset.
+    await inProcess(home, 'rt.saveUserConfig({ paceWarn: null });');
+    fs.writeFileSync(path.join(desktopDir, 'config.json'), JSON.stringify({ paceWarn: 9 }));
+    assert.deepEqual(await inProcess(home, 'return rt.loadUserConfig();'), { quotaLog: true, banner: false });
+  });
+});
+
+test('data folder: a first setting saved before the takeover keeps the old ones; with nothing old, defaults', async () => {
+  await withTempDir(async (home) => {
+    const d = path.join(home, '.gemini', 'antigravity', 'plugin_data', 'sonar');
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'config.json'), '\uFEFF{"quotaLog":true}');
+    const shared = path.join(home, '.gemini', 'sonar');
+    assert.deepEqual(await inProcess(home, `return rt.saveUserConfig({ banner: true }, ${JSON.stringify(shared)});`), { quotaLog: true, banner: true });
+    const empty = path.join(home, 'empty');
+    fs.mkdirSync(empty);
+    assert.deepEqual(await inProcess(empty, 'return [rt.loadUserConfig(), rt.loadSessions()];'), [{}, []]);
+  });
+});
+
+test('lock: writers in several processes lose nothing', async () => {
+  await withTempDir(async (dir) => {
+    const code = `const d = process.cwd(); const me = process.argv.at(-1);
+      for (let i = 0; i < 15; i++) {
+        // The lock is not fair: on a slow disk a save can miss its turn, and says so.
+        for (let left = 20; ;) { try { rt.saveUserConfig({ [me + i]: i }, d); break; } catch (err) { if (err.code !== 'EBUSY' || !left--) throw err; } }
+        rt.withLock(d, () => rt.recordSession({ conversationId: me + i, updatedAt: i }, d), 5000); }`;
+    await Promise.all(['a', 'b', 'c', 'd'].map((me) => inProcess(dir, code, [me])));
+    assert.equal(Object.keys(loadUserConfig(dir)).length, 60);
+    assert.equal(new Set(loadSessions(dir).map((s) => s.conversationId)).size, 50);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['config.json', 'sessions.json']);
+  });
+});
+
+test('lock: while another process holds it nothing is written, and a lock left by a killed process is dropped', async () => {
+  await withTempDir(async (dir) => {
+    const lock = path.join(dir, '.lock');
+    const groups = [{ id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: 30, resetsAt: iso(T0 + H) }] }];
+    fs.writeFileSync(lock, '');
+    saveState({ x: 1 }, dir);
+    assert.equal(persistQuotaReadings(groups, T0, { quotaLog: true }, dir, dir).written, false);
+    processHookPayload({ conversationId: 'c1', cwd: dir, hookEventName: 'SessionStart' }, { dataDir: dir, now: T0 });
+    // A setting the user asked for is not dropped in silence.
+    assert.throws(() => saveUserConfig({ banner: true }, dir), { code: 'EBUSY' });
+    assert.deepEqual(fs.readdirSync(dir), ['.lock']);
+
+    // Stale either way: the clock may have been set back.
+    for (const at of [-60, 60]) {
+      fs.writeFileSync(lock, '');
+      fs.utimesSync(lock, Date.now() / 1000 + at, Date.now() / 1000 + at);
+      assert.equal(withLock(dir, () => 'ran'), 'ran');
+      assert.equal(fs.existsSync(lock), false);
+    }
+    // Released after an error, and nested calls do not wait for themselves.
+    assert.throws(() => withLock(dir, () => { throw new Error('x'); }), /x/);
+    assert.equal(withLock(dir, () => withLock(dir, () => 'inner')), 'inner');
+    assert.equal(persistQuotaReadings(groups, T0, { quotaLog: true }, dir, dir).written, true);
+  });
+});
+
+// What 0.10.0 leaves in `home` for one app; entries are { file: value }, a string being written as is.
+function oldApp(home, app, files) {
+  const d = path.join(home, '.gemini', app, 'plugin_data', 'sonar');
+  fs.mkdirSync(d, { recursive: true });
+  for (const [f, v] of Object.entries(files)) fs.writeFileSync(path.join(d, f), typeof v === 'string' ? v : JSON.stringify(v));
+  return d;
+}
+
+test('takeover: merges sessions already in the shared folder, keeps one entry per conversation, drops damaged ones', async () => {
+  await withTempDir(async (home) => {
+    const shared = path.join(home, '.gemini', 'sonar');
+    const at = (id, cwd, n) => ({ conversationId: id, cwd, updatedAt: T0 + n });
+    fs.mkdirSync(shared, { recursive: true });
+    fs.writeFileSync(path.join(shared, 'sessions.json'), JSON.stringify([at('first', '/f', 1)]));
+    oldApp(home, 'antigravity', { 'config.json': { quotaLog: false }, 'sessions.json': [null, 'x', { conversationId: 'bad', updatedAt: 'x' }, at('both', '/new', 5)] });
+    oldApp(home, 'antigravity-cli', { 'config.json': '{"cut', 'sessions.json': [at('both', '/old', 2)] });
+    oldApp(home, 'antigravity-ide', { 'config.json': '[1]', 'sessions.json': Array.from({ length: 60 }, (_, i) => at(`ide${i}`, '/i', 10 + i)) });
+    await inProcess(home, 'return rt.loadUserConfig();');
+    const sessions = loadSessions(shared);
+    assert.equal(sessions.length, 50);
+    assert.equal(sessions[0].conversationId, 'ide59');
+    assert.deepEqual(loadUserConfig(shared), { quotaLog: false });
+    assert.equal(fs.existsSync(path.join(shared, 'sessions-index.jsonl')), false);
+
+    const small = path.join(home, 'small');
+    fs.mkdirSync(path.join(small, '.gemini', 'sonar'), { recursive: true });
+    fs.writeFileSync(path.join(small, '.gemini', 'sonar', 'sessions.json'), JSON.stringify([at('first', '/f', 1)]));
+    oldApp(small, 'antigravity', { 'sessions.json': [null, { conversationId: 'bad', updatedAt: 'x' }, { conversationId: 'far', updatedAt: 1.7e18 }, at('both', '/new', 5)] });
+    oldApp(small, 'antigravity-cli', { 'sessions.json': [at('both', '/old', 2)] });
+    assert.deepEqual((await inProcess(small, 'return rt.loadSessions();')).map((s) => [s.conversationId, s.cwd]), [['both', '/new'], ['first', '/f']]);
+  });
+});
+
+test('takeover: an old file that cannot be read now postpones it, and no setting is saved over the old ones', async () => {
+  await withTempDir(async (home) => {
+    const shared = path.join(home, '.gemini', 'sonar');
+    const d = oldApp(home, 'antigravity', { 'sessions.json': [{ conversationId: 'a', cwd: '/a', updatedAt: T0 }] });
+    // Present but unreadable: a folder under that name.
+    fs.mkdirSync(path.join(d, 'config.json'));
+    assert.deepEqual(await inProcess(home, "try { rt.saveUserConfig({ clock: '12h' }); } catch (err) { return err.code; }"), 'EOLDDATA');
+    const mcp = pathToFileURL(path.join(REPO_ROOT, 'antigravity/bin/mcp-server.mjs')).href;
+    const said = await inProcess(home, `const { handleRpcMessage } = await import('${mcp}');
+      return (await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sonar_open', arguments: { args: 'lang en' } } }, { skipUsageFetch: true })).result;`);
+    assert.equal(said.isError, true);
+    assert.match(said.content[0].text, /plugin_data/);
+    assert.equal(fs.existsSync(path.join(shared, 'config.json')), false);
+    fs.rmdirSync(path.join(d, 'config.json'));
+    oldApp(home, 'antigravity', { 'config.json': { quotaLog: true } });
+    assert.deepEqual(await inProcess(home, "return rt.saveUserConfig({ clock: '12h' });"), { quotaLog: true, clock: '12h' });
+
+    // Killed just before its last write: starting again adds no index line.
+    const index = () => fs.readFileSync(path.join(shared, 'sessions-index.jsonl'), 'utf8');
+    const before = index();
+    fs.appendFileSync(path.join(shared, 'sessions-index.jsonl'), `${JSON.stringify({ conversationId: 'a', cwd: '/later' })}\n`);
+    const after = index();
+    fs.rmSync(path.join(shared, 'config.json'));
+    await inProcess(home, 'return rt.loadUserConfig();');
+    assert.equal(before.trim().split('\n').length, 1);
+    assert.equal(index(), after);
+  });
+});
+
+test('quota log: a reading that missed the lock is not marked as kept, so the next refresh logs it', async () => {
+  await withTempDir(async (dir) => {
+    const groups = [{ id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: 40, resetsAt: iso(T0 + H) }] }];
+    fs.writeFileSync(path.join(dir, '.lock'), 'other');
+    assert.equal(persistQuotaReadings(groups, T0, { quotaLog: true }, dir, dir).written, false);
+    assert.equal(loadState(dir).cachedReadings, undefined);
+    fs.rmSync(path.join(dir, '.lock'));
+    assert.equal(persistQuotaReadings(groups, T0, { quotaLog: true }, dir, dir).written, true);
+    assert.equal(loadState(dir).cachedReadings.gemini.five_hour.pct, 40);
+    persistQuotaReadings([{ id: '3p', quotas: groups[0].quotas }], T0, {}, dir, dir);
+    assert.deepEqual(Object.keys(loadState(dir).cachedReadings), ['gemini', '3p']);
+  });
+});
+
+test('lock: a holder that lost it leaves the new one alone, one failure is enough to stop waiting, a read-only folder fails fast', async () => {
+  await withTempDir(async (dir) => {
+    const lock = path.join(dir, '.lock');
+    withLock(dir, () => fs.writeFileSync(lock, 'taken by another process'));
+    assert.equal(fs.readFileSync(lock, 'utf8'), 'taken by another process');
+    const wait = (fn) => { const t = Date.now(); fn(); return Date.now() - t; };
+    await new Promise((resolve) => setTimeout(resolve, 2_100));
+    assert.ok(wait(() => withLock(dir, () => 0)) >= 150);
+    assert.ok(wait(() => { for (let i = 0; i < 5; i++) withLock(dir, () => 0); }) < 800);
+    // A hook has one chance to write: it waits longer.
+    await new Promise((resolve) => setTimeout(resolve, 2_100));
+    setLockWait(600);
+    assert.ok(wait(() => withLock(dir, () => 0)) >= 550);
+    setLockWait(200);
+    // Another process is already dropping the old lock: left to it, unless it died too.
+    const old = Date.now() / 1000 - 60;
+    fs.utimesSync(lock, old, old);
+    fs.writeFileSync(`${lock}.stale`, '');
+    assert.equal(withLock(dir, () => 'ran'), undefined);
+    fs.utimesSync(`${lock}.stale`, old, old);
+    assert.equal(withLock(dir, () => 'ran', 1_000), 'ran');
+    assert.deepEqual(fs.readdirSync(dir), []);
+    // No folder can be made here: no wait at all.
+    fs.writeFileSync(path.join(dir, 'file'), '');
+    assert.ok(wait(() => assert.equal(withLock(path.join(dir, 'file', 'x'), () => 0, 1_000), undefined)) < 500);
   });
 });

@@ -4,12 +4,11 @@
 // Side Pane and CLI statusLine know where to read live cache & git status without spending any tokens.
 // With quotaLog on, also appends the conversation's folder to sessions-index.jsonl for conso-tokens.
 import { spawn } from 'node:child_process';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  USAGE_FILE, appendSessionIndex, detectHostLocale, getDataDir, isMainModule, loadState, loadUserConfig, recordSession,
+  USAGE_FILE, appendSessionIndex, detectHostLocale, getDataDir, isMainModule, loadState, loadUserConfig, recordSession, setLockWait,
 } from '../lib/runtime.mjs';
 import { lireConfig } from '../lib/logique.mjs';
 
@@ -23,7 +22,7 @@ async function readStdin() {
 }
 
 export function processHookPayload(payload, {
-  dataDir = getDataDir(), homeDir = os.homedir(), now = Date.now(), spawnRefresh = true,
+  dataDir = getDataDir(), now = Date.now(), spawnRefresh = true,
 } = {}) {
   if (!payload || typeof payload !== 'object') return {};
 
@@ -40,7 +39,7 @@ export function processHookPayload(payload, {
 
   const cfg = lireConfig(loadUserConfig(dataDir), detectHostLocale());
   if (cfg.journal === null) return {};
-  appendSessionIndex({ conversationId: payload.conversationId, cwd, transcriptPath: payload.transcriptPath }, homeDir, now);
+  appendSessionIndex({ conversationId: payload.conversationId, cwd, transcriptPath: payload.transcriptPath }, dataDir, now);
 
   // On Stop, if the cached reading is stale, refresh asynchronously without blocking the loop.
   if (spawnRefresh && payload.hookEventName === 'Stop') {
@@ -63,6 +62,8 @@ export function processHookPayload(payload, {
 
 if (isMainModule(import.meta.url)) {
   try {
+    // The host stops a hook after 5 s.
+    setLockWait(1_000);
     const raw = await readStdin();
     const payload = raw.trim() ? JSON.parse(raw) : {};
     processHookPayload(payload);
