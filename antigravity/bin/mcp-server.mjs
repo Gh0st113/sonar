@@ -268,7 +268,7 @@ function applyCommand(argsStr, dataDir, homeDir = os.homedir()) {
     return { message: `Clock: ${cmd.clock}`, forceRefresh: false };
   }
   if (cmd.quotaLog !== undefined) {
-    if (cmd.quotaLog && readQuotaLogText(resolveAgyQuotaLogPath(loadUserConfig(dataDir).quotaLogPath, homeDir)) === undefined) {
+    if (cmd.quotaLog && readQuotaLogText(resolveAgyQuotaLogPath(loadUserConfig(dataDir).quotaLogPath, homeDir, dataDir)) === undefined) {
       return { message: refusal('quotaLogPath', dataDir), forceRefresh: false };
     }
     saveUserConfig({ quotaLog: cmd.quotaLog }, dataDir);
@@ -420,7 +420,7 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, s
       if (name === 'sonar_set_config') {
         const { conversationId, ...patch } = args;
         if (patch.ttlForced === 'auto') patch.ttlForced = null;
-        if (patch.quotaLogPath?.trim() && readQuotaLogText(resolveAgyQuotaLogPath(patch.quotaLogPath, homeDir ?? os.homedir())) === undefined) return refuse('quotaLogPath');
+        if (patch.quotaLogPath?.trim() && readQuotaLogText(resolveAgyQuotaLogPath(patch.quotaLogPath, homeDir ?? os.homedir(), dataDir)) === undefined) return refuse('quotaLogPath');
         saveUserConfig(patch, dataDir);
         const snap = await buildLiveSnapshot({ conversationId, skipUsageFetch, dataDir, homeDir });
         const structured = formatStructuredSnapshot(snap);
@@ -447,6 +447,15 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, s
       error: { code: -32601, message: `Method not found: ${method}` },
     };
   } catch (err) {
+    if (method === 'tools/call' && ['EBUSY', 'EOLDDATA', 'EPERM', 'EACCES', 'EROFS'].includes(err?.code)) {
+      const fr = lireConfig(loadUserConfig(dataDir), detectHostLocale()).langue === 'fr';
+      const old = '~/.gemini/antigravity*/plugin_data/sonar';
+      const text = err.code === 'EOLDDATA' ? (fr ? `Réglage non enregistré : les anciens réglages (${old}) sont illisibles. Vérifiez ou supprimez ce dossier.`
+        : `Setting not saved: the old settings (${old}) cannot be read. Check or delete that folder.`)
+        : fr ? 'Réglage non enregistré : le dossier de Sonar est occupé ou protégé en écriture. Réessayez.'
+        : 'Setting not saved: Sonar\'s folder is busy or write-protected. Try again.';
+      return { jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text }] } };
+    }
     return {
       jsonrpc: '2.0',
       id,

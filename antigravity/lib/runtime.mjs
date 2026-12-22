@@ -38,9 +38,13 @@ const USAGE_TIMEOUT_MS = 10_000;
 const USAGE_CACHE_MS = 60_000;
 const MAX_FULL_TRANSCRIPT = 16 * 1024 * 1024;
 const TAIL_BYTES = 3 * 1024 * 1024;
-const MAX_SESSIONS = 20;
+const MAX_SESSIONS = 50;
+const LOCK_STALE_MS = 10_000;
 
-const POINTER_FILE = () => path.join(os.homedir(), '.gemini', 'sonar', '.data-dir');
+// One folder for Antigravity Desktop and the `agy` CLI: settings, sessions, caches and logs. Up to 0.10.0 each app had its
+// own (`plugin_data`), so one did not see the other's settings.
+const SHARED_DIR = () => path.join(os.homedir(), '.gemini', 'sonar');
+const APPS = ['antigravity', 'antigravity-cli', 'antigravity-ide'];
 // Independent caches live in their own small files so concurrent writers (hook, refresh, MCP server, statusLine)
 // do not overwrite each other's read-modify-write. state.json keeps cachedReadings and lastCliCost.
 export const USAGE_FILE = 'usage-cache.json';
@@ -55,27 +59,142 @@ export function resolveDataDirArg(argv = process.argv) {
   return undefined;
 }
 
-export function getDataDir(explicitDir) {
-  if (explicitDir) return explicitDir;
-  const fromArg = resolveDataDirArg();
-  const fromEnv = process.env.SONAR_DATA_DIR || process.env.PLUGIN_DATA;
-  const chosen = fromArg || fromEnv;
-  if (chosen) {
-    // Remember the plugin's data dir so `agy` CLI statusLine shares the same config & quota cache.
+// SONAR_DATA_DIR or --data-dir replace the shared folder (tests). A relative path, an unexpanded ${PLUGIN_DATA} or an app's
+// own plugin_data folder is ignored: it would split the data again.
+export function getDataDir() {
+  const chosen = resolveDataDirArg() || process.env.SONAR_DATA_DIR;
+  if (chosen && path.isAbsolute(chosen) && !/[\\/]plugin_data([\\/]|$)/.test(chosen)) return chosen;
+  adoptOldData();
+  return SHARED_DIR();
+}
+
+// Once, while the shared folder has no config.json: takes over what 0.10.0 kept per app. Settings are merged from the
+// oldest file to the newest, so a small CLI file does not erase the Desktop ones. The old folders are left as they are.
+// If it fails, this process sees default settings and the next one tries again.
+function adoptOldData() {
+  const dir = SHARED_DIR();
+  const config = path.join(dir, 'config.json');
+  if (fs.existsSync(config)) return;
+  withLock(dir, () => {
     try {
-      const ptr = POINTER_FILE();
-      if (path.resolve(chosen) !== path.resolve(path.dirname(ptr)) && readTextFile(ptr)?.trim() !== chosen) {
-        ensureDir(path.dirname(ptr));
-        fs.writeFileSync(ptr, chosen + '\n', { mode: 0o600 });
-      }
-    } catch { /* sandbox or read-only home: ignore */ }
-    return chosen;
+      if (!fs.existsSync(config)) takeOver(dir, config);
+    } catch { /* reported when a setting is saved */ }
+  }, 1_000);
+}
+
+function takeOver(dir, config) {
+  const olds = APPS.map((app) => path.join(os.homedir(), '.gemini', app, 'plugin_data', 'sonar'));
+  const settings = olds.map((d) => path.join(d, 'config.json'))
+    .map((file) => ({ file, at: fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0 })).sort((a, b) => a.at - b.at)
+    .reduce((all, { file }) => ({ ...all, ...readOldJson(file, (v) => v && !Array.isArray(v)) }), {});
+  // One entry per conversation, the newest. The shared folder may already hold some: 0.10.0 sometimes wrote there.
+  const sessions = [...[dir, ...olds].flatMap((d) => readOldJson(path.join(d, 'sessions.json'), Array.isArray) ?? [])
+    .filter((s) => s && (s.conversationId || s.transcriptPath) && Math.abs(s.updatedAt) <= 8.64e15) // the last date JavaScript knows
+    .sort((a, b) => a.updatedAt - b.updatedAt)
+    .reduce((byId, s) => { const id = s.conversationId || s.transcriptPath; byId.delete(id); return byId.set(id, s); }, new Map()).values()];
+  if (sessions.length) writeJsonFile(path.join(dir, 'sessions.json'), sessions.toReversed().slice(0, MAX_SESSIONS));
+  // The CLI did not see `quotaLog: true`: its conversations are missing from the index.
+  if (settings.quotaLog === true) for (const s of sessions) appendSessionIndex(s, dir, s.updatedAt);
+  fs.rmSync(path.join(dir, '.data-dir'), { force: true });
+  // Last: this file marks the takeover as done.
+  writeJsonFile(config, settings);
+}
+
+// Missing or damaged: undefined. A file that is there but cannot be read right now throws: its content is not lost.
+function readOldJson(file, isValid) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    if (err?.code === 'ENOENT') return undefined;
+    throw Object.assign(new Error('old data cannot be read'), { code: 'EOLDDATA' });
   }
   try {
-    const saved = fs.readFileSync(POINTER_FILE(), 'utf8').trim();
-    if (saved && fs.existsSync(saved)) return saved;
-  } catch { /* ignore */ }
-  return path.join(os.homedir(), '.gemini', 'sonar');
+    const value = JSON.parse(text.replace(/^\uFEFF/, ''));
+    return typeof value === 'object' && isValid(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+let lockedDir;
+let lockWaitMs = 200;
+let hurryUntil = 0;
+
+// How long this process waits for the lock by default: short for the status line and the panel, longer for a hook or a
+// detached refresh, which have one chance to write.
+export function setLockWait(ms) {
+  lockWaitMs = ms;
+}
+
+// Runs `fn` alone among sonar's processes (panel server, hooks, status line) sharing `dir`, and returns its result.
+// Returns undefined without running it when the lock stays taken: nothing is written unprotected. After one such failure
+// the process stops waiting for a while, so a prompt is delayed only once. `fn` is synchronous.
+export function withLock(dir, fn, waitMs) {
+  if (lockedDir !== undefined) return fn();
+  const file = path.join(dir, '.lock');
+  const token = `${process.pid} ${Math.random()}`;
+  ensureDir(dir);
+  const end = Date.now() + (waitMs ?? (Date.now() < hurryUntil ? 0 : lockWaitMs));
+  for (let denied = 0; ;) {
+    try {
+      fs.writeFileSync(file, token, { flag: 'wx', mode: 0o600 });
+      break;
+    } catch (err) {
+      // Windows answers EPERM or EACCES for a file being deleted; repeated with no lock there, the folder is read-only.
+      if (['EPERM', 'EACCES'].includes(err?.code) && !fs.existsSync(file)) denied += 1;
+      else if (err?.code !== 'EEXIST' && !['EPERM', 'EACCES'].includes(err?.code)) return undefined;
+      if (dropStaleLock(file)) continue;
+      if (denied > 3 || Date.now() >= end) {
+        hurryUntil = Date.now() + 2_000;
+        return undefined;
+      }
+      pause(5 + Math.random() * 15);
+    }
+  }
+  lockedDir = dir;
+  try {
+    return fn();
+  } finally {
+    lockedDir = undefined;
+    // Only its own: a lock held too long may have been dropped and taken by another process.
+    if (readTextFile(file) === token) remove(file, 3);
+  }
+}
+
+// A lock older than LOCK_STALE_MS was left by a killed process. Dropping it is itself exclusive, or a second process
+// that saw the same old lock could remove the new one of the first. Returns true when it is gone.
+function dropStaleLock(file) {
+  const guard = `${file}.stale`;
+  if (!isStale(file)) return false;
+  try {
+    fs.writeFileSync(guard, '', { flag: 'wx', mode: 0o600 });
+  } catch {
+    if (isStale(guard)) remove(guard);
+    return false;
+  }
+  if (isStale(file)) remove(file);
+  remove(guard);
+  return !fs.existsSync(file);
+}
+
+function isStale(file) {
+  try {
+    // Either way: the clock may have been set back.
+    return Math.abs(Date.now() - fs.statSync(file).mtimeMs) > LOCK_STALE_MS;
+  } catch {
+    return false;
+  }
+}
+
+function remove(file, maxRetries = 0) {
+  try {
+    fs.rmSync(file, { force: true, maxRetries });
+  } catch { /* it goes stale */ }
+}
+
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 function ensureDir(dirPath) {
@@ -94,7 +213,7 @@ function readTextFile(filePath) {
 
 function readJsonFile(filePath, fallback) {
   try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
   } catch {
     return fallback;
   }
@@ -114,7 +233,7 @@ function writeFileAtomic(filePath, content) {
         fs.rmSync(tmp, { force: true });
         throw err;
       }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+      pause(25);
     }
   }
 }
@@ -139,15 +258,21 @@ export function loadUserConfig(dataDir = getDataDir()) {
 }
 
 export function saveUserConfig(patch, dataDir = getDataDir()) {
-  const file = path.join(dataDir, 'config.json');
-  const cur = loadUserConfig(dataDir);
-  const next = { ...cur };
-  for (const [k, v] of Object.entries(patch ?? {})) {
-    if (v === undefined || v === null) delete next[k];
-    else next[k] = v;
-  }
-  writeJsonFile(file, next);
-  return next;
+  const saved = withLock(dataDir, () => {
+    // A first setting saved before the takeover would hide the old ones for good.
+    const file = path.join(dataDir, 'config.json');
+    if (dataDir === SHARED_DIR() && !fs.existsSync(file)) takeOver(dataDir, file);
+    const next = { ...loadUserConfig(dataDir) };
+    for (const [k, v] of Object.entries(patch ?? {})) {
+      if (v === undefined || v === null) delete next[k];
+      else next[k] = v;
+    }
+    writeJsonFile(file, next);
+    return next;
+  }, 1_000);
+  // The user asked for this change: say it was not saved.
+  if (!saved) throw Object.assign(new Error('settings are locked'), { code: 'EBUSY' });
+  return saved;
 }
 
 export function loadState(dataDir = getDataDir(), name = 'state.json') {
@@ -157,13 +282,12 @@ export function loadState(dataDir = getDataDir(), name = 'state.json') {
 }
 
 export function saveState(updater, dataDir = getDataDir(), name = 'state.json') {
-  const file = path.join(dataDir, name);
-  const cur = loadState(dataDir, name);
-  const next = typeof updater === 'function' ? updater(cur) : { ...cur, ...updater };
-  try {
-    writeJsonFile(file, next);
-  } catch { /* disk error ignored */ }
-  return next;
+  withLock(dataDir, () => {
+    const cur = loadState(dataDir, name);
+    try {
+      writeJsonFile(path.join(dataDir, name), typeof updater === 'function' ? updater(cur) : { ...cur, ...updater });
+    } catch { /* disk error ignored */ }
+  });
 }
 
 export function loadSessions(dataDir = getDataDir()) {
@@ -173,31 +297,25 @@ export function loadSessions(dataDir = getDataDir()) {
 }
 
 export function recordSession(entry, dataDir = getDataDir()) {
-  if (!entry || (!entry.conversationId && !entry.transcriptPath)) return loadSessions(dataDir);
-  const file = path.join(dataDir, 'sessions.json');
-  const cur = loadSessions(dataDir);
+  if (!entry || (!entry.conversationId && !entry.transcriptPath)) return;
   const id = entry.conversationId || entry.transcriptPath;
-  const now = entry.updatedAt ?? Date.now();
-  const existing = cur.find((s) => (s.conversationId || s.transcriptPath) === id) ?? {};
-  const merged = {
-    ...existing,
-    ...Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== undefined && v !== '')),
-    updatedAt: now,
-  };
-  const rest = cur.filter((s) => (s.conversationId || s.transcriptPath) !== id);
-  const next = [merged, ...rest].slice(0, MAX_SESSIONS);
-  try {
-    writeJsonFile(file, next);
-  } catch { /* ignore */ }
-  return next;
+  const given = Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== undefined && v !== ''));
+  withLock(dataDir, () => {
+    const cur = loadSessions(dataDir);
+    const existing = cur.find((s) => (s.conversationId || s.transcriptPath) === id) ?? {};
+    const rest = cur.filter((s) => (s.conversationId || s.transcriptPath) !== id);
+    try {
+      writeJsonFile(path.join(dataDir, 'sessions.json'), [{ ...existing, ...given, updatedAt: entry.updatedAt ?? Date.now() }, ...rest].slice(0, MAX_SESSIONS));
+    } catch { /* ignore */ }
+  });
 }
 
 // Append-only `~/.gemini/sonar/sessions-index.jsonl` for conso-tokens project attribution (conversationId -> cwd):
 // { ts, source: 'antigravity', app?, conversationId, cwd, transcriptPath? }. Metadata only, never conversation content.
 // A line is added only when that conversation's cwd or transcript differs from its last line. Returns true if written.
-export function appendSessionIndex(entry, homeDir = os.homedir(), now = Date.now()) {
+export function appendSessionIndex(entry, dataDir = getDataDir(), now = Date.now()) {
   if (!entry?.conversationId || !entry.cwd) return false;
-  const file = path.join(homeDir, '.gemini', 'sonar', 'sessions-index.jsonl');
+  const file = path.join(dataDir, 'sessions-index.jsonl');
   const app = /[\\/]\.gemini[\\/]([^\\/]+)[\\/]brain[\\/]/.exec(entry.transcriptPath ?? '')?.[1];
   const line = {
     ts: new Date(now).toISOString(),
@@ -207,25 +325,30 @@ export function appendSessionIndex(entry, homeDir = os.homedir(), now = Date.now
     cwd: entry.cwd,
     ...(entry.transcriptPath ? { transcriptPath: entry.transcriptPath } : {}),
   };
-  const lines = (readTextFile(file) ?? '').split(/\r?\n/);
-  for (let i = lines.length - 1; i >= 0; i--) {
-    let o;
-    try {
-      o = JSON.parse(lines[i]);
-    } catch {
-      continue;
+  return withLock(dataDir, () => {
+    const text = readTextFile(file) ?? '';
+    const lines = text.split(/\r?\n/);
+    // Same line, same time: an interrupted takeover starting again.
+    if (lines.includes(JSON.stringify(line))) return false;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      let o;
+      try {
+        o = JSON.parse(lines[i]);
+      } catch {
+        continue;
+      }
+      if (o?.conversationId !== line.conversationId) continue;
+      if (o.cwd === line.cwd && o.transcriptPath === line.transcriptPath) return false;
+      break;
     }
-    if (o?.conversationId !== line.conversationId) continue;
-    if (o.cwd === line.cwd && o.transcriptPath === line.transcriptPath) return false;
-    break;
-  }
-  try {
-    ensureDir(path.dirname(file));
-    fs.appendFileSync(file, JSON.stringify(line) + '\n', { mode: 0o600 });
-    return true;
-  } catch {
-    return false;
-  }
+    try {
+      // A line cut by an interrupted write must not swallow this one.
+      fs.appendFileSync(file, `${text && !text.endsWith('\n') ? '\n' : ''}${JSON.stringify(line)}\n`, { mode: 0o600 });
+      return true;
+    } catch {
+      return false;
+    }
+  }) ?? false;
 }
 
 // Cross-platform transcript reader: reads full file up to 16 MiB, else last 3 MiB (dropping truncated first line).
@@ -437,17 +560,27 @@ export function persistQuotaReadings(groups, now, rawConfig, dataDir = getDataDi
   const readings = poolReadings(groups, now);
   if (readings.length === 0) return undefined;
 
-  saveState((cur) => ({
+  const keep = () => saveState((cur) => ({
     ...cur,
     cachedReadings: { ...(cur.cachedReadings ?? {}), ...Object.fromEntries(readings.map((r) => [r.pool, r])) },
   }), dataDir);
-
   const cfg = lireConfig(rawConfig, detectHostLocale());
-  if (cfg.journal === null) return { readings };
+  if (cfg.journal === null) {
+    keep();
+    return { readings };
+  }
 
-  const logPath = resolveAgyQuotaLogPath(cfg.journal, homeDir);
-  if (!logPath) return { readings };
+  const logPath = resolveAgyQuotaLogPath(cfg.journal, homeDir, dataDir);
 
+  // The log first, under the same lock: a kept reading is not offered to the log again.
+  return withLock(dataDir, () => {
+    const result = appendReadings(logPath, readings, now);
+    keep();
+    return result;
+  }) ?? { readings, logPath, written: false };
+}
+
+function appendReadings(logPath, readings, now) {
   try {
     const text = readQuotaLogText(logPath);
     if (text === undefined) return { readings, logPath, written: false };
@@ -467,11 +600,10 @@ export function persistQuotaReadings(groups, now, rawConfig, dataDir = getDataDi
 }
 
 // Reads the last N entries of one pool from quota-log.jsonl for sparkline/history display in the UI.
-export function readQuotaLogHistory(rawConfig, limit = 40, homeDir = os.homedir(), pool = undefined) {
+export function readQuotaLogHistory(rawConfig, limit = 40, homeDir = os.homedir(), pool = undefined, dataDir = getDataDir()) {
   const cfg = lireConfig(rawConfig, detectHostLocale());
   if (cfg.journal === null) return { enabled: false, path: undefined, entries: [] };
-  const logPath = resolveAgyQuotaLogPath(cfg.journal, homeDir);
-  if (!logPath) return { enabled: true, path: undefined, entries: [] };
+  const logPath = resolveAgyQuotaLogPath(cfg.journal, homeDir, dataDir);
   try {
     const raw = fs.readFileSync(logPath, 'utf8');
     const lines = raw.split(/\r?\n/).filter(Boolean);
@@ -568,7 +700,7 @@ export async function buildLiveSnapshot({
     hidden: Boolean(rawConfig.hidden),
   }, now, rawConfig, locale);
 
-  const history = readQuotaLogHistory(rawConfig, 30, homeDir, pool);
+  const history = readQuotaLogHistory(rawConfig, 30, homeDir, pool, dataDir);
   // Shown in the panel and in the answer to the model: `~` instead of the user's folder.
   const short = (p) => {
     if (typeof p !== 'string') return p;

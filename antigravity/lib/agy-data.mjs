@@ -305,16 +305,12 @@ export function estimateSessionCost(totalsByModel, customPricing = {}) {
   return { usd: totalUsd, estimated: true };
 }
 
-// Resolves the default Antigravity quota log path (~/.gemini/sonar/quota-log.jsonl),
+// Resolves the default Antigravity quota log path (quota-log.jsonl in sonar's data folder, ~/.gemini/sonar),
 // while honoring an explicit custom quotaLogPath via logique.mjs cheminJournal(). An unsafe path left in config.json
 // (older version, hand edit) falls back to the default.
-export function resolveAgyQuotaLogPath(option, homeDir) {
+export function resolveAgyQuotaLogPath(option, homeDir, dataDir) {
   const o = String(option ?? '').trim();
-  if (!o || !isSafeLogPath(o)) {
-    if (!homeDir) return undefined;
-    const m = String(homeDir).replace(/\\/g, '/').replace(/\/+$/, '');
-    return `${m}/.gemini/sonar/quota-log.jsonl`;
-  }
+  if (!o || !isSafeLogPath(o)) return `${String(dataDir).replace(/\\/g, '/').replace(/\/+$/, '')}/quota-log.jsonl`;
   return cheminJournal(o, besoinMaison(o) ? homeDir : undefined);
 }
 
