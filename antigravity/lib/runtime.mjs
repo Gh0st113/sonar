@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -22,7 +22,7 @@ import {
 } from './logique.mjs';
 import {
   buildSonarView, detectModelGroup, estimateSessionCost, isQuotaLogText, majJournalPools, own, parseAgyTranscript, parseAgyUsage, poolReadings,
-  resolveAgyQuotaLogPath, selectActiveGroup,
+  resolveAgyQuotaLogPath, selectActiveGroup, settleUsage,
 } from './agy-data.mjs';
 import { isSafeLogPath } from './settings.mjs';
 
@@ -508,11 +508,15 @@ function usageChildEnv() {
   return env;
 }
 
+// Dates ahead of the clock (it was set back since) are never recent, nor newer than a measurement made now.
+const isRecent = (at, now, maxAgeMs) => at <= Date.now() && now - at < maxAgeMs;
+const isSince = (at, now) => at >= now && at <= Date.now();
+
 export async function fetchAgyUsage({
   force = false, maxAgeMs = USAGE_CACHE_MS, dataDir = getDataDir(), now = Date.now(), runExec = execFileAsync,
 } = {}) {
   const st = loadState(dataDir, USAGE_FILE);
-  if (!force && st.usage?.groups?.length && now - (st.usage.fetchedAt ?? 0) < maxAgeMs) {
+  if (!force && st.usage?.groups?.length && isRecent(st.usage.fetchedAt, now, maxAgeMs)) {
     return { ...st.usage, fromCache: true };
   }
   if (inFlightUsage && !force) return inFlightUsage;
@@ -528,8 +532,14 @@ export async function fetchAgyUsage({
       });
       const parsed = parseAgyUsage(stdout, now);
       if (parsed) {
-        saveState((cur) => ({ ...cur, usage: parsed, lastUsageError: undefined }), dataDir, USAGE_FILE);
-        return { ...parsed, fromCache: false };
+        let usage = settleUsage(parsed, st.usage);
+        saveState((cur) => {
+          // Another process may have measured in the meantime: the later figures win.
+          const late = isSince(cur.usage?.fetchedAt, now + 1);
+          usage = late ? cur.usage : settleUsage(parsed, cur.usage);
+          return late ? cur : { ...cur, usage, lastUsageError: undefined };
+        }, dataDir, USAGE_FILE);
+        return { ...usage, fromCache: false };
       }
       return st.usage ? { ...st.usage, fromCache: true } : undefined;
     } catch (err) {
@@ -546,6 +556,22 @@ export async function fetchAgyUsage({
   return run;
 }
 
+// Starts a measurement of every pool in the background, unless one was made or tried less than `minAgeMs` ago. The attempt
+// is written down first, under the lock: one process starts it, and a failing `agy` is not started again at once.
+export function measureInBackground(dataDir, now, minAgeMs = USAGE_CACHE_MS, start = spawn) {
+  try {
+    const due = withLock(dataDir, () => {
+      const st = loadState(dataDir, USAGE_FILE);
+      if ([st.usage?.fetchedAt, st.lastAttemptAt].some((at) => isRecent(at, now, minAgeMs))) return false;
+      writeJsonFile(path.join(dataDir, USAGE_FILE), { ...st, lastAttemptAt: now });
+      return true;
+    });
+    if (!due) return;
+    const script = fileURLToPath(new URL('../bin/refresh-usage.mjs', import.meta.url));
+    start(process.execPath, [script, `--data-dir=${dataDir}`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  } catch { /* never fail the host */ }
+}
+
 // The text of the quota log ('' when the file does not exist yet), or undefined when sonar must not write there:
 // unreadable, or another program's file.
 export function readQuotaLogText(logPath) {
@@ -554,28 +580,34 @@ export function readQuotaLogText(logPath) {
   return isQuotaLogText(text) ? text : undefined;
 }
 
-// Records one reading per quota pool: `cachedReadings[pool]` in state.json for cold-session fallback (`≥`), and, when
-// `quotaLog: true`, the pools whose figures changed in `quota-log.jsonl` (tagged `source` + `pool`, rotating past 3 MiB).
+// Keeps one reading per quota pool in state.json (`cachedReadings[pool]`): the fallback of a cold session (`≥`), and the way
+// the CLI status line shares its figures with the panel. A newer one is never replaced.
+export function keepReadings(groups, now, dataDir = getDataDir()) {
+  const readings = poolReadings(groups, now);
+  const newer = (st) => readings.filter((r) => !isSince(Date.parse(own(st.cachedReadings, r.pool)?.ts ?? ''), now));
+  if (newer(loadState(dataDir)).length === 0) return readings;
+  saveState((cur) => ({
+    ...cur,
+    cachedReadings: { ...(cur.cachedReadings ?? {}), ...Object.fromEntries(newer(cur).map((r) => [r.pool, r])) },
+  }), dataDir);
+  return readings;
+}
+
+// Records a measurement made at `now` (`agy usage`, never the status line, which does not say when its figures were
+// measured): the readings kept above and, when `quotaLog: true`, `quota-log.jsonl` (see majJournalPools).
 export function persistQuotaReadings(groups, now, rawConfig, dataDir = getDataDir(), homeDir = os.homedir()) {
   const readings = poolReadings(groups, now);
   if (readings.length === 0) return undefined;
 
-  const keep = () => saveState((cur) => ({
-    ...cur,
-    cachedReadings: { ...(cur.cachedReadings ?? {}), ...Object.fromEntries(readings.map((r) => [r.pool, r])) },
-  }), dataDir);
   const cfg = lireConfig(rawConfig, detectHostLocale());
-  if (cfg.journal === null) {
-    keep();
-    return { readings };
-  }
+  if (cfg.journal === null) return { readings: keepReadings(groups, now, dataDir) };
 
   const logPath = resolveAgyQuotaLogPath(cfg.journal, homeDir, dataDir);
 
   // The log first, under the same lock: a kept reading is not offered to the log again.
   return withLock(dataDir, () => {
     const result = appendReadings(logPath, readings, now);
-    keep();
+    keepReadings(groups, now, dataDir);
     return result;
   }) ?? { readings, logPath, written: false };
 }
@@ -611,7 +643,7 @@ export function readQuotaLogHistory(rawConfig, limit = 40, homeDir = os.homedir(
     for (let i = lines.length - 1; i >= 0 && entries.length < limit; i--) {
       try {
         const o = JSON.parse(lines[i]);
-        if (o?.ts && (!pool || o.pool === pool)) entries.unshift(o);
+        if (o?.ts && !o.presence && (!pool || o.pool === pool)) entries.unshift(o);
       } catch { /* skip */ }
     }
     return { enabled: true, path: logPath, entries };
@@ -659,12 +691,15 @@ export async function buildLiveSnapshot({
   // folder could be another repository.
   const resolvedCwd = knownWorkspace(cwd, sessions) || (cwd && !conversationId ? undefined : session?.cwd || session?.workspacePaths?.[0]);
 
-  const [usage, repo] = await Promise.all([
+  const [measured, repo] = await Promise.all([
     skipUsageFetch
       ? Promise.resolve(loadState(dataDir, USAGE_FILE).usage)
       : fetchAgyUsage({ force: forceRefresh, dataDir, now }),
     getGitRepoInfo(resolvedCwd, { dataDir, now }),
   ]);
+
+  // Without a single measurement (`agy usage` fails), what the CLI status line last showed.
+  const usage = measured?.groups?.length ? measured : { ...measured, ...loadState(dataDir, USAGE_FILE).cliUsage };
 
   const txFile = readTranscriptFile(resolvedTranscript);
   const tx = txFile ? parseAgyTranscript(txFile.text) : undefined;
@@ -672,11 +707,8 @@ export async function buildLiveSnapshot({
 
   const groups = usage?.groups ?? [];
   const pool = selectActiveGroup(groups, model)?.id ?? detectModelGroup(model);
-  // Save only the pools whose kept reading is older than this fetch: the CLI status line saves its own readings, and a
-  // cached fetch must not put older figures back over them.
-  const kept = loadState(dataDir).cachedReadings ?? {};
-  const older = usage?.fetchedAt ? groups.filter((g) => !(Date.parse(own(kept, g.id)?.ts ?? '') >= usage.fetchedAt)) : [];
-  if (older.length) persistQuotaReadings(older, usage.fetchedAt, rawConfig, dataDir, homeDir);
+  // Also from the cache: it may hold a measurement that missed the lock. One already recorded changes nothing.
+  if (measured?.fetchedAt) persistQuotaReadings(measured.groups, measured.fetchedAt, rawConfig, dataDir, homeDir);
 
   const state = loadState(dataDir);
   const costEst = tx ? estimateSessionCost(tx.totalsByModel, rawConfig.modelPricing) : undefined;

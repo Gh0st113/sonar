@@ -3,17 +3,13 @@
 // Records active session metadata (conversationId, transcriptPath, cwd, modelName) so the Sonar
 // Side Pane and CLI statusLine know where to read live cache & git status without spending any tokens.
 // With quotaLog on, also appends the conversation's folder to sessions-index.jsonl for conso-tokens.
-import { spawn } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 import {
-  USAGE_FILE, appendSessionIndex, detectHostLocale, getDataDir, isMainModule, loadState, loadUserConfig, recordSession, setLockWait,
+  appendSessionIndex, detectHostLocale, getDataDir, isMainModule, loadUserConfig, measureInBackground, recordSession, setLockWait,
 } from '../lib/runtime.mjs';
 import { lireConfig } from '../lib/logique.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REFRESH_MIN_AGE_MS = 60_000;
+// The end of a turn is what the log needs most: only a measurement made at the same moment replaces it.
+const STOP_MIN_AGE_MS = 5_000;
 
 async function readStdin() {
   const chunks = [];
@@ -22,7 +18,7 @@ async function readStdin() {
 }
 
 export function processHookPayload(payload, {
-  dataDir = getDataDir(), now = Date.now(), spawnRefresh = true,
+  dataDir = getDataDir(), now = Date.now(), measure = measureInBackground,
 } = {}) {
   if (!payload || typeof payload !== 'object') return {};
 
@@ -41,21 +37,9 @@ export function processHookPayload(payload, {
   if (cfg.journal === null) return {};
   appendSessionIndex({ conversationId: payload.conversationId, cwd, transcriptPath: payload.transcriptPath }, dataDir, now);
 
-  // On Stop, if the cached reading is stale, refresh asynchronously without blocking the loop.
-  if (spawnRefresh && payload.hookEventName === 'Stop') {
-    const lastAt = loadState(dataDir, USAGE_FILE).usage?.fetchedAt ?? 0;
-    if (now - lastAt >= REFRESH_MIN_AGE_MS) {
-      try {
-        const script = path.join(__dirname, 'refresh-usage.mjs');
-        const child = spawn(process.execPath, [script, `--data-dir=${dataDir}`], {
-          detached: true,
-          stdio: 'ignore',
-          windowsHide: true,
-        });
-        child.unref();
-      } catch { /* never fail hook */ }
-    }
-  }
+  // Measure where the quota stands before a conversation and after each turn, without blocking the loop.
+  if (payload.hookEventName === 'SessionStart') measure(dataDir, now);
+  if (payload.hookEventName === 'Stop') measure(dataDir, now, STOP_MIN_AGE_MS);
 
   return {};
 }

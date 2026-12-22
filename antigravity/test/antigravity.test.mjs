@@ -12,12 +12,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   TEINTES, buildSonarView, detectModelGroup, estimateSessionCost, gaugeColor,
   inferAgyTtl, majJournalPools, parseAgyCommand, parseAgyTranscript, parseAgyUsage,
-  parseStatusLineQuota, poolReadings, renderAnsiStatusLine, resolveAgyQuotaLogPath, selectActiveGroup,
+  parseStatusLineQuota, poolReadings, renderAnsiStatusLine, resolveAgyQuotaLogPath, selectActiveGroup, settleUsage,
 } from '../lib/agy-data.mjs';
 import { TAILLE_MAX_JOURNAL } from '../lib/logique.mjs';
 import { isSafeLogPath } from '../lib/settings.mjs';
 import {
-  USAGE_FILE, buildLiveSnapshot, fetchAgyUsage, getGitRepoInfo, loadSessions, loadState, loadUserConfig, persistQuotaReadings, readQuotaLogHistory, saveState,
+  USAGE_FILE, buildLiveSnapshot, fetchAgyUsage, getGitRepoInfo, loadSessions, loadState, loadUserConfig, measureInBackground, persistQuotaReadings,
+  readQuotaLogHistory, saveState,
   saveUserConfig, setLockWait, withLock,
 } from '../lib/runtime.mjs';
 import { processHookPayload } from '../bin/hook.mjs';
@@ -339,7 +340,7 @@ test('hook.mjs: records session metadata and fails open on invalid payloads', as
       cwd: '/tmp/my-repo',
       modelName: 'gemini-4-neon-xhigh',
       hookEventName: 'SessionStart',
-    }, { dataDir: dir, homeDir: dir, now: T0, spawnRefresh: false });
+    }, { dataDir: dir, homeDir: dir, now: T0, measure: () => assert.fail('quotaLog is off') });
     assert.deepEqual(res, {});
     const sessions = loadSessions(dir);
     assert.equal(sessions.length, 1);
@@ -356,10 +357,11 @@ test('hook.mjs: records session metadata and fails open on invalid payloads', as
 test('hook.mjs: with quotaLog on, appends sessions-index.jsonl once per conversation folder', async () => {
   await withTempDir((dir) => {
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ quotaLog: true }));
+    const measured = [];
     const transcriptPath = path.join(dir, '.gemini', 'antigravity-cli', 'brain', 'conv-2', 'transcript.jsonl');
     const hook = (event, cwd, now) => processHookPayload(
       { conversationId: 'conv-2', transcriptPath, cwd, hookEventName: event },
-      { dataDir: dir, homeDir: dir, now, spawnRefresh: false },
+      { dataDir: dir, homeDir: dir, now, measure: (...a) => measured.push(a) },
     );
     hook('SessionStart', '/tmp/repo-a', T0);
     hook('Stop', '/tmp/repo-a', T0 + 60_000);
@@ -370,14 +372,17 @@ test('hook.mjs: with quotaLog on, appends sessions-index.jsonl once per conversa
       ['antigravity', 'antigravity-cli', 'conv-2', '/tmp/repo-a'],
       ['antigravity', 'antigravity-cli', 'conv-2', '/tmp/repo-b'],
     ]);
+    // Measured before the conversation and after each turn; the end of a turn waits less after another measurement.
+    assert.deepEqual(measured, [[dir, T0], [dir, T0 + 60_000, 5_000], [dir, T0 + 120_000, 5_000]]);
   });
 });
 
 test('majJournalPools: tags each pool, deduplicates per pool, rotates with all baselines, and filters sparkline by pool', async () => {
+  let at = T0;
   const pools = (g5, p5) => poolReadings([
     { id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: g5, resetsAt: iso(T0 + 2 * H) }] },
     { id: '3p', quotas: [{ kind: 'seven_day', percentUsed: p5, resetsAt: iso(T0 + 3 * J) }] },
-  ], T0);
+  ], at += 60_000);
   const first = majJournalPools('', pools(10, 20));
   assert.deepEqual(first.texte.trim().split('\n').map((l) => JSON.parse(l).pool), ['gemini', '3p']);
   assert.equal(first.ajout, first.texte);
@@ -392,7 +397,10 @@ test('majJournalPools: tags each pool, deduplicates per pool, rotates with all b
   const rotated = majJournalPools(padded, pools(10, 22));
   assert.equal(rotated.archive, padded);
   assert.equal(rotated.ajout, undefined);
-  assert.deepEqual(rotated.texte.trim().split('\n').map((l) => JSON.parse(l).pool), ['gemini', '3p']);
+  // Both baselines as they were, then the pool that changed.
+  assert.deepEqual(rotated.texte.trim().split('\n').map((l) => JSON.parse(l)).map((l) => [l.pool, l.seven_day?.pct]),
+    [['gemini', undefined], ['3p', 20], ['3p', 22]]);
+  assert.ok(rotated.texte.startsWith(first.texte));
 
   // persistQuotaReadings + readQuotaLogHistory: appends per pool and filters sparkline to active pool only.
   await withTempDir((dir) => {
@@ -413,7 +421,7 @@ test('majJournalPools: tags each pool, deduplicates per pool, rotates with all b
   });
 });
 
-test('statusline.mjs: renders CLI stdin JSON, shares quota snapshot, and appends deduplicated quota-log.jsonl', async () => {
+test('statusline.mjs: renders CLI stdin JSON, shares its readings, and logs nothing itself: it starts a measurement', async () => {
   await withTempDir(async (dir) => {
     const logPath = path.join(dir, 'quota-log.jsonl');
     const txPath = path.join(dir, 'transcript.jsonl');
@@ -445,19 +453,18 @@ test('statusline.mjs: renders CLI stdin JSON, shares quota snapshot, and appends
       cost: { total_usd: 0.42 },
     };
 
-    const out = await renderFromStatusLinePayload(payload, { dataDir: dir, now: T0, color: false, skipGit: true });
+    const measured = [];
+    const measure = (...a) => measured.push(a);
+    const out = await renderFromStatusLinePayload(payload, { dataDir: dir, now: T0, color: false, skipGit: true, measure });
     assert.match(out, /5h limit 25%/);
     assert.match(out, /Week 40%/);
     assert.match(out, /Cache warm \[#+[-]*\] \(95% reused/);
     assert.match(out, /\$0\.42/);
 
-    // Every pool logged once with its own tag (deduplicated per pool).
-    await renderFromStatusLinePayload(payload, { dataDir: dir, now: T0 + 10_000, color: false, skipGit: true });
-    const logLines = fs.readFileSync(logPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    assert.deepEqual(logLines.map((l) => [l.source, l.pool]), [['antigravity', 'gemini'], ['antigravity', '3p']]);
-    assert.equal(logLines[0].five_hour.pct, 25);
-    assert.equal(logLines[0].seven_day.pct, 40);
-    assert.equal(logLines[1].seven_day.pct, 50);
+    // `agy` does not say when these figures were measured: neither the log nor the shared measurement takes them.
+    assert.deepEqual(measured, [[dir, T0]]);
+    assert.equal(fs.existsSync(logPath), false);
+    assert.equal(loadState(dir, USAGE_FILE).usage, undefined);
 
     // State keeps one reading per pool & lastCliCost for Desktop App sharing.
     const st = loadState(dir);
@@ -1270,5 +1277,261 @@ test('lock: a holder that lost it leaves the new one alone, one failure is enoug
     // No folder can be made here: no wait at all.
     fs.writeFileSync(path.join(dir, 'file'), '');
     assert.ok(wait(() => assert.equal(withLock(path.join(dir, 'file', 'x'), () => 0, 1_000), undefined)) < 500);
+  });
+});
+
+const quota = (kind, pct, resetsAt) => ({ id: kind, kind, percentUsed: pct, ...(resetsAt ? { resetsAt: iso(resetsAt) } : {}) });
+const agyAnswer = (groups) => async () => ({ stdout: JSON.stringify({ data: { groups } }) });
+const bucket = (id, used, resetsAt) => ({ id, remaining_fraction: (100 - used) / 100, reset_time: iso(resetsAt) });
+
+test('settleUsage: a dip under 2 points in the same window is not a drop, anything else goes through', () => {
+  const settled = (before, after) => settleUsage(
+    { groups: [{ id: 'gemini', quotas: [after] }], fetchedAt: T0 }, { groups: [{ id: 'gemini', quotas: [before] }] },
+  ).groups[0].quotas[0];
+  const w = T0 + 3 * J;
+  const before = quota('seven_day', 92.86, w);
+  // Measured on a real account: 92.86, 92.2, 92.86… The reset time also moves by a minute.
+  assert.deepEqual(settled(before, quota('seven_day', 92.2, w + 60_000)), before);
+  assert.deepEqual(settled(before, quota('seven_day', 92.86, w - 60_000)), before);
+  assert.equal(settled(before, quota('seven_day', 92.9, w)).percentUsed, 92.9);
+  assert.equal(settled(before, quota('seven_day', 90.86, w)).percentUsed, 90.86);
+  assert.equal(settled(before, quota('seven_day', 0, w)).percentUsed, 0);
+  assert.equal(settled(before, quota('seven_day', 92, w + 7 * J)).percentUsed, 92);
+  assert.equal(settled(quota('five_hour', 1), quota('five_hour', 0)).percentUsed, 0);
+  // The lower counter has not opened the window yet: no reset time. Once the window is over, that is a new one.
+  assert.equal(settled(quota('five_hour', 0.6, T0 + H), quota('five_hour', 0)).percentUsed, 0.6);
+  assert.equal(settled(quota('five_hour', 0.6, T0 - H), quota('five_hour', 0)).percentUsed, 0);
+  assert.equal(settled(before, quota('five_hour', 92.2, w)).percentUsed, 92.2);
+  for (const prev of [undefined, {}, { groups: 1 }, { groups: [null, { id: 'gemini', quotas: 'x' }] }]) {
+    assert.equal(settleUsage({ groups: [{ id: 'gemini', quotas: [before] }] }, prev).groups[0].quotas[0].percentUsed, 92.86);
+  }
+});
+
+test('fetchAgyUsage: alternating answers give one steady series in the cache and the log; a reset is logged at once', async () => {
+  await withTempDir(async (dir) => {
+    const cfg = { quotaLog: true };
+    const measure = async (used, now) => {
+      const usage = await fetchAgyUsage({
+        force: true, dataDir: dir, now,
+        runExec: agyAnswer([{ name: 'Gemini Models', buckets: [bucket('gemini-weekly', used, T0 + 3 * J)] }]),
+      });
+      persistQuotaReadings(usage.groups, usage.fetchedAt, cfg, dir, dir);
+      // What the caller gets is what the other processes will read.
+      const { fromCache, ...answer } = usage;
+      assert.equal(fromCache, false);
+      assert.deepEqual(JSON.parse(JSON.stringify(answer)), loadState(dir, USAGE_FILE).usage);
+      return usage.groups[0].quotas[0].percentUsed;
+    };
+    const shown = [];
+    for (const [i, used] of [92.86, 92.2, 92.86, 92.2, 93.1, 1].entries()) shown.push(await measure(used, T0 + i * 60_000));
+    const log = readQuotaLogHistory(cfg, 40, dir, 'gemini', dir).entries;
+    assert.deepEqual(shown, [92.86, 92.86, 92.86, 92.86, 93.1, 1]);
+    assert.deepEqual(log.map((l) => [l.ts, l.seven_day.pct]), [[iso(T0), 92.86], [iso(T0 + 240_000), 93.1], [iso(T0 + 300_000), 1]]);
+
+    // Two processes measured: the later figures stay.
+    await measure(5, T0 + 200_000);
+    assert.equal(loadState(dir, USAGE_FILE).usage.fetchedAt, T0 + 300_000);
+    assert.equal(loadState(dir).cachedReadings.gemini.seven_day.pct, 1);
+    assert.equal(readQuotaLogHistory(cfg, 40, dir, 'gemini', dir).entries.length, 3);
+  });
+});
+
+test('quota log: a presence line per pool every 15 minutes at most, never taken for a reading', async () => {
+  await withTempDir((dir) => {
+    const cfg = { quotaLog: true };
+    const logPath = path.join(dir, 'quota-log.jsonl');
+    const lines = () => fs.readFileSync(logPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const measure = (min, g, p) => persistQuotaReadings([
+      { id: 'gemini', quotas: [quota('five_hour', g, T0 + 4 * H), quota('seven_day', 40, T0 + 3 * J)] },
+      { id: '3p', quotas: [quota('seven_day', p, T0 + 3 * J)] },
+    ], T0 + min * 60_000, cfg, dir, dir);
+    for (let min = 0; min <= 31; min++) measure(min, 10, min < 20 ? 50 : 51);
+    const seen = () => lines().map((l) => [(Date.parse(l.ts) - T0) / 60_000, l.pool, l.five_hour?.pct ?? l.seven_day.pct, l.presence]);
+    assert.deepEqual(seen(), [
+      [0, 'gemini', 10, undefined], [0, '3p', 50, undefined],
+      [15, 'gemini', 10, true], [15, '3p', 50, true],
+      [20, '3p', 51, undefined],
+      [30, 'gemini', 10, true],
+    ]);
+    // The line is otherwise the usual one.
+    const { presence, ...rest } = lines()[2];
+    assert.equal(presence, true);
+    assert.deepEqual({ ...rest, ts: iso(T0) }, lines()[0]);
+    assert.deepEqual(readQuotaLogHistory(cfg, 40, dir, 'gemini', dir).entries.map((e) => e.ts), [iso(T0)]);
+    // A change is logged at once and unmarked, even just after a presence line.
+    measure(32, 11, 51);
+    assert.deepEqual(seen().at(-1), [32, 'gemini', 11, undefined]);
+    // The same cached measurement seen again adds nothing.
+    measure(32, 11, 51);
+    assert.equal(lines().length, 7);
+  });
+});
+
+test('majJournalPools: partial, late and misdated readings; rotation keeps pools the reading left out', () => {
+  const line = (min, pool, five, week, more) => JSON.stringify({
+    ts: iso(T0 + min * 60_000), source: 'antigravity', pool,
+    ...(five === undefined ? {} : { five_hour: { pct: five, resets_at: iso(T0 + 3 * H) } }),
+    ...(week === undefined ? {} : { seven_day: { pct: week, resets_at: iso(T0 + 3 * J) } }), ...more,
+  });
+  const add = (log, l) => majJournalPools(log, [JSON.parse(l)], T0 + H)?.ajout?.trim();
+  const log = `${line(0, 'gemini', 10, 40)}\n${line(1, '3p', undefined, 7)}\n`;
+  // A window left out is not a change; one that comes back is compared with its own last figure.
+  assert.equal(add(log, line(2, 'gemini', 10)), undefined);
+  assert.equal(add(log, line(2, 'gemini', 11)), line(2, 'gemini', 11));
+  assert.equal(add(`${log}${line(2, 'gemini', 11)}\n`, line(3, 'gemini', 11, 40)), undefined);
+  assert.equal(add(`${log}${line(2, 'gemini', 11)}\n`, line(3, 'gemini', 11, 41)), line(3, 'gemini', 11, 41));
+  // Measured before the pool's last line, presence included: too late.
+  assert.equal(add(log, line(-1, 'gemini', 9)), undefined);
+  assert.equal(add(`${log}${line(20, 'gemini', 10, 40, { presence: true })}\n`, line(19, 'gemini', 12)), undefined);
+  // A dip is judged on the log's own last figure, whatever the cache said: a missed write or a partial answer loses it.
+  assert.equal(add(log, line(2, 'gemini', 8.1, 39.1)), undefined);
+  assert.equal(add(log, line(2, 'gemini', 8, 40)), line(2, 'gemini', 8, 40));
+  assert.equal(add(log, line(2, 'gemini', 12, 39.1)), line(2, 'gemini', 12, 40));
+  assert.equal(add(log, line(16, 'gemini', 10, 39.1)), line(16, 'gemini', 10, 40, { presence: true }));
+  // Measured with a clock that was ahead: nothing, however often the panel offers it again.
+  assert.equal(add(log, line(61, 'gemini', 50, 50)), undefined);
+  // A line dated in the future (clock set back) does not stop the log.
+  assert.equal(add(`${log}${line(9999, 'gemini', 1, 1)}\n`, line(5, 'gemini', 12, 40)), line(5, 'gemini', 12, 40));
+
+  // The pool's last line may be partial: the one that holds its weekly figure is kept as well.
+  const full = majJournalPools(`${log}${line(2, 'gemini', 11)}\n${'x'.repeat(TAILLE_MAX_JOURNAL)}\n`, [JSON.parse(line(20, 'gemini', 12))], T0 + H);
+  assert.equal(full.texte, `${log}${line(2, 'gemini', 11)}\n${line(20, 'gemini', 12)}\n`);
+
+  const old = `${log}${line(16, 'gemini', 10, 40, { presence: true })}\n${'x'.repeat(TAILLE_MAX_JOURNAL)}\n`;
+  const rotated = majJournalPools(old, [JSON.parse(line(20, 'gemini', 12, 40))], T0 + H);
+  assert.equal(rotated.archive, old);
+  assert.equal(rotated.texte, `${log}${line(20, 'gemini', 12, 40)}\n`);
+});
+
+test('pool ids: gemini and 3p stay, a sub-pool gets the same id everywhere, whatever the order', () => {
+  const at = T0 + 2 * H;
+  const groups = [
+    { name: 'Gemini Models', buckets: [bucket('gemini-weekly', 1, at), bucket('gemini-5h', 1, at)] },
+    { name: 'Claude and GPT models', buckets: [bucket('3p-weekly', 2, at), bucket('3p-5h', 2, at)] },
+    { name: 'Gemini Image', buckets: [bucket('gemini-image-daily', 3, at), bucket('gemini_image_weekly', 3, at)] },
+    { name: 'A Gemini preview', buckets: [bucket('x-weekly', 4, at)] },
+    { name: 'Another', buckets: [bucket('gemini-daily', 5, at)] },
+  ];
+  const ids = (list) => Object.fromEntries(parseAgyUsage({ groups: list }, T0).groups.map((g) => [g.name, g.id]));
+  const expected = { 'Gemini Models': 'gemini', 'Claude and GPT models': '3p', 'Gemini Image': 'gemini-image', 'A Gemini preview': 'gemini-a-gemini-preview', Another: 'gemini-another' };
+  assert.deepEqual(ids(groups), expected);
+  assert.deepEqual(ids([...groups].reverse()), expected);
+  const twins = parseAgyUsage({ groups: [groups[0], groups[0], groups[0]] }, T0).groups.map((g) => g.id);
+  assert.equal(new Set(twins).size, 3);
+
+  const cli = parseStatusLineQuota({
+    'gemini-weekly': {}, 'gemini-image-weekly': bucket('', 3, at), 'gemini-5h': bucket('', 1, at), 'gemini-daily': bucket('', 9, at),
+    'claude-5h': bucket('', 2, at), weekly: bucket('', 5, at),
+  }, T0);
+  assert.deepEqual(cli.groups.map((g) => [g.id, g.quotas.length]), [['gemini-image', 1], ['gemini', 2], ['3p', 1], ['default', 1]]);
+});
+
+test('a status line that covers some pools only: the others keep their measurement, and never show another one\'s figures', async () => {
+  await withTempDir(async (dir) => {
+    const at = T0 + 2 * H;
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ language: 'en', banner: true }));
+    const usage = { fetchedAt: T0 - 90_000, groups: [{ id: 'gemini', quotas: [quota('five_hour', 10, at)] }, { id: '3p', quotas: [quota('five_hour', 50, at)] }] };
+    saveState({ usage }, dir, USAGE_FILE);
+    const render = (model, quotaMap) => renderFromStatusLinePayload({ model, quota: quotaMap }, {
+      dataDir: dir, homeDir: dir, now: T0, color: false, skipGit: true, measure: () => assert.fail('quotaLog is off'),
+    });
+    assert.match(await render('claude-opus-5-5', { 'gemini-5h': bucket('', 12, at) }), /5h limit 50%/);
+    assert.match(await render('gemini-4-neon', { 'gemini-5h': bucket('', 12, at) }), /5h limit 12%/);
+    // The measurement and its date are left alone: the panel refreshes on time.
+    assert.deepEqual(loadState(dir, USAGE_FILE).usage, usage);
+    // The panel shows the newer figure of the CLI, main pool or not.
+    const view = (model) => buildSonarView({ groups: usage.groups, quotasFetchedAt: usage.fetchedAt, cachedReadings: loadState(dir).cachedReadings, model }, T0, {}, 'en');
+    assert.equal(view('claude-opus-5-5').secondaryGroups[0].gauges[0].valeur, view('gemini-4-neon').allGauges[0].valeur);
+    assert.match(view('gemini-4-neon').allGauges[0].valeur, /^12%/);
+    // A single generic quota is shown, and never shared as a pool.
+    assert.match(await render('claude-opus-5-5', { '5h': bucket('', 77, at) }), /5h limit 77%/);
+    assert.deepEqual(Object.keys(loadState(dir).cachedReadings), ['gemini']);
+    // `agy` sends no quota for a moment: the last figures stay, exact, unless a later measurement has them.
+    assert.match(await render('claude-opus-5-5'), /5h limit 77%/);
+    await render('gemini-4-neon', { 'gemini-5h': bucket('', 12, at) });
+    assert.match(await render('gemini-4-neon'), /5h limit 12%/);
+    saveState({ usage: { ...usage, fetchedAt: T0 + 1 } }, dir, USAGE_FILE);
+    assert.match(await render('gemini-4-neon'), /5h limit 10%/);
+    // Nothing from the future (clock set back), and no unknown counter beside a known pool.
+    saveState({ usage: { ...usage, fetchedAt: Date.now() + H } }, dir, USAGE_FILE);
+    assert.match(await render('gemini-4-neon', { 'gemini-5h': bucket('', 13, at) }), /5h limit 13%/);
+    saveState({ usage }, dir, USAGE_FILE);
+    assert.match(await render('claude-opus-5-5', { 'gemini-5h': bucket('', 12, at), 'image-5h': bucket('', 3, at) }), /5h limit 50%/);
+  });
+});
+
+test('panel: with no measurement at all, shows what the CLI status line last had, and does not log it', async () => {
+  await withTempDir(async (dir) => {
+    const now = Date.now();
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ quotaLog: true, language: 'en' }));
+    // What a failing `agy usage` leaves.
+    saveState({ usage: { groups: [] }, cliUsage: { fetchedAt: now - 1_000, groups: [{ id: 'gemini', quotas: [quota('five_hour', 12, now + H)] }] } }, dir, USAGE_FILE);
+    const snap = await buildLiveSnapshot({ dataDir: dir, homeDir: dir, skipUsageFetch: true, now });
+    assert.match(snap.view.allGauges[0].valeur, /^12%/);
+    assert.equal(fs.existsSync(path.join(dir, 'quota-log.jsonl')), false);
+  });
+});
+
+test('clock set back after a measurement: agy is asked again, and the new measurement replaces the one from the future', async () => {
+  await withTempDir(async (dir) => {
+    const now = Date.now();
+    const ahead = { fetchedAt: now + H, groups: [{ id: 'gemini', quotas: [quota('five_hour', 80, now + 2 * H)] }] };
+    saveState({ usage: ahead }, dir, USAGE_FILE);
+    saveState({ cachedReadings: { gemini: { ts: iso(now + H), pool: 'gemini', five_hour: { pct: 80 } } } }, dir);
+    const usage = await fetchAgyUsage({ dataDir: dir, now, runExec: agyAnswer([{ name: 'Gemini Models', buckets: [bucket('gemini-5h', 30, now + 2 * H)] }]) });
+    assert.equal(usage.fromCache, false);
+    persistQuotaReadings(usage.groups, usage.fetchedAt, {}, dir, dir);
+    assert.equal(loadState(dir, USAGE_FILE).usage.fetchedAt, now);
+    assert.equal(loadState(dir).cachedReadings.gemini.five_hour.pct, 30);
+  });
+});
+
+test('refresh-usage.mjs: measures even with a fresh cache, and logs every pool', async () => {
+  await withTempDir((dir) => {
+    // `agy usage --json` played by Node running a file called `usage`.
+    const now = Date.now();
+    const groups = [{ name: 'Gemini Models', buckets: [bucket('gemini-5h', 30, now + H)] }, { name: 'Claude and GPT models', buckets: [bucket('3p-5h', 5, now + H)] }];
+    fs.writeFileSync(path.join(dir, 'usage'), `console.log(${JSON.stringify(JSON.stringify({ data: { groups } }))})`);
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ quotaLog: true }));
+    saveState({ usage: { fetchedAt: now, groups: [{ id: 'gemini', quotas: [quota('five_hour', 1, now + H)] }] } }, dir, USAGE_FILE);
+    const r = spawnSync(process.execPath, [path.join(REPO_ROOT, 'antigravity/bin/refresh-usage.mjs'), `--data-dir=${dir}`], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, SONAR_AGY_BIN: process.execPath },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const log = fs.readFileSync(path.join(dir, 'quota-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(log.map((l) => [l.pool, l.five_hour.pct]), [['gemini', 30], ['3p', 5]]);
+  });
+});
+
+test('measureInBackground: one attempt at a time, also when agy fails, and none without the lock', async () => {
+  await withTempDir((dir) => {
+    let started = 0;
+    const start = (bin, args, opts) => {
+      started++;
+      assert.equal(bin, process.execPath);
+      assert.ok(fs.existsSync(args[0]) && args[0].endsWith('refresh-usage.mjs'));
+      assert.equal(args[1], `--data-dir=${dir}`);
+      assert.deepEqual([opts.detached, opts.windowsHide, opts.stdio], [true, true, 'ignore']);
+      return { unref() {} };
+    };
+    const go = (ms, minAge) => { measureInBackground(dir, T0 + ms, minAge, start); return started; };
+    fs.writeFileSync(path.join(dir, '.lock'), 'other');
+    assert.equal(go(0), 0);
+    fs.rmSync(path.join(dir, '.lock'));
+    assert.equal(go(0), 1);
+    // Nothing was measured (agy failed), yet the attempt counts.
+    assert.equal(go(59_000), 1);
+    assert.equal(go(14_000, 15_000), 1);
+    assert.equal(go(16_000, 15_000), 2);
+    assert.equal(go(76_000), 3);
+    saveState({ usage: { groups: [], fetchedAt: T0 + 130_000 } }, dir, USAGE_FILE);
+    assert.equal(go(140_000), 3);
+    // Another process measured or tried while this one waited for the lock: still one attempt.
+    saveState({ usage: { groups: [], fetchedAt: T0 + 140_005 } }, dir, USAGE_FILE);
+    assert.equal(go(140_000), 3);
+    // A date in the future does not stop the measurements.
+    saveState({ usage: { groups: [], fetchedAt: Date.now() + H } }, dir, USAGE_FILE);
+    assert.equal(go(140_000), 4);
+    assert.doesNotThrow(() => measureInBackground(dir, T0 + H, undefined, () => { throw new Error('no process'); }));
   });
 });
