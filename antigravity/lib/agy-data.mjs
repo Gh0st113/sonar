@@ -30,8 +30,8 @@ export const BIENTOT_FROID = 0.2;
 // Exact versions only, then a date or an effort at most (Antigravity slugs: `claude-opus-5-5-medium`): the next version, or
 // a variant such as `-tiered`, may have another price.
 // Rates read on 2026-12-22: platform.claude.com/docs/en/about-claude/pricing (cacheWrite = 5-minute write) and
-// aistudio.google.com/docs/pricing. Users can override via config.modelPricing.
-const exact = (name) => new RegExp(`${name}(?:[-_@ ]\\d{8})?(?:[-_ ]thinking)?(?:[-_ ]\\(?(?:minimal|low|medium|x?high|max)\\)?)?$`, 'i');
+// aistudio.google.com/docs/pricing (Gemini 2.5: cloud.google.com/model-garden/pricing). Users can override via config.modelPricing.
+const exact = (name) => new RegExp(`${name}(?:[-_@ ]\\d{8})?(?:[-_ ]\\(?thinking\\)?)?(?:[-_ ]\\(?(?:minimal|low|medium|x?high|max)\\)?)?$`, 'i');
 const claude = (family, version) => exact(`claude[-_ ]?${family}[-_ ]?${version}`);
 const gemini = (name) => exact(`gemini[-_ ]?${name}`);
 export const DEFAULT_PRICING = [
@@ -48,8 +48,8 @@ export const DEFAULT_PRICING = [
   { match: gemini('4[-_ ]neon'), input: 3, cacheRead: 0.15, output: 15 },
   { match: gemini('(?:4[-_ ]hydrogen|helium)'), input: 1.5, cacheRead: 0.075, output: 7.5 },
   { match: gemini('2[-_.]5[-_ ]flash[-_ ]lite'), input: 0.1, cacheRead: 0.01, output: 0.4 },
-  { match: gemini('2[-_.]5[-_ ]flash'), input: 0.3, cacheRead: 0.075, output: 2.5 },
-  { match: gemini('2[-_.]5[-_ ]pro'), input: 1.25, cacheRead: 0.3125, output: 10 },
+  { match: gemini('2[-_.]5[-_ ]flash'), input: 0.3, cacheRead: 0.03, output: 2.5 },
+  { match: gemini('2[-_.]5[-_ ]pro'), input: 1.25, cacheRead: 0.125, output: 10 },
 ];
 
 const fini = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -88,17 +88,16 @@ function normalizeBucket(bucket, fallbackId, fetchedAt = Date.now()) {
   if (!bucket || typeof bucket !== 'object') return undefined;
   const id = String(bucket.id ?? fallbackId ?? '').trim();
   const rem = num(bucket.remaining_fraction ?? bucket.remainingFraction);
+  const used = num(bucket.percentUsed ?? bucket.used_percentage);
   const resetsAt = normalizeResetTime(bucket.reset_time ?? bucket.resetTime ?? bucket.resetsAt);
   let percentUsed;
   if (fini(rem)) {
     percentUsed = Math.round(Math.max(0, Math.min(100, (1 - rem) * 100)) * 100) / 100;
-  } else if (fini(bucket.percentUsed)) {
-    percentUsed = Math.max(0, Math.min(100, bucket.percentUsed));
-  } else if (fini(bucket.used_percentage)) {
-    percentUsed = Math.max(0, Math.min(100, bucket.used_percentage));
-  } else if (bucket.disabled === true || (rem == null && resetsAt && Date.parse(resetsAt) > fetchedAt)) {
-    // Proto3 omits a 0.0 remaining_fraction on the wire: an exhausted window keeps only its future reset_time. One that is
-    // there but unreadable says nothing.
+  } else if (fini(used)) {
+    percentUsed = Math.max(0, Math.min(100, used));
+  } else if (bucket.disabled === true || (rem == null && used == null && resetsAt && Date.parse(resetsAt) > fetchedAt)) {
+    // Proto3 omits a 0.0 remaining_fraction on the wire: an exhausted window keeps only its future reset_time. An
+    // unreadable figure says nothing.
     percentUsed = 100;
   } else {
     return undefined;
@@ -293,6 +292,7 @@ export function parseAgyTranscript(text, truncated = false) {
   let lastCompactIdx = -1;
   let compacted = false;
   let lastMiss;
+  let missModel;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -350,6 +350,7 @@ export function parseAgyTranscript(text, truncated = false) {
         // Causes the transcript proves; expiry needs the TTL and is decided in buildSonarView().
         const cause = compacted ? 'compact' : model && prev.modele && model !== prev.modele ? 'model' : undefined;
         lastMiss = { a: ts, gapMs: ts - prev.a, tokens: neuf + ecrit, ...(cause ? { cause } : {}) };
+        missModel = model;
       }
       compacted = false;
       responses.push(response);
@@ -365,6 +366,9 @@ export function parseAgyTranscript(text, truncated = false) {
   totals.cacheHitPct = totIn > 0 ? Math.round((totals.cacheReadTokens / totIn) * 100) : 0;
 
   const lastAny = responses.length > 0 ? responses[responses.length - 1] : undefined;
+  // How long the cache of the model that missed surely lasts: 5 min for Gemini, or the pause it survived in this session.
+  // With no known TTL, only a gap over one hour proves expiry: no Claude cache lives longer.
+  if (lastMiss) lastMiss.lastsMs = isGemini(missModel) ? Math.max(TTL['5m'], reusedOf.get(missModel) ?? 0) : TTL[ttlOf.get(missModel) ?? '1h'];
   return {
     lastResponse,
     inferredTtl: ttlOf.get(lastAny?.modele),
@@ -533,7 +537,7 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
     ? quotasFrais(liveQuotas, input?.quotasFetchedAt, cachedReading, now, undefined)
     : quotasGardes(cachedReading, now, undefined);
 
-  const ttlKey = input?.ttlForced ?? input?.inferredTtl;
+  const ttlKey = input?.ttlForced ?? (isGemini(input?.model) ? undefined : input?.inferredTtl);
   const ttlMs = ttlKey ? TTL[ttlKey] : undefined;
   const geminiAuto = !ttlKey && isGemini(input?.model);
 
@@ -581,8 +585,7 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
   // The session's latest cache miss stays shown: the turn after a miss replaces the cache state within seconds.
   const miss = cfg.segments.includes('cache') ? input?.lastMiss : undefined;
   const missTxt = MISS_TEXT[cfg.langue] ?? MISS_TEXT.en;
-  // With no known TTL, only a gap over one hour proves expiry: no Claude cache lives longer. Gemini's is sure for 5 min only.
-  const missCause = miss && (miss.cause ?? (miss.gapMs > (ttlMs ?? TTL[geminiAuto ? '5m' : '1h']) ? 'ttl' : 'unexplained'));
+  const missCause = miss && (miss.cause ?? (miss.gapMs > (TTL[input.ttlForced] ?? miss.lastsMs) ? 'ttl' : 'unexplained'));
   // shortcut: echeance() gives only the weekday for another day, ambiguous past six days; use a date if old sessions get browsed.
   const missLine = miss
     ? [`${missTxt.label} ${echeance(miss.a, now, cfg)}`, missTxt[missCause], `${formatTokensCompact(miss.tokens)} ${missTxt.paid}`].join(SEP_PIED)

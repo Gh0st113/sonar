@@ -210,7 +210,7 @@ const AGY_HELP = {
   fr: [
     '/sonar — ouvre ou actualise le panneau Sonar',
     '/sonar bandeau | bandeau off — active ou retire le bandeau dans la statusLine CLI',
-    '/sonar ttl 5m | 1h | auto — durée de vie du cache (auto : déduite des réponses)',
+    '/sonar ttl 5m | 1h | auto — durée de vie du cache (auto : déduite des réponses, sauf pour Gemini)',
     '/sonar masquer | afficher — masque ou affiche la statusLine CLI',
     '/sonar lang auto|en|fr · /sonar clock auto|24h|12h',
     '/sonar journal on|off · /sonar actualiser',
@@ -219,7 +219,7 @@ const AGY_HELP = {
   en: [
     '/sonar — open or refresh the Sonar panel',
     '/sonar banner | banner off — toggle the pace-gauge banner in CLI statusLine',
-    '/sonar ttl 5m | 1h | auto — prompt cache lifetime (auto: inferred from responses)',
+    '/sonar ttl 5m | 1h | auto — prompt cache lifetime (auto: inferred from responses, except for Gemini)',
     '/sonar hide | show — hide or show CLI statusLine',
     '/sonar lang auto|en|fr · /sonar clock auto|24h|12h',
     '/sonar log on|off · /sonar refresh',
@@ -255,7 +255,7 @@ function applyCommand(argsStr, dataDir, homeDir = os.homedir()) {
   if (cmd.ttl) {
     if (cmd.ttl === 'auto') {
       saveUserConfig({ ttlForced: null }, dataDir);
-      return { message: txt.ttlAuto, forceRefresh: false };
+      return { message: curCfg.langue === 'fr' ? 'Durée du cache : déduite des réponses, sauf pour Gemini.' : 'Cache lifetime: inferred from responses, except for Gemini.', forceRefresh: false };
     }
     saveUserConfig({ ttlForced: cmd.ttl }, dataDir);
     return { message: txt.ttlForce(cmd.ttl), forceRefresh: false };

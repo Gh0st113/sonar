@@ -142,6 +142,10 @@ test('parseStatusLineQuota & model group detection', () => {
   assert.equal(one({ remaining_fraction: '0', reset_time: later }).percentUsed, 100);
   assert.equal(one({ remaining_fraction: null, reset_time: later }).percentUsed, 100);
   for (const bad of ['n/a', '', {}]) assert.equal(one({ remaining_fraction: bad, reset_time: later }), undefined);
+  // The same for a percentage.
+  assert.equal(one({ used_percentage: '40', reset_time: later }).percentUsed, 40);
+  assert.equal(one({ percentUsed: 40, reset_time: later }).percentUsed, 40);
+  assert.equal(one({ used_percentage: 'n/a', reset_time: later }), undefined);
   // Reset times in seconds or milliseconds, as a number or as text; an impossible one is left out.
   for (const t of [T0 / 1000, T0, String(T0 / 1000), String(T0)]) assert.equal(one({ remaining_fraction: 0.5, reset_time: t }).resetsAt, iso(T0));
   for (const t of [0, '0', -5, 1e300, 'soon']) assert.equal(one({ remaining_fraction: 0.5, reset_time: t }).resetsAt, undefined);
@@ -244,6 +248,8 @@ test('Gemini cache in auto: warm 5 min, uncertain up to 3 h with what the sessio
   assert.deepEqual(at(60, { cfg: { language: 'fr' } }).slice(0, 2), ['incertain', 'déjà relu après 25 min']);
   // A forced lifetime wins, and Claude keeps its own limit of one hour.
   assert.equal(at(60, { ttlForced: '1h' })[0], 'cold');
+  // A lifetime deduced from turns that do not name their model is not Gemini's.
+  assert.equal(at(20, { inferredTtl: '1h' })[0], 'uncertain');
   assert.deepEqual(at(59, { model: 'claude-opus-5-6' }), ['uncertain', '', '❔']);
   assert.equal(at(60, { model: 'claude-opus-5-6' })[0], 'cold');
 });
@@ -287,10 +293,16 @@ test('figures that are a minimum say so: truncated transcript, model with no kno
     fs.writeFileSync(path.join(dataDir, 'sessions.json'), JSON.stringify([{ conversationId: 's1', transcriptPath: transcript, updatedAt: T0 }]));
     const snap = await buildLiveSnapshot({ conversationId: 's1', skipUsageFetch: true, dataDir, homeDir: dir, now: T0 });
     assert.deepEqual([snap.session.costPartial, snap.session.totals.partial, snap.session.totals.turns], [true, true, 1]);
-    const answer = (await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sonar_open', arguments: { conversationId: 's1' } } },
+    const open = async (args) => (await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sonar_open', arguments: { conversationId: 's1', args } } },
       { skipUsageFetch: true, dataDir, homeDir: dir })).result;
+    const answer = await open('ttl auto');
+    assert.match(answer.content[0].text, /^Cache lifetime: inferred from responses, except for Gemini\.$/m);
     assert.match(answer.content[0].text, /cost ≥ \$3\.00[^]*tokens: ≥ 1\.0M new · ≥ 0 cached \(0%\) · ≥ 0 out \(≥ 1 turns\)/);
     assert.equal(answer.structuredContent.session.costPartial, true);
+    const enFr = (await open('lang fr')).content[0].text;
+    assert.match(enFr, /coût ≥ 3,00 \$[^]*jetons : ≥ 1\.0M neufs · ≥ 0 cache \(0 %\) · ≥ 0 sortie \(≥ 1 tours\)/);
+    assert.match((await open('ttl auto')).content[0].text, /^Durée du cache : déduite des réponses, sauf pour Gemini\.$/m);
+    saveUserConfig({ language: 'en' }, dataDir);
     // The host's own figure is exact, whatever was read of the transcript.
     assert.equal(await line({ cost: { total_usd: 9 } }), '$9.00');
     const exact = await buildLiveSnapshot({ conversationId: 's1', skipUsageFetch: true, dataDir, homeDir: dir, now: T0 });
@@ -309,12 +321,12 @@ test('cache miss: the latest one is kept with its cause (compaction, model switc
   assert.equal(miss(r(0, g, 20000, 0), r(1, g, 500, 20000)), undefined);
 
   // Same model, one minute later, nothing read back: no proven cause. A later good turn does not clear it.
-  const plain = { a: T0 + 60_000, gapMs: 60_000, tokens: 201500 };
+  const plain = { a: T0 + 60_000, gapMs: 60_000, tokens: 201500, lastsMs: 5 * 60_000 };
   assert.deepEqual(miss(r(0, g, 1000, 200000), r(1, g, 201500, 0), r(2, g, 300, 201500)), plain);
   // A newer miss replaces it; Claude cache writes count as uncached tokens.
   assert.deepEqual(
     miss(r(0, g, 1000, 200000), r(1, g, 201500, 0), r(2, 'claude-sonnet-5', 100, 0, { cache_creation_tokens: 50000 })),
-    { a: T0 + 2 * 60_000, gapMs: 60_000, tokens: 50100, cause: 'model' },
+    { a: T0 + 2 * 60_000, gapMs: 60_000, tokens: 50100, cause: 'model', lastsMs: H },
   );
   // Compaction wins over a model switch.
   assert.equal(miss(r(0, g, 1000, 200000), JSON.stringify({ type: 'CHECKPOINT', created_at: iso(T0) }), r(1, 'gemini-4-carbon', 30000, 0)).cause, 'compact');
@@ -324,16 +336,22 @@ test('cache miss: the latest one is kept with its cause (compaction, model switc
   assert.match(line(plain, { language: 'fr' }), /^dernier défaut de cache \d\d:\d\d · inexpliqué · 201\.5k hors cache$/);
   assert.match(line({ ...plain, cause: 'compact' }), / · compaction · /);
   assert.match(line({ ...plain, cause: 'model' }), / · model switch · /);
-  // Expiry needs the gap to exceed the known TTL; with no TTL known, only a gap over one hour proves it.
-  const tenMin = { ...plain, gapMs: 10 * 60_000 };
-  assert.match(line(tenMin, {}, { inferredTtl: '5m' }), / · cache expired · /);
-  assert.match(line(tenMin, {}, { ttlForced: '1h', inferredTtl: '5m' }), / · unexplained · /);
-  assert.match(line(tenMin), / · unexplained · /);
-  // Gemini's cache is sure for 5 min only.
-  assert.match(line(tenMin, {}, { model: g }), / · cache expired · /);
-  assert.match(line(plain, {}, { model: g }), / · unexplained · /);
-  assert.match(line(tenMin, {}, { model: g, ttlForced: '1h' }), / · unexplained · /);
-  assert.match(line({ ...plain, gapMs: 2 * H }), / · cache expired · /);
+  // Expiry needs the gap to exceed what the cache of the model that missed surely lasts, unless the TTL is forced.
+  const [c, o] = ['claude-opus-5-6', 'claude-sonnet-5-6'];
+  const why = (turns, extra) => line(miss(...turns), {}, extra).split(' · ')[1];
+  // Claude: the TTL its own turns proved, else one hour. A later turn on another model does not change the answer.
+  assert.equal(why([r(0, c, 20000, 0), r(59, c, 20000, 100)]), 'unexplained');
+  assert.equal(why([r(0, c, 20000, 0), r(61, c, 20000, 0)]), 'cache expired');
+  assert.equal(why([r(0, c, 100, 20000), r(10, c, 20000, 0)]), 'cache expired');
+  assert.equal(why([r(0, c, 100, 20000), r(10, c, 20000, 0), r(11, o, 100, 20000)]), 'cache expired');
+  assert.equal(why([r(0, c, 100, 20000), r(10, c, 20000, 0)], { ttlForced: '1h' }), 'unexplained');
+  // Gemini: 5 min, or the longest pause its cache survived in this session.
+  assert.equal(why([r(0, g, 20000, 0), r(5, g, 20000, 0)]), 'unexplained');
+  assert.equal(why([r(0, g, 20000, 0), r(6, g, 20000, 0)]), 'cache expired');
+  assert.equal(why([r(0, g, 20000, 0), r(6, g, 20000, 0), r(7, c, 100, 20000)]), 'cache expired');
+  assert.equal(why([r(0, g, 20000, 0), r(50, g, 100, 20000), r(62, g, 20000, 0)]), 'unexplained');
+  assert.equal(why([r(0, g, 20000, 0), r(50, g, 100, 20000), r(101, g, 20000, 0)]), 'cache expired');
+  assert.equal(why([r(0, g, 20000, 0), r(6, g, 20000, 0)], { ttlForced: '1h' }), 'unexplained');
   // Hidden with the cache segment.
   assert.equal(line(plain, { segments: 'quotas' }), undefined);
   assert.equal(line(undefined), undefined);
@@ -361,7 +379,7 @@ test('estimateSessionCost: computes list price for matched models and omits unkn
   });
   for (const m of ['claude-opus-5-6', 'claude-opus-5-6-high', 'Claude Opus 5.6 (High)', 'claude-opus-5-5']) assert.deepEqual(rates(m), [4, 0.2, 5, 20], m);
   for (const m of ['claude-sonnet-5-6-low', 'claude-sonnet-5-5']) assert.deepEqual(rates(m), [2, 0.1, 2.5, 10], m);
-  for (const m of ['claude-opus-5', 'claude-opus-5-high', 'claude-opus-4-6-thinking', 'claude-opus-4-8']) assert.deepEqual(rates(m), [5, 0.5, 6.25, 25], m);
+  for (const m of ['claude-opus-5', 'claude-opus-5-high', 'claude-opus-4-6-thinking', 'Claude Opus 4.6 (Thinking)', 'claude-opus-4-8']) assert.deepEqual(rates(m), [5, 0.5, 6.25, 25], m);
   assert.deepEqual(rates('claude-sonnet-5'), [2, 0.2, 2.5, 10]);
   for (const m of ['claude-opus-4', 'claude-opus-4-20250514', 'claude-opus-4-1-20250805']) assert.equal(perM(m), 15, m);
   for (const m of ['claude-sonnet-4-20250514', 'claude-sonnet-4-5', 'claude-sonnet-4-6']) assert.equal(perM(m), 3, m);
@@ -369,7 +387,8 @@ test('estimateSessionCost: computes list price for matched models and omits unkn
   assert.deepEqual(rates('gemini-4-neon-xhigh'), [3, 0.15, 3, 15]);
   for (const m of ['gemini-4-hydrogen-high', 'gemini-helium-low']) assert.deepEqual(rates(m), [1.5, 0.075, 1.5, 7.5], m);
   assert.deepEqual(rates('gemini-2.5-flash-lite'), [0.1, 0.01, 0.1, 0.4]);
-  assert.deepEqual([perM('gemini-2.5-flash'), perM('gemini-2.5-pro')], [0.3, 1.25]);
+  assert.deepEqual(rates('gemini-2.5-flash'), [0.3, 0.03, 0.3, 2.5]);
+  assert.deepEqual(rates('gemini-2.5-pro'), [1.25, 0.125, 1.25, 10]);
 
   // Another version or variant may cost something else -> undefined (no fake prices).
   for (const m of [
@@ -383,6 +402,7 @@ test('estimateSessionCost: computes list price for matched models and omits unkn
   assert.equal(estimateSessionCost({ 'gemini-4-neon': some }).partial, false);
   assert.deepEqual(estimateSessionCost({ 'gemini-4-neon': some, 'gemini-4-argon': { output: 1 } }), { usd: 3, estimated: true, partial: true });
   assert.equal(estimateSessionCost({ 'gemini-4-argon': { input: 0, output: 0 }, 'gemini-4-neon': some }).partial, false);
+  for (const k of ['input', 'cacheRead', 'cacheWrite']) assert.equal(estimateSessionCost({ 'gemini-4-neon': some, 'gemini-4-argon': { [k]: 1 } }).partial, true, k);
 
   // Custom pricing override works.
   const custom = estimateSessionCost(

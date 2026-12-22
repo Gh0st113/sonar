@@ -53,7 +53,7 @@ Antigravity.
 
 - `/sonar` — open/refresh the Sonar Side Pane and show a plain-text summary
 - `/sonar banner` / `/sonar banner off` (`bandeau` / `bandeau off`) — toggle the pace-gauge banner in CLI `statusLine`
-- `/sonar ttl 5m` / `1h` / `auto` — force or infer prompt cache lifetime
+- `/sonar ttl 5m` / `1h` / `auto` — force the prompt cache lifetime, or let sonar infer it (`auto`, never for Gemini)
 - `/sonar hide` / `show` (`masquer` / `afficher`) — hide or show CLI `statusLine`
 - `/sonar lang auto|en|fr` — set display language
 - `/sonar clock auto|24h|12h` — set clock format
