@@ -4,7 +4,7 @@ Usage limits pace (5h & weekly), prompt cache state, git branch, and session cos
 
 ## Features
 
-- **Side Pane & Global Sidebar (MCP App)**: Open **Sonar** from the Side Pane `+` menu, the left sidebar, or by running `/sonar`. Displays sonar's two-tone pace bars for both **Gemini** and **Claude/GPT** pools, prompt cache countdown, the session's last cache miss with its cause, git branch (highlighting protected branches), session tokens/cost, optional quota history sparkline, and live settings. Refreshes locally with zero tokens.
+- **Side Pane & Global Sidebar (MCP App)**: Open **Sonar** from the Side Pane `+` menu, the left sidebar, or by running `/sonar`. Displays sonar's two-tone pace bars for both **Gemini** and **Claude/GPT** pools, prompt cache countdown, the session's last cache miss with its cause, git branch (highlighting protected branches), session tokens/cost, optional quota history sparkline, and live settings. **Auto** follows the conversation open in Desktop; you can also pick another one. Refreshes locally with zero tokens.
 - **Lifecycle Hooks (`hooks.json`)**: Automatically tracks active sessions (`transcript.jsonl`, workspace `cwd`, model) on `SessionStart` and `Stop` only, never after each tool round. With `/sonar log on`, measures every quota pool in the background and logs its changes to `~/.gemini/sonar/quota-log.jsonl` (each line tagged `source` + `pool`) and appends each conversation's folder to `~/.gemini/sonar/sessions-index.jsonl` for `conso-tokens` (metadata only, never conversation content).
 - **CLI Status Line (`agy`)**: Add `bin/statusline.mjs` to `~/.gemini/antigravity-cli/settings.json` for a live ANSI footer (and optional pace-gauge banner) below the `agy` prompt.
 

@@ -567,7 +567,9 @@ test('buildLiveSnapshot: a requested conversation is never swapped for the newes
     assert.equal(snap.session.conversationId, 'wanted');
     assert.equal(snap.session.transcriptPath, wanted);
     // Unknown id: nothing, rather than someone else's figures.
-    assert.equal((await buildLiveSnapshot({ ...opts, conversationId: 'missing' })).session.transcriptPath, undefined);
+    fs.writeFileSync(path.join(dir, 'sessions.json'), JSON.stringify([{ conversationId: 'newest', transcriptPath: newest, cwd: '/n' }]));
+    const missing = (await buildLiveSnapshot({ ...opts, conversationId: 'missing' })).session;
+    assert.deepEqual([missing.conversationId, missing.transcriptPath, missing.cwd], ['missing', undefined, undefined]);
   });
 });
 
@@ -1543,5 +1545,222 @@ test('measureInBackground: one attempt at a time, also when agy fails, and none 
     saveState({ usage: { groups: [], fetchedAt: Date.now() + H } }, dir, USAGE_FILE);
     assert.equal(go(140_000), 4);
     assert.doesNotThrow(() => measureInBackground(dir, T0 + H, undefined, () => { throw new Error('no process'); }));
+  });
+});
+
+// Antigravity's folders for one conversation. seen: the date it was last looked at; user: false for a sub-agent.
+function conversation(home, id, { app = 'antigravity', written = T0, seen, note = '', user = true } = {}) {
+  const transcript = path.join(home, '.gemini', app, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl');
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
+  const system = { step_index: 0, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', content: 'quotes "type":"USER_INPUT"' };
+  const steps = user === true ? [{ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT' }]
+    : user === 'later' ? [system, { step_index: 1, source: 'USER_EXPLICIT', type: 'USER_INPUT' }] : [system];
+  fs.writeFileSync(transcript, steps.map((s) => `${JSON.stringify(s)}\n`).join(''));
+  fs.utimesSync(transcript, new Date(written), new Date(written));
+  if (seen) {
+    const notes = path.join(home, '.gemini', app, 'annotations');
+    fs.mkdirSync(notes, { recursive: true });
+    fs.writeFileSync(path.join(notes, `${id}.pbtxt`), `${note} last_user_view_time:{seconds:${seen / 1000} nanos:5}`);
+  }
+  return transcript;
+}
+
+test('Auto: the panel follows the conversation looked at last, /sonar in a terminal keeps its own', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    const active = async (panel = true) => (await buildLiveSnapshot({ ...opts, panel })).session.conversationId;
+    // Not a conversation Antigravity ever opened: only what the hooks recorded is left.
+    fs.writeFileSync(path.join(dir, 'sessions.json'), JSON.stringify([
+      { conversationId: 'hooked', cwd: '/h' }, { conversationId: 'reopened', cwd: '/r' }, { conversationId: 'term', cwd: '/t' },
+      { conversationId: 'neighbour', cwd: '/r' },
+    ]));
+    assert.equal(await active(), 'hooked');
+
+    // No view dates: the one written last, never a sub-agent.
+    conversation(dir, 'busy', { written: T0 + H });
+    conversation(dir, 'reopened', { written: T0 - J });
+    conversation(dir, 'agent', { written: T0 + 2 * H, user: false });
+    assert.equal(await active(), 'busy');
+    conversation(dir, 'late-user', { written: T0 + 1.5 * H, user: 'later' });
+    assert.equal(await active(), 'late-user');
+    // The terminal wrote later, but the panel lives in Desktop.
+    conversation(dir, 'term', { app: 'antigravity-cli', written: T0 + 4 * H });
+    assert.equal(await active(), 'late-user');
+
+    // Reopened without writing: it wins over the ones written since, and brings its own folder.
+    conversation(dir, 'busy', { written: T0 + H, seen: T0 + H });
+    conversation(dir, 'reopened', { written: T0 - J, seen: T0 + 3 * H, note: 'title:"it\\"s archived:true"' });
+    const { session } = await buildLiveSnapshot({ ...opts, panel: true });
+    assert.deepEqual([session.conversationId, session.repoName, session.updatedAt], ['reopened', 'r', T0 - J]);
+
+    // Archiving also moves the date; a title may look like a field; a note without its transcript is skipped.
+    conversation(dir, 'archived', { seen: T0 + 5 * H, note: 'title:"x" archived: true' });
+    conversation(dir, 'trap', { written: T0 - J, seen: T0 - J, note: `title:"last_user_view_time:{seconds:${(T0 + 9 * H) / 1000}}"` });
+    fs.writeFileSync(path.join(dir, '.gemini/antigravity/annotations/gone.pbtxt'), `last_user_view_time:  { seconds: ${(T0 + 8 * H) / 1000} }`);
+    assert.equal(await active(), 'reopened');
+    // Looked at before the clock was set back; a note cut in the middle of a long title.
+    conversation(dir, 'future', { written: T0 - J, seen: Math.ceil(Date.now() / 1000) * 1000 + H });
+    fs.writeFileSync(path.join(dir, '.gemini/antigravity/annotations/cut.pbtxt'), `title:"${'\\"'.repeat(100_000)}\\`);
+    const start = Date.now();
+    assert.equal(await active(), 'reopened');
+    assert.ok(Date.now() - start < 2_000, 'a cut note must not block the server');
+
+    // A terminal session: never the panel's, but the answer to /sonar when it is the latest.
+    conversation(dir, 'term', { app: 'antigravity-cli', written: T0 + 4 * H });
+    assert.equal(await active(), 'reopened');
+    assert.equal(await active(false), 'term');
+    // /sonar names its folder: never the tokens of one conversation with the folder of the other.
+    const inFolder = async (cwd) => (await buildLiveSnapshot({ ...opts, cwd })).session;
+    assert.deepEqual([(await inFolder('/r')).conversationId, (await inFolder('/r')).repoName], ['reopened', 'r']);
+    // An empty id from the model means none.
+    assert.equal((await buildLiveSnapshot({ ...opts, panel: true, conversationId: '' })).session.repoName, 'r');
+    conversation(dir, 'reopened', { written: T0 - J, seen: T0 + 6 * H });
+    assert.equal(await active(false), 'reopened');
+    assert.equal((await inFolder('/t')).conversationId, 'term');
+    // A long turn goes on writing after the view date.
+    conversation(dir, 'reopened', { written: T0 + 6 * H, seen: T0 + 3 * H });
+    conversation(dir, 'term', { app: 'antigravity-cli', written: T0 + 5 * H });
+    assert.equal(await active(false), 'reopened');
+    // Both in the same folder: the latest.
+    conversation(dir, 'neighbour', { app: 'antigravity-cli', written: T0 + 6.5 * H });
+    assert.equal((await inFolder('/r')).conversationId, 'neighbour');
+    const viaTool = async (name) => (await callTool(name, {}, opts)).structuredContent.session.conversationId;
+    conversation(dir, 'term', { app: 'antigravity-cli', written: T0 + 7 * H });
+    const { repoName, updatedAt } = (await callTool('sonar_snapshot', {}, opts)).structuredContent.session;
+    assert.deepEqual([repoName, updatedAt], ['r', T0 + 6 * H]);
+    assert.deepEqual([await viaTool('sonar_open'), await viaTool('sonar_snapshot'), await viaTool('sonar_set_config')], ['term', 'reopened', 'reopened']);
+  });
+  await withTempDir(async (dir) => {
+    // Dates noted by the CLI, should it start to, are not Desktop's.
+    conversation(dir, 'only', { app: 'antigravity-cli', seen: T0 });
+    conversation(dir, 'ide', { app: 'antigravity-ide', written: T0 - J, seen: T0 - J });
+    assert.equal((await buildLiveSnapshot({ dataDir: dir, homeDir: dir, skipUsageFetch: true, panel: true })).session.conversationId, 'ide');
+  });
+  await withTempDir(async (dir) => {
+    conversation(dir, 'only', { app: 'antigravity-cli' });
+    assert.equal((await buildLiveSnapshot({ dataDir: dir, homeDir: dir, skipUsageFetch: true, panel: true })).session.conversationId, 'only');
+  });
+});
+
+test('session list: Desktop conversations first, a few terminal ones, no sub-agent', async () => {
+  await withTempDir(async (dir) => {
+    const entry = (id, given) => ({ conversationId: id, cwd: `/w/${id}`, updatedAt: T0, transcriptPath: conversation(dir, id, given) });
+    const sessions = [
+      ...Array.from({ length: 5 }, (_, i) => entry(`t${i}`, { app: 'antigravity-cli' })),
+      ...Array.from({ length: 10 }, (_, i) => entry(`d${i}`)),
+      entry('agent', { user: false }),
+      { conversationId: 'unread', cwd: '/w/unread', updatedAt: T0 },
+    ];
+    fs.writeFileSync(path.join(dir, 'sessions.json'), JSON.stringify(sessions.toReversed()));
+    const list = (await buildLiveSnapshot({ dataDir: dir, homeDir: dir, skipUsageFetch: true })).sessions;
+    assert.deepEqual(list.map((s) => s.conversationId), ['unread', 'd9', 'd8', 'd7', 'd6', 'd5', 'd4', 'd3', 't4', 't3', 't2']);
+    assert.deepEqual(list.map((s) => s.terminal), [...Array(8).fill(false), ...Array(3).fill(true)]);
+  });
+});
+
+test('panel page: "Auto" says what it follows, a choice stays until Auto or /sonar', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    const page = (await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'ui://sonar/app.html' } }, opts)).result.contents[0].text;
+    const sent = [];
+    let onMessage;
+    let poll;
+    const parent = { postMessage: (msg) => sent.push(msg) };
+    const control = () => ({ addEventListener(type, fn) { this[type] = fn; } });
+    const picker = control();
+    const setting = { ...control(), dataset: { cfgBool: 'banner' }, checked: true };
+    const root = { innerHTML: '', querySelectorAll: (sel) => (sel === '[data-cfg-bool]' ? [setting] : []) };
+    vm.runInNewContext(page.match(/<script>([\s\S]*)<\/script>/)[1], {
+      window: { parent, innerWidth: 400, addEventListener: (type, fn) => { onMessage = fn; } },
+      document: {
+        documentElement: { style: {}, getBoundingClientRect: () => ({ height: 1 }) }, body: {}, visibilityState: 'visible',
+        getElementById: (id) => ({ root, 'session-picker': picker })[id] ?? null,
+      },
+      requestAnimationFrame: (fn) => fn(), ResizeObserver: class { observe() {} },
+      setTimeout: () => 0, clearTimeout: () => {}, setInterval: (fn) => { poll = fn; },
+    });
+    const deliver = async (data) => {
+      onMessage({ source: parent, data: { jsonrpc: '2.0', ...data } });
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    await deliver({ id: 1, result: {} });
+
+    const { structuredContent: base } = await callTool('sonar_snapshot', {}, opts);
+    const now = new Date(2026, 11, 8, 20, 0).getTime();
+    const snap = (id) => ({ structuredContent: { ...base, now, lang: 'en', clock: '24h', session: { ...base.session, conversationId: id, model: `model-${id}`, repoName: `repo-${id}`, updatedAt: now - 3 * 60_000 },
+      sessions: [
+        { conversationId: 'a', repoName: 'x&y', modelName: 'm', updatedAt: now, terminal: false },
+        { conversationId: 'b', updatedAt: now - 2 * J, terminal: false },
+        { conversationId: 't', repoName: 'term', terminal: true },
+      ] } });
+    const options = () => [...root.innerHTML.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)</g)].map((m) => `${m[2] ? '*' : ''}${m[1]}=${m[3]}`);
+    const asked = () => JSON.parse(JSON.stringify(sent.at(-1).params.arguments));
+    const answer = (id) => deliver({ id: sent.at(-1).id, result: snap(id) });
+    const choose = (value) => picker.change({ target: { value } });
+
+    await deliver({ method: 'ui/notifications/tool-input', params: { arguments: {} } });
+    await deliver({ method: 'ui/notifications/tool-result', params: snap('a') });
+    const [auto, a, b, t] = options();
+    assert.deepEqual([auto, a, t], ['*=Auto · repo-a · 19:57', 'a=x&amp;y · m · 20:00', 't=term']);
+    assert.match(b, /^b=b · .*6.* 20:00$/);
+    assert.match(root.innerHTML, /<optgroup label="Desktop">.*b · .*<\/optgroup>\s*<optgroup label="Terminal">.*term/s);
+    poll();
+    assert.deepEqual(asked(), { forceRefresh: false });
+
+    // Chosen while an answer is on its way: that answer is dropped and the chosen one asked for at once.
+    choose('b');
+    await answer('late');
+    assert.doesNotMatch(root.innerHTML, /model-late/);
+    assert.deepEqual(asked(), { conversationId: 'b', forceRefresh: false });
+    await answer('b');
+    assert.deepEqual(options().slice(0, 3).map((o) => o.split(' · ')[0]), ['=Auto', 'a=x&amp;y', '*b=b']);
+    assert.equal(options()[0], '=Auto');
+    poll();
+    assert.deepEqual(asked(), { conversationId: 'b', forceRefresh: false });
+    await answer('b');
+
+    // Out of the recent ones: still in the list, still selected.
+    choose('old');
+    await answer('old');
+    assert.equal(options()[1], '*old=repo-old · 19:57');
+
+    // One conversation, an id from outside, the 12-hour clock; then nothing to list.
+    const one = snap('a').structuredContent;
+    const show = (given) => deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: { ...one, clock: '12h', ...given } } });
+    await show({ sessions: [{ conversationId: '"><img>', repoName: 'x', updatedAt: now }] });
+    assert.match(root.innerHTML, /value="&quot;&gt;&lt;img&gt;">x · 8:00 PM</);
+    assert.doesNotMatch(root.innerHTML, /label="Terminal"/);
+    await show({ sessions: [] });
+    assert.doesNotMatch(root.innerHTML, /session-picker/);
+    assert.match(page, /option, optgroup \{ background: Canvas; color: CanvasText; \}/);
+    await deliver({ method: 'ui/notifications/tool-result', params: snap('a') });
+
+    // Back to Auto by hand, then by /sonar; a conversation named in the call is the one shown.
+    choose('');
+    assert.deepEqual(asked(), { forceRefresh: false });
+    assert.equal(options()[0], '*=Auto');
+    await answer('a');
+    choose('b');
+    await answer('b');
+    await deliver({ method: 'ui/notifications/tool-input', params: { arguments: { args: '' } } });
+    await deliver({ method: 'ui/notifications/tool-result', params: snap('a') });
+    assert.equal(options()[0], '*=Auto · repo-a · 19:57');
+    await deliver({ method: 'ui/notifications/tool-input', params: { arguments: { conversationId: 'b' } } });
+    await deliver({ method: 'ui/notifications/tool-result', params: snap('b') });
+    poll();
+    assert.deepEqual(asked(), { conversationId: 'b', forceRefresh: false });
+    await answer('b');
+    await deliver({ method: 'ui/notifications/tool-input', params: {} });
+    await deliver({ method: 'ui/notifications/tool-result', params: snap('a') });
+    assert.match(options()[0], /^\*=Auto/);
+
+    // A setting saved for one conversation, answered after another was chosen.
+    setting.change();
+    const saving = sent.at(-1);
+    choose('b');
+    await answer('b');
+    await deliver({ id: saving.id, result: snap('a') });
+    assert.match(root.innerHTML, /model-b/);
+    assert.deepEqual([sent.at(-1).params.name, asked().conversationId], ['sonar_snapshot', 'b']);
   });
 });

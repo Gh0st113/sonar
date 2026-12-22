@@ -38,6 +38,7 @@ const USAGE_TIMEOUT_MS = 10_000;
 const USAGE_CACHE_MS = 60_000;
 const MAX_FULL_TRANSCRIPT = 16 * 1024 * 1024;
 const TAIL_BYTES = 3 * 1024 * 1024;
+const HEAD_BYTES = 256 * 1024;
 const MAX_SESSIONS = 50;
 const LOCK_STALE_MS = 10_000;
 
@@ -45,6 +46,8 @@ const LOCK_STALE_MS = 10_000;
 // own (`plugin_data`), so one did not see the other's settings.
 const SHARED_DIR = () => path.join(os.homedir(), '.gemini', 'sonar');
 const APPS = ['antigravity', 'antigravity-cli', 'antigravity-ide'];
+const TERMINAL = 'antigravity-cli';
+const DESKTOP = APPS.filter((app) => app !== TERMINAL);
 // Independent caches live in their own small files so concurrent writers (hook, refresh, MCP server, statusLine)
 // do not overwrite each other's read-modify-write. state.json keeps cachedReadings and lastCliCost.
 export const USAGE_FILE = 'usage-cache.json';
@@ -310,13 +313,15 @@ export function recordSession(entry, dataDir = getDataDir()) {
   });
 }
 
+const appOf = (transcriptPath) => /[\\/]\.gemini[\\/]([^\\/]+)[\\/]brain[\\/]/.exec(transcriptPath ?? '')?.[1];
+
 // Append-only `~/.gemini/sonar/sessions-index.jsonl` for conso-tokens project attribution (conversationId -> cwd):
 // { ts, source: 'antigravity', app?, conversationId, cwd, transcriptPath? }. Metadata only, never conversation content.
 // A line is added only when that conversation's cwd or transcript differs from its last line. Returns true if written.
 export function appendSessionIndex(entry, dataDir = getDataDir(), now = Date.now()) {
   if (!entry?.conversationId || !entry.cwd) return false;
   const file = path.join(dataDir, 'sessions-index.jsonl');
-  const app = /[\\/]\.gemini[\\/]([^\\/]+)[\\/]brain[\\/]/.exec(entry.transcriptPath ?? '')?.[1];
+  const app = appOf(entry.transcriptPath);
   const line = {
     ts: new Date(now).toISOString(),
     source: 'antigravity',
@@ -379,15 +384,25 @@ export function readTranscriptFile(filePath) {
   }
 }
 
-// Discovers the most recently updated Antigravity transcript on disk when no session hook has run yet.
-export function discoverLatestTranscript(homeDir = os.homedir()) {
+// A sub-agent has its own transcript: it starts with a system message and holds none from the user.
+function isSubAgent(transcriptPath) {
+  let fd;
+  try {
+    fd = fs.openSync(transcriptPath, 'r');
+    const buf = Buffer.allocUnsafe(HEAD_BYTES);
+    const head = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, HEAD_BYTES, 0));
+    return JSON.parse(head.split('\n', 1)[0]).source === 'SYSTEM' && !/"type":\s*"USER_INPUT"/.test(head);
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+// The conversation written last in these apps, sub-agents left out.
+export function discoverLatestTranscript(homeDir = os.homedir(), apps = APPS) {
   const candidates = [];
-  const roots = [
-    path.join(homeDir, '.gemini', 'antigravity', 'brain'),
-    path.join(homeDir, '.gemini', 'antigravity-cli', 'brain'),
-    path.join(homeDir, '.gemini', 'antigravity-ide', 'brain'),
-  ];
-  for (const root of roots) {
+  for (const root of apps.map((app) => path.join(homeDir, '.gemini', app, 'brain'))) {
     let entries;
     try {
       entries = fs.readdirSync(root, { withFileTypes: true });
@@ -406,7 +421,39 @@ export function discoverLatestTranscript(homeDir = os.homedir()) {
     }
   }
   candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  return candidates[0];
+  return candidates.find((c) => !isSubAgent(c.transcriptPath));
+}
+
+// The conversation looked at last in Antigravity Desktop, which notes that date for each one, without the archived ones.
+// Undocumented file, so its absence is normal. It also holds the conversation's title: quoted text is dropped unread.
+function lastViewedConversation(homeDir) {
+  const viewed = [];
+  for (const dir of DESKTOP.map((app) => path.join(homeDir, '.gemini', app, 'annotations'))) {
+    try {
+      for (const name of fs.readdirSync(dir)) {
+        const text = (readTextFile(path.join(dir, name)) ?? '').replace(/"(?:[^"\\]|\\.)*(?:"|\\?$)|'(?:[^'\\]|\\.)*(?:'|\\?$)/gs, '');
+        const at = /\blast_user_view_time[\s:]*\{\s*seconds\s*:\s*(\d+)/.exec(text)?.[1] * 1000;
+        // Later than now (clock set back since): it would stay on top until that time comes.
+        if (at <= Date.now() && !/\barchived\s*:\s*true/.test(text)) viewed.push({ conversationId: path.parse(name).name, at });
+      }
+    } catch { /* not this app */ }
+  }
+  viewed.sort((a, b) => b.at - a.at);
+  for (const { conversationId, at } of viewed) {
+    const transcriptPath = findTranscriptBySessionId(conversationId, homeDir);
+    if (transcriptPath) return { conversationId, transcriptPath, mtimeMs: Math.max(at, fs.statSync(transcriptPath, { throwIfNoEntry: false })?.mtimeMs ?? 0) };
+  }
+  return undefined;
+}
+
+// The panel lives in Desktop and follows it. /sonar can also be typed in a terminal: the one in the folder it names, else the latest.
+function activeConversation(homeDir, panel, isInFolder) {
+  const desktop = lastViewedConversation(homeDir) ?? discoverLatestTranscript(homeDir, DESKTOP);
+  if (desktop && panel) return desktop;
+  const terminal = discoverLatestTranscript(homeDir, [TERMINAL]);
+  const here = [desktop, terminal].filter((c) => c && isInFolder(c));
+  if (here.length === 1) return here[0];
+  return desktop && !(terminal?.mtimeMs > desktop.mtimeMs) ? desktop : terminal;
 }
 
 // Finds a specific conversation's transcript across known Antigravity app directories.
@@ -666,6 +713,7 @@ function knownWorkspace(cwd, sessions) {
 export async function buildLiveSnapshot({
   conversationId,
   cwd,
+  panel = false,
   forceRefresh = false,
   skipUsageFetch = false,
   dataDir = getDataDir(),
@@ -676,17 +724,15 @@ export async function buildLiveSnapshot({
   const locale = detectHostLocale();
   const sessions = loadSessions(dataDir);
 
-  // Pick requested session, else active session from hooks, else most recently modified transcript on disk.
+  // Pick the requested conversation, else the active one, else the last one from the hooks.
   // A requested conversation the hooks never recorded is looked up by id below, never swapped for another one.
-  let session = conversationId
-    ? sessions.find((s) => s.conversationId === conversationId)
-    : sessions[0];
-  if (!session && !conversationId) {
-    const discovered = discoverLatestTranscript(homeDir);
-    if (discovered) session = discovered;
-  }
+  const recorded = (id) => sessions.find((s) => s.conversationId === id);
+  const active = conversationId ? undefined
+    : activeConversation(homeDir, panel, (c) => knownWorkspace(cwd, [recorded(c.conversationId) ?? {}]));
+  const id = conversationId || active?.conversationId;
+  const session = { ...(id ? recorded(id) : sessions[0]), ...active };
 
-  const resolvedTranscript = session?.transcriptPath || (conversationId ? findTranscriptBySessionId(conversationId, homeDir) : undefined);
+  const resolvedTranscript = session.transcriptPath || findTranscriptBySessionId(conversationId, homeDir);
   // A folder that is not a known workspace shows no branch at all, unless the conversation is named: the latest session's
   // folder could be another repository.
   const resolvedCwd = knownWorkspace(cwd, sessions) || (cwd && !conversationId ? undefined : session?.cwd || session?.workspacePaths?.[0]);
@@ -743,6 +789,17 @@ export async function buildLiveSnapshot({
   };
   const usageError = usage?.error ?? loadState(dataDir, USAGE_FILE).lastUsageError;
 
+  // An iterator: no transcript is opened once there are enough.
+  const recent = (terminal, max) => sessions.values()
+    .filter((s) => (appOf(s.transcriptPath) === TERMINAL) === terminal && !isSubAgent(s.transcriptPath)).take(max)
+    .map((s) => ({
+      conversationId: s.conversationId,
+      repoName: s.cwd ? path.basename(s.cwd) : undefined,
+      modelName: s.modelName,
+      updatedAt: s.updatedAt,
+      terminal,
+    }));
+
   return {
     now,
     locale,
@@ -751,6 +808,8 @@ export async function buildLiveSnapshot({
     session: {
       conversationId: session?.conversationId ?? conversationId,
       cwd: resolvedCwd,
+      repoName: resolvedCwd ? path.basename(resolvedCwd) : undefined,
+      updatedAt: txFile?.mtimeMs,
       transcriptPath: resolvedTranscript,
       model,
       totals: tx?.totals,
@@ -764,11 +823,6 @@ export async function buildLiveSnapshot({
       error: usageError && !/^agy /.test(usageError) ? 'agy usage failed' : usageError,
     },
     quotaLog: { ...history, path: short(history.path) },
-    sessions: sessions.slice(0, 8).map((s) => ({
-      conversationId: s.conversationId,
-      repoName: s.cwd ? path.basename(s.cwd) : undefined,
-      modelName: s.modelName,
-      updatedAt: s.updatedAt,
-    })),
+    sessions: [...recent(false, 8), ...recent(true, 3)],
   };
 }

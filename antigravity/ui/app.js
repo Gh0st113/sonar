@@ -116,7 +116,9 @@ const callServerTool = (params) => request('tools/call', params);
 const root = document.getElementById('root');
 
 let state = null;
+// undefined: "Auto", the server follows the conversation open in Antigravity.
 let selectedConversationId = undefined;
+let askedConversationId = undefined;
 let showSettings = false;
 let busy = false;
 const openSecondary = new Set();
@@ -146,6 +148,29 @@ function fmtTime(ms, clock) {
     return `${h % 12 || 12}:${pad(d.getMinutes())} ${h < 12 ? 'AM' : 'PM'}`;
   }
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function sessionLabel(name, s) {
+  const at = new Date(s.updatedAt ?? NaN);
+  const day = at.toDateString() === new Date(state.now).toDateString() ? '' : `${at.toLocaleDateString(state.lang, { day: 'numeric', month: 'short' })} `;
+  return [name, s.repoName || s.conversationId?.slice(0, 8), s.modelName, s.updatedAt && `${day}${fmtTime(s.updatedAt, state.clock)}`]
+    .filter(Boolean).join(' · ');
+}
+
+function renderPicker() {
+  const sessions = Array.isArray(state.sessions) ? state.sessions : [];
+  if (sessions.length === 0) return '';
+  const option = (id, label) => `<option value="${esc(id)}"${id === (selectedConversationId ?? '') ? ' selected' : ''}>${esc(label)}</option>`;
+  const group = (label, list) => (list.length > 0
+    ? `<optgroup label="${label}">${list.map((s) => option(s.conversationId, sessionLabel('', s))).join('')}</optgroup>` : '');
+  // The chosen conversation stays in the list even when newer ones push it out.
+  const known = !selectedConversationId || sessions.some((s) => s.conversationId === selectedConversationId);
+  return `<select class="session-select" id="session-picker" aria-label="Session">
+    ${option('', selectedConversationId || busy ? 'Auto' : sessionLabel('Auto', state.session ?? {}))}
+    ${known ? '' : option(selectedConversationId, sessionLabel('', { ...state.session, conversationId: selectedConversationId }))}
+    ${group('Desktop', sessions.filter((s) => !s.terminal))}
+    ${group('Terminal', sessions.filter((s) => s.terminal))}
+  </select>`;
 }
 
 function buildGaugeSvg(el) {
@@ -305,16 +330,6 @@ function render() {
       }).join('')}</span>`
     : '';
 
-  const sessionsHtml = Array.isArray(state.sessions) && state.sessions.length > 1
-    ? `<select class="session-select" id="session-picker" aria-label="Session">
-        ${state.sessions.map((s) => {
-          const cur = (selectedConversationId ?? state.session?.conversationId) === s.conversationId;
-          const label = [s.repoName || s.conversationId?.slice(0, 8), s.modelName].filter(Boolean).join(' · ');
-          return `<option value="${esc(s.conversationId)}"${cur ? ' selected' : ''}>${esc(label)}</option>`;
-        }).join('')}
-      </select>`
-    : '';
-
   const tokensHtml = totals && totals.turns > 0
     ? (() => {
         const hitPct = totals.cacheHitPct;
@@ -351,7 +366,7 @@ function render() {
         ${footerHtml}
       </div>
       <div class="actions">
-        ${sessionsHtml}
+        ${renderPicker()}
         <button class="btn" id="btn-refresh"${busy ? ' disabled' : ''}>${esc(busy ? t.refreshing : t.refresh)}</button>
         <button class="btn${showSettings ? ' active' : ''}" id="btn-settings">${esc(t.settings)}</button>
       </div>
@@ -410,6 +425,7 @@ function render() {
 async function refresh(forceRefresh = false, { silent = false } = {}) {
   if (busy) return;
   busy = true;
+  const wanted = selectedConversationId;
   if (!silent) render();
   try {
     const res = await callServerTool({
@@ -419,14 +435,17 @@ async function refresh(forceRefresh = false, { silent = false } = {}) {
         forceRefresh,
       },
     });
-    if (res?.structuredContent) state = res.structuredContent;
+    if (res?.structuredContent && wanted === selectedConversationId) state = res.structuredContent;
   } catch { /* keep last state */ } finally {
     busy = false;
+    // Another conversation was chosen meanwhile.
+    if (wanted !== selectedConversationId) void refresh(false);
     if (!silent || !showSettings) render();
   }
 }
 
 async function saveConfig(patch) {
+  const wanted = selectedConversationId;
   try {
     const res = await callServerTool({
       name: 'sonar_set_config',
@@ -435,6 +454,7 @@ async function saveConfig(patch) {
         ...(selectedConversationId ? { conversationId: selectedConversationId } : {}),
       },
     });
+    if (wanted !== selectedConversationId) return void refresh(false);
     if (res?.structuredContent) state = res.structuredContent;
     // Refused value: say why and put the saved one back in the field.
     else if (res?.isError && state) state = { ...state, message: res.content?.[0]?.text };
@@ -500,11 +520,14 @@ function applyTheme(ctx) {
 }
 
 const NOTIFICATIONS = {
-  'ui/notifications/tool-input': () => {
+  'ui/notifications/tool-input': (params) => {
+    askedConversationId = params.arguments?.conversationId;
     if (!state) render();
   },
   'ui/notifications/tool-result': (result) => {
     if (result.structuredContent) {
+      // /sonar goes back to "Auto", unless it names a conversation.
+      selectedConversationId = askedConversationId;
       state = result.structuredContent;
       render();
     }

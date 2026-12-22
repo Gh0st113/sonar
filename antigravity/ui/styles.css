@@ -266,6 +266,9 @@ details.secondary .secondary-body { margin-top: 10px; }
   max-width: 240px;
 }
 
+/* The opened list is drawn by the system, on its own background: without these, light text on white. */
+option, optgroup { background: Canvas; color: CanvasText; }
+
 .settings-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
