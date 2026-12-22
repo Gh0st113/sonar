@@ -799,7 +799,7 @@ test('panel page: speaks the MCP Apps protocol with no SDK (handshake, theme, si
     const html = { attrs: {}, style: { setProperty(k, v) { this[k] = v; } }, setAttribute(k, v) { this.attrs[k] = v; }, getBoundingClientRect: () => ({ height: 321 }) };
     vm.runInNewContext(script, {
       window: { parent, innerWidth: 400, addEventListener: (type, fn) => { if (type === 'message') onMessage = fn; } },
-      document: { documentElement: html, body: {}, visibilityState: 'visible', getElementById: (id) => (id === 'root' ? root : null) },
+      document: { documentElement: html, body: {}, visibilityState: 'visible', getElementById: (id) => (id === 'root' ? root : id === 'settings' ? { addEventListener() {} } : null) },
       requestAnimationFrame: (fn) => fn(),
       ResizeObserver: class { observe() {} },
       setTimeout: (fn) => timers.push(fn),
@@ -1113,11 +1113,12 @@ test('panel page: escapes text, ignores inherited notification names, shows a re
     const sent = [];
     let onMessage;
     const parent = { postMessage: (msg) => sent.push(msg) };
-    const input = { dataset: { cfgNum: 'paceWarn' }, value: '', addEventListener(type, fn) { this[type] = fn; } };
-    const root = { innerHTML: '', querySelectorAll: (sel) => (sel === '[data-cfg-num]' ? [input] : []) };
+    const input = { dataset: { cfgNum: 'paceWarn' }, value: '' };
+    const settings = { addEventListener(type, fn) { this[type] = () => fn({ target: input }); } };
+    const root = { innerHTML: '', querySelectorAll: () => [] };
     vm.runInNewContext(page.match(/<script>([\s\S]*)<\/script>/)[1], {
       window: { parent, addEventListener: (type, fn) => { onMessage = fn; } },
-      document: { getElementById: (id) => (id === 'root' ? root : null) },
+      document: { getElementById: (id) => ({ root, settings })[id] ?? null },
       setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0,
     });
     const deliver = async (data) => {
@@ -1134,11 +1135,11 @@ test('panel page: escapes text, ignores inherited notification names, shows a re
     assert.doesNotMatch(root.innerHTML, /<img|"'>/);
 
     // An emptied number field means "default", not 0.
-    input.change();
+    settings.change();
     assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1).params)), { name: 'sonar_set_config', arguments: { paceWarn: null } });
     await deliver({ id: sent.at(-1).id, result: { isError: true, content: [{ type: 'text', text: 'Refused <b>value</b>' }] } });
     assert.match(root.innerHTML, /Refused &lt;b&gt;value/);
-    input.change();
+    settings.change();
     await deliver({ id: sent.at(-1).id, error: { code: -32602, message: 'Refused by host' } });
     assert.match(root.innerHTML, /Refused by host/);
   });
@@ -1847,17 +1848,18 @@ test('panel page: "Auto" says what it follows, a choice stays until Auto or /son
     const parent = { postMessage: (msg) => sent.push(msg) };
     const control = () => ({ addEventListener(type, fn) { this[type] = fn; } });
     const picker = control();
-    const setting = { ...control(), dataset: { cfgBool: 'banner' }, checked: true };
-    const root = { innerHTML: '', querySelectorAll: (sel) => (sel === '[data-cfg-bool]' ? [setting] : []) };
+    const settings = control();
+    const root = { innerHTML: '', querySelectorAll: () => [] };
     vm.runInNewContext(page.match(/<script>([\s\S]*)<\/script>/)[1], {
       window: { parent, innerWidth: 400, addEventListener: (type, fn) => { onMessage = fn; } },
       document: {
         documentElement: { style: {}, getBoundingClientRect: () => ({ height: 1 }) }, body: {}, visibilityState: 'visible',
         get activeElement() { return active; }, hasFocus: () => focused,
-        getElementById: (id) => ({ root, 'session-picker': picker })[id] ?? null,
+        getElementById: (id) => ({ root, settings, 'session-picker': picker })[id] ?? null,
       },
       requestAnimationFrame: (fn) => fn(), ResizeObserver: class { observe() {} },
       setTimeout: () => 0, clearTimeout: () => {}, setInterval: (fn, ms) => { poll = fn; every = ms; },
+      Date: class extends Date { static now() { return now; } },
     });
     const deliver = async (data) => {
       onMessage({ source: parent, data: { jsonrpc: '2.0', ...data } });
@@ -1955,7 +1957,7 @@ test('panel page: "Auto" says what it follows, a choice stays until Auto or /son
     assert.match(options()[0], /^\*=Auto/);
 
     // A setting saved for one conversation, answered after another was chosen.
-    setting.change();
+    settings.change({ target: { dataset: { cfgBool: 'banner' }, checked: true } });
     const saving = sent.at(-1);
     choose('b');
     await answer('b');
@@ -2019,5 +2021,383 @@ test('fetchAgyUsage: after a failure agy is left alone for a minute, unless aske
     assert.equal((await ask(start + 142_000, empty)).error, 'agy usage failed (unreadable answer)');
     await ask(start + 152_000, empty);
     assert.equal(runs, 4);
+  });
+});
+
+// The panel page on a fake host: just enough of a browser for its buttons and for the fields of its Settings.
+async function mountPanel(opts, first) {
+  const page = (await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'ui://sonar/app.html' } }, opts)).result.contents[0].text;
+  assert.match(page, /<div id="settings" class="wrap"><\/div>/);
+  const p = { sent: [], now: Date.now() };
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const element = () => {
+    let html = '';
+    let fields = [];
+    return {
+      get innerHTML() { return html; },
+      set innerHTML(v) {
+        html = v;
+        fields = [...v.matchAll(/<select([^>]*)>([\s\S]*?)<\/select>|<input([^>]*)>/g)].map(([, select, options, input]) => {
+          const attrs = select ?? input;
+          const attr = (name, from = attrs) => new RegExp(`\\b${name}="([^"]*)"`).exec(from)?.[1];
+          const dataset = Object.fromEntries([['cfg', 'data-cfg'], ['cfgNum', 'data-cfg-num'], ['cfgBool', 'data-cfg-bool'], ['seg', 'data-seg']]
+            .map(([k, name]) => [k, attr(name)]).filter(([, value]) => value !== undefined));
+          const value = select ? attr('value', /<option[^>]* selected>/.exec(options)?.[0] ?? options) : attr('value') ?? 'on';
+          const field = { id: attr('id') ?? '', dataset, value, checked: / checked/.test(attrs), focus() { p.document.activeElement = field; } };
+          return field;
+        });
+      },
+      querySelectorAll: (sel) => (sel === 'input, select' ? fields : sel === '[data-seg]:checked' ? fields.filter((f) => f.dataset.seg && f.checked) : []),
+      contains: (el) => fields.includes(el),
+      addEventListener(type, fn) { this[type] = fn; },
+    };
+  };
+  const [root, settings] = [element(), element()];
+  const buttons = {};
+  p.document = {
+    documentElement: { style: {}, getBoundingClientRect: () => ({ height: 1 }) }, body: {}, visibilityState: 'visible', hasFocus: () => true,
+    createElement: element,
+    getElementById: (id) => ({ root, settings })[id] ?? settings.querySelectorAll('input, select').find((f) => f.id === id)
+      ?? (root.innerHTML.includes(`id="${id}"`) ? { addEventListener: (type, fn) => { buttons[id] = fn; } } : null),
+  };
+  let onMessage;
+  const parent = { postMessage: (msg) => p.sent.push(JSON.parse(JSON.stringify(msg))) };
+  vm.runInNewContext(page.match(/<script>([\s\S]*)<\/script>/)[1], {
+    window: { parent, innerWidth: 400, addEventListener: (type, fn) => { onMessage = fn; } }, document: p.document,
+    Date: class extends Date { static now() { return p.now; } },
+    requestAnimationFrame: (fn) => fn(), ResizeObserver: class { observe() {} },
+    setTimeout: () => 0, clearTimeout: () => {}, setInterval: (fn) => { p.poll = fn; },
+  });
+  const deliver = async (data) => { onMessage({ source: parent, data: { jsonrpc: '2.0', ...data } }); await settle(); };
+  await deliver({ id: 1, result: {} });
+  const { structuredContent: base } = await callTool('sonar_snapshot', {}, opts);
+  p.snap = (config = {}, more = {}) => ({ structuredContent: { ...base, now: p.now, lang: 'en', ...more, config: { ...base.config, ...config } } });
+  p.html = () => root.innerHTML;
+  p.settings = settings;
+  p.ask = () => deliver({ method: 'ui/notifications/tool-input', params: { arguments: {} } });
+  p.result = (result) => deliver({ method: 'ui/notifications/tool-result', params: result });
+  p.calls = () => p.sent.filter((m) => m.method === 'tools/call').map((m) => ({ id: m.id, name: m.params.name, args: m.params.arguments }));
+  p.last = () => p.calls().at(-1);
+  p.answer = (call, result) => deliver({ id: call.id, result });
+  p.refuse = (call, text) => p.answer(call, { isError: true, content: [{ type: 'text', text }] });
+  p.click = (id) => buttons[id]();
+  p.pick = (value) => buttons['session-picker']({ target: { value } });
+  p.field = (key) => settings.querySelectorAll('input, select').find((f) => f.id === key || f.dataset.seg === key || f.dataset.cfgBool === key);
+  p.type = (id, value) => { p.field(id).focus(); p.field(id).value = value; };
+  // What the browser does when a field is left or validated with Enter, or a box is clicked.
+  p.change = (id) => { settings.change({ target: p.field(id) }); return p.last(); };
+  p.toggle = (id) => { p.field(id).focus(); p.field(id).checked = !p.field(id).checked; return p.change(id); };
+  await p.result(first ? first(p) : p.snap());
+  return p;
+}
+
+test('panel Settings: an update never touches what is being typed, a refused value never stays as if it were saved', async () => {
+  await withTempDir(async (dir) => {
+    const p = await mountPanel({ dataDir: dir, homeDir: dir, skipUsageFetch: true });
+    assert.equal(p.settings.innerHTML, '');
+    p.click('btn-settings');
+    p.type('s-pw', '7');
+    const saved = p.change('s-pw');
+    assert.deepEqual(saved.args, { paceWarn: 7 });
+    p.type('s-pa', '22');
+    const typing = p.field('s-pa');
+    await p.answer(saved, p.snap({ paceWarn: 8, protectedBranches: 'main' }));
+    assert.equal(p.field('s-pa'), typing);
+    assert.deepEqual([typing.value, p.document.activeElement], ['22', typing]);
+    // The other fields show what was saved.
+    assert.deepEqual([p.field('s-pw').value, p.field('s-branches').value], ['8', 'main']);
+
+    // Refused after the field was left, then with Enter (the field is still in use).
+    p.type('s-logpath', 'x.txt');
+    let call = p.change('s-logpath');
+    p.field('s-qa').focus();
+    await p.refuse(call, 'REFUSED 1');
+    assert.equal(p.field('s-logpath').value, '');
+    assert.match(p.html(), /REFUSED 1/);
+    p.type('s-logpath', 'y.txt');
+    call = p.change('s-logpath');
+    assert.doesNotMatch(p.html(), /y\.txt/);
+    await p.refuse(call, 'REFUSED 2');
+    assert.equal(p.field('s-logpath').value, '');
+    // Typed again before the refusal: the new text stays.
+    p.type('s-logpath', 'z.txt');
+    call = p.change('s-logpath');
+    p.type('s-logpath', 'z.jsonl');
+    await p.refuse(call, 'REFUSED 3');
+    assert.equal(p.field('s-logpath').value, 'z.jsonl');
+    p.field('s-qa').focus();
+
+    // The refusal of one setting shows even when another one is on its way, whose box is left alone.
+    p.type('s-logpath', 'x.txt');
+    call = p.change('s-logpath');
+    const next = p.toggle('banner');
+    assert.deepEqual(next.args, { banner: true });
+    await p.refuse(call, 'REFUSED 4');
+    assert.match(p.html(), /REFUSED 4/);
+    assert.equal(p.field('banner').checked, true);
+    await p.answer(next, p.snap({ banner: true }));
+    assert.deepEqual([p.field('banner').checked, p.field('s-logpath').value], [true, '']);
+
+    // Changed elsewhere, by /sonar: the boxes follow. The last segment cannot be cleared.
+    await p.result(p.snap({ banner: false, quotaLog: true, segments: 'cost' }));
+    assert.deepEqual(['banner', 'quotaLog', 'repo', 'cost'].map((k) => p.field(k).checked), [false, true, false, true]);
+    const { id } = p.last();
+    assert.equal(p.toggle('cost').id, id);
+
+    // Figures go on in the page while Settings is open; its labels follow the language, once nothing is being typed.
+    p.poll();
+    p.type('s-pa', '30');
+    await p.answer(p.last(), p.snap({}, { lang: 'fr' }));
+    assert.match(p.html(), /Actualiser/);
+    assert.deepEqual([p.field('s-pa').value, /Durée du cache/.test(p.settings.innerHTML)], ['30', false]);
+    p.field('s-lang').focus();
+    p.field('s-lang').value = 'fr';
+    await p.answer(p.change('s-lang'), p.snap({ language: 'fr' }, { lang: 'fr' }));
+    assert.match(p.settings.innerHTML, /Durée du cache/);
+    assert.deepEqual([p.document.activeElement, p.field('s-lang').value], [p.field('s-lang'), 'fr']);
+
+    // A field that only has the focus is not being typed in: it follows /sonar, and a value sent before does not count as typed.
+    await p.answer(p.change('s-ttl'), p.snap({ ttlForced: '5m' }, { lang: 'fr' }));
+    await p.result(p.snap({ ttlForced: '1h' }, { lang: 'fr' }));
+    p.field('s-ttl').focus();
+    await p.result(p.snap({}, { lang: 'fr' }));
+    assert.equal(p.field('s-ttl').value, 'auto');
+    p.field('s-clock').focus();
+    await p.result(p.snap({ clock: '12h' }));
+    assert.match(p.settings.innerHTML, /Cache lifetime/);
+    assert.equal(p.field('s-clock').value, '12h');
+    p.type('s-pw', '');
+    await p.answer(p.change('s-pw'), p.snap());
+    assert.equal(p.field('s-pw').value, '5');
+    p.type('s-pw', '');
+    p.poll();
+    await p.answer(p.last(), p.snap());
+    assert.equal(p.field('s-pw').value, '');
+    p.click('btn-settings');
+    assert.equal(p.settings.innerHTML, '');
+  });
+});
+
+test('panel page: a late answer never brings an old setting back', async () => {
+  await withTempDir(async (dir) => {
+    const p = await mountPanel({ dataDir: dir, homeDir: dir, skipUsageFetch: true });
+    p.click('btn-settings');
+    // A refresh asked before the change and answered after it: dropped, and the figures are asked for again.
+    p.click('btn-refresh');
+    const refresh = p.last();
+    const save = p.toggle('banner');
+    await p.answer(save, p.snap({ banner: true }));
+    await p.answer(refresh, p.snap({ banner: false }));
+    assert.equal(p.field('banner').checked, true);
+    assert.deepEqual([p.last().name, p.last().args], ['sonar_snapshot', { forceRefresh: false }]);
+    await p.answer(p.last(), p.snap({ banner: true }));
+    assert.equal(p.field('banner').checked, true);
+
+    // Two settings, answers the other way round.
+    const [a, b] = [p.toggle('quotaLog'), p.toggle('banner')];
+    await p.answer(b, p.snap({ quotaLog: true, banner: false }));
+    await p.answer(a, p.snap({ quotaLog: true, banner: true }));
+    assert.deepEqual([p.field('quotaLog').checked, p.field('banner').checked], [true, false]);
+
+    // Three boxes cleared quickly, with an answer and a refresh in between: none comes back.
+    p.poll();
+    const poll = p.last();
+    const first = p.toggle('cache');
+    await p.answer(poll, p.snap());
+    const second = p.toggle('repo');
+    await p.answer(first, p.snap({ segments: 'quotas,repo,cost' }));
+    const third = p.toggle('cost');
+    assert.deepEqual(third.args, { segments: 'quotas' });
+    await p.answer(second, p.snap({ segments: 'quotas,cost' }));
+    await p.answer(third, p.snap({ segments: 'quotas' }));
+
+    // The labels change language once every setting is saved: a box cleared meanwhile stays so.
+    p.field('s-lang').value = 'fr';
+    const lang = p.change('s-lang');
+    const box = p.toggle('quotas');
+    assert.equal(box.id, lang.id);
+    const quotaLog = p.toggle('quotaLog');
+    await p.answer(lang, p.snap({ language: 'fr', quotaLog: false }, { lang: 'fr' }));
+    assert.deepEqual([p.field('quotaLog').checked, /Langue/.test(p.settings.innerHTML)], [true, false]);
+    await p.answer(quotaLog, p.snap({ language: 'fr', quotaLog: true }, { lang: 'fr' }));
+    assert.deepEqual([p.field('quotaLog').checked, /Langue/.test(p.settings.innerHTML)], [true, true]);
+
+    // Closed and opened again while a setting is being saved.
+    const slow = p.toggle('quotaLog');
+    p.click('btn-settings');
+    assert.equal(p.settings.innerHTML, '');
+    p.click('btn-settings');
+    assert.match(p.settings.innerHTML, /Langue/);
+    await p.answer(slow, p.snap({ quotaLog: false }));
+    assert.equal(p.field('quotaLog').checked, false);
+
+    // /sonar was slow and something was changed since: its message shows, not its old settings nor its conversation.
+    await p.ask();
+    const since = p.toggle('banner');
+    await p.answer(since, p.snap({ banner: true }));
+    await p.result(p.snap({ banner: false }, { message: 'SLOW' }));
+    assert.deepEqual([p.field('banner').checked, /SLOW/.test(p.html()), p.last().name], [true, true, 'sonar_snapshot']);
+    await p.answer(p.last(), p.snap({ banner: true }, { sessions: [{ conversationId: 'b' }] }));
+    await p.ask();
+    p.pick('b');
+    await p.answer(p.last(), p.snap());
+    await p.result(p.snap());
+    assert.equal(p.last().args.conversationId, 'b');
+    await p.answer(p.last(), p.snap());
+    // Nothing changed since: it goes back to Auto, and what was asked for before it is dropped.
+    p.poll();
+    const older = p.last();
+    await p.ask();
+    await p.result(p.snap({ banner: false }));
+    await p.answer(older, p.snap({ banner: true }));
+    assert.deepEqual([p.field('banner').checked, p.last().args.conversationId], [false, undefined]);
+  });
+});
+
+test('panel page: a refresh asked for is never lost, a message can be read, an old result is not left on screen', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    // Shown again by the host at opening: refreshed at once, its message is over.
+    const p = await mountPanel(opts, (page) => page.snap({}, { now: page.now - 61_000, message: 'OLD' }));
+    assert.deepEqual([p.calls().length, /OLD/.test(p.html())], [1, false]);
+    await p.answer(p.last(), p.snap());
+
+    const button = () => /id="btn-refresh"( disabled)?>([^<]*)</.exec(p.html()).slice(1);
+    // Settings opened during a refresh do not leave the button greyed out.
+    p.poll();
+    p.click('btn-settings');
+    assert.deepEqual(button(), [' disabled', 'Refreshing…']);
+    await p.answer(p.last(), p.snap());
+    assert.deepEqual(button(), [undefined, 'Refresh']);
+    p.click('btn-settings');
+
+    // Clicked during an automatic refresh: seen at once, and done after it, once.
+    p.poll();
+    p.click('btn-refresh');
+    assert.deepEqual(button(), [' disabled', 'Refreshing…']);
+    await p.answer(p.last(), p.snap());
+    assert.deepEqual(p.last().args, { forceRefresh: true });
+    const count = p.calls().length;
+    await p.answer(p.last(), p.snap());
+    assert.deepEqual([p.calls().length, ...button()], [count, undefined, 'Refresh']);
+
+    // A command's message: not erased by the refresh on its way nor by the next ones, for a minute.
+    const poll = async () => { p.poll(); await p.answer(p.last(), p.snap()); };
+    p.poll();
+    const before = p.last();
+    await p.result(p.snap({}, { message: 'MSG 1' }));
+    await p.answer(before, p.snap({}, { lang: 'fr' }));
+    assert.match(p.html(), /MSG 1/);
+    assert.equal(button()[1], 'Refreshing…');
+    await p.answer(p.last(), p.snap());
+    p.now += 59_000;
+    await poll();
+    assert.match(p.html(), /MSG 1/);
+    p.now += 2_000;
+    await poll();
+    assert.doesNotMatch(p.html(), /MSG 1/);
+    // Or until the next command, or the next action in the panel.
+    await p.result(p.snap({}, { message: 'MSG 2' }));
+    await p.result(p.snap());
+    assert.doesNotMatch(p.html(), /MSG 2/);
+    for (const act of [() => p.click('btn-refresh'), () => p.click('btn-settings'), () => p.toggle('banner'), () => p.pick('a')]) {
+      await p.result(p.snap({}, { message: 'MSG 3', sessions: [{ conversationId: 'a' }] }));
+      assert.match(p.html(), /MSG 3/);
+      act();
+      assert.doesNotMatch(p.html(), /MSG 3/);
+      await p.answer(p.last(), p.snap());
+      assert.doesNotMatch(p.html(), /MSG 3/);
+    }
+
+    // The estimate is "~" at the top too, alone or after the cache icon; a minimum or a real cost is not.
+    const pill = async (valeur, session) => {
+      const gauges = [{ cle: 'cout', etiquette: 'cost', valeur: '$0.99', detail: '', niveau: 'ok' }];
+      await p.result(p.snap({}, { gauges, footer: [{ cle: 'cache', etiquette: '', valeur, niveau: 'ok' }, { cle: 'depot', etiquette: '⎇', valeur: 'main', niveau: 'ok' }], session }));
+      return /footer-pill">(.*?)<\/div>/s.exec(p.html())[1].replace(/<[^>]*>/g, '').trim();
+    };
+    assert.equal(await pill('$0.99', { costEstimated: true }), '~$0.99·⎇ main');
+    assert.equal(await pill('🔥 $0.99', { costEstimated: true }), '🔥 ~$0.99·⎇ main');
+    assert.equal(await pill('🔥 $0.99', { costEstimated: false }), '🔥 $0.99·⎇ main');
+    assert.equal(await pill('🔥 $0.99', { costEstimated: true, costPartial: true }), '🔥 $0.99·⎇ main');
+  });
+});
+
+test('Settings: turning the banner on brings a hidden status line back, as /sonar banner does', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    saveUserConfig({ hidden: true }, dir);
+    await callTool('sonar_set_config', { quotaLog: false }, opts);
+    await callTool('sonar_set_config', { banner: false }, opts);
+    assert.equal(loadUserConfig(dir).hidden, true);
+    await callTool('sonar_set_config', { banner: true }, opts);
+    assert.deepEqual(loadUserConfig(dir), { quotaLog: false, banner: true });
+    await callTool('sonar_set_config', { banner: true, hidden: true }, opts);
+    assert.equal(loadUserConfig(dir).hidden, true);
+  });
+});
+
+test('fetchAgyUsage: one agy at a time, a forced refresh joins the measurement under way', async () => {
+  await withTempDir(async (dir) => {
+    const ends = [];
+    const runExec = () => new Promise((_, reject) => { ends.push(() => reject(Object.assign(new Error('x'), { code: 'ENOENT' }))); });
+    const ask = (force) => fetchAgyUsage({ dataDir: dir, runExec, force });
+    const all = [ask(false), ask(true), ask(false)];
+    assert.equal(ends.length, 1);
+    ends[0]();
+    await Promise.all(all);
+    const next = ask(true);
+    assert.equal(ends.length, 2);
+    ends[1]();
+    await next;
+    // A locked or half-written agy fails at once, before any wait: the next measurement still starts.
+    let runs = 0;
+    const atOnce = () => { runs += 1; throw Object.assign(new Error('x'), { code: 'EBUSY' }); };
+    for (let i = 0; i < 2; i++) await fetchAgyUsage({ dataDir: dir, runExec: atOnce, force: true });
+    assert.equal(runs, 2);
+  });
+});
+
+test('usage-cache.json: a damaged one is ignored, not shown as an error until it is deleted by hand', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    const now = Date.now() - 1000;
+    const groups = [{ id: 'gemini', name: 'Gemini Models', quotas: [{ id: 'g5', kind: 'five_hour', percentUsed: 42, resetsAt: now + H }] }];
+    const gauges = async (saved) => {
+      fs.rmSync(path.join(dir, 'state.json'), { force: true });
+      fs.writeFileSync(path.join(dir, USAGE_FILE), JSON.stringify(saved));
+      return (await callTool('sonar_snapshot', {}, opts)).structuredContent.gauges.filter((g) => g.cle === 'five_hour').length;
+    };
+    assert.equal(await gauges({ usage: { groups, fetchedAt: now } }), 1);
+    for (const bad of [{ groups: [null], fetchedAt: now }, { groups: 'x', fetchedAt: now }, { groups, fetchedAt: 'x' }, { groups, fetchedAt: -1e300 }, { groups, fetchedAt: String(now) }, { groups, fetchedAt: '' },
+      { groups: [{ id: 'gemini', quotas: 'x' }], fetchedAt: now }, { groups: [{ id: 'gemini' }, { id: '3p' }], fetchedAt: now }, 'x']) {
+      assert.equal(await gauges({ usage: bad }), 0, JSON.stringify(bad));
+      // The figures of the status line, still sound, are used.
+      assert.equal(await gauges({ usage: bad, cliUsage: { groups, fetchedAt: now } }), 1, JSON.stringify(bad));
+      assert.equal(await gauges({ cliUsage: bad }), 0, JSON.stringify(bad));
+    }
+  });
+});
+
+test('quota log: when the full log cannot be replaced, no archive is left behind at each measurement', async (t) => {
+  await withTempDir(async (dir) => {
+    const now = Date.now() - H;
+    const log = path.join(dir, 'quota-log.jsonl');
+    const line = `${JSON.stringify({ ts: iso(now - H), source: 'antigravity', pool: 'gemini', five_hour: { pct: 1, resets_at: iso(now + H) } })}\n`;
+    const full = line.repeat(Math.ceil(TAILLE_MAX_JOURNAL / line.length));
+    fs.writeFileSync(log, full);
+    const rename = fs.renameSync;
+    const locked = t.mock.method(fs, 'renameSync', (from, to) => {
+      if (path.resolve(to) === log) throw Object.assign(new Error('x'), { code: 'EBUSY' });
+      return rename(from, to);
+    });
+    const persist = (i) => persistQuotaReadings([{ id: 'gemini', quotas: [{ id: 'g5', kind: 'five_hour', percentUsed: 10 * i, resetsAt: now + H }] }], now + i * 60_000, { quotaLog: true }, dir, dir);
+    const files = () => fs.readdirSync(dir).filter((f) => f.startsWith('quota-log'));
+    assert.equal(persist(1).written, false);
+    persist(2);
+    assert.deepEqual(files(), ['quota-log.jsonl']);
+    assert.equal(fs.readFileSync(log, 'utf8'), full);
+    locked.mock.restore();
+    assert.equal(persist(3).written, true);
+    assert.equal(files().length, 2);
   });
 });
