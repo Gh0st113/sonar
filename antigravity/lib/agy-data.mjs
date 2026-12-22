@@ -27,23 +27,29 @@ export const BIENTOT_FROID = 0.2;
 
 // Default list-price table ($ per 1M tokens) for optional local cost estimation when the host
 // does not report cost.total_usd directly. Unknown models are intentionally omitted (no guessing).
-// First match wins, so specific versions come before general ones (Antigravity slugs: `claude-opus-5-5-medium`).
-// Claude rates: platform.claude.com/docs/en/about-claude/pricing (cacheWrite = 5-minute write). Users can override
-// via config.modelPricing.
-const claude = (family, version) => new RegExp(`claude[-_ ]?${family}[-_ ]?${version}`, 'i');
+// Exact versions only, then a date or an effort at most (Antigravity slugs: `claude-opus-5-5-medium`): the next version, or
+// a variant such as `-tiered`, may have another price.
+// Rates read on 2026-12-22: platform.claude.com/docs/en/about-claude/pricing (cacheWrite = 5-minute write) and
+// aistudio.google.com/docs/pricing. Users can override via config.modelPricing.
+const exact = (name) => new RegExp(`${name}(?:[-_@ ]\\d{8})?(?:[-_ ]thinking)?(?:[-_ ]\\(?(?:minimal|low|medium|x?high|max)\\)?)?$`, 'i');
+const claude = (family, version) => exact(`claude[-_ ]?${family}[-_ ]?${version}`);
+const gemini = (name) => exact(`gemini[-_ ]?${name}`);
 export const DEFAULT_PRICING = [
-  { match: claude('opus', '5[-_.]5'), input: 4, cacheRead: 0.2, cacheWrite: 5, output: 20 },
+  { match: claude('opus', '5[-_.][56]'), input: 4, cacheRead: 0.2, cacheWrite: 5, output: 20 },
   { match: claude('opus', '(?:5|4[-_.][5-8])'), input: 5, cacheRead: 0.5, cacheWrite: 6.25, output: 25 },
-  { match: claude('opus', '4'), input: 15, cacheRead: 1.5, cacheWrite: 18.75, output: 75 },
-  { match: claude('sonnet', '5[-_.]5'), input: 2, cacheRead: 0.1, cacheWrite: 2.5, output: 10 },
+  { match: claude('opus', '4(?:[-_.][01])?'), input: 15, cacheRead: 1.5, cacheWrite: 18.75, output: 75 },
+  { match: claude('sonnet', '5[-_.][56]'), input: 2, cacheRead: 0.1, cacheWrite: 2.5, output: 10 },
   { match: claude('sonnet', '5'), input: 2, cacheRead: 0.2, cacheWrite: 2.5, output: 10 },
-  { match: claude('sonnet', '4'), input: 3, cacheRead: 0.3, cacheWrite: 3.75, output: 15 },
+  { match: claude('sonnet', '4(?:[-_.][056])?'), input: 3, cacheRead: 0.3, cacheWrite: 3.75, output: 15 },
   // shortcut: Haiku 5.5 prompts over 100k tokens cost 5x; totals are per model, not per prompt, so the base rate is used.
   { match: claude('haiku', '5[-_.]5'), input: 0.1, cacheRead: 0.01, cacheWrite: 0.125, output: 0.5 },
   { match: claude('haiku', '4[-_.]5'), input: 1, cacheRead: 0.1, cacheWrite: 1.25, output: 5 },
-  { match: /gemini.*flash[-_ ]?lite/i, input: 0.1, cacheRead: 0.025, cacheWrite: 0.1, output: 0.4 },
-  { match: /gemini.*flash/i, input: 0.3, cacheRead: 0.075, cacheWrite: 0.3, output: 2.5 },
-  { match: /gemini.*pro/i, input: 1.25, cacheRead: 0.3125, cacheWrite: 1.25, output: 10 },
+  { match: gemini('4[-_ ]carbon'), input: 4, cacheRead: 0.2, output: 20 },
+  { match: gemini('4[-_ ]neon'), input: 3, cacheRead: 0.15, output: 15 },
+  { match: gemini('(?:4[-_ ]hydrogen|helium)'), input: 1.5, cacheRead: 0.075, output: 7.5 },
+  { match: gemini('2[-_.]5[-_ ]flash[-_ ]lite'), input: 0.1, cacheRead: 0.01, output: 0.4 },
+  { match: gemini('2[-_.]5[-_ ]flash'), input: 0.3, cacheRead: 0.075, output: 2.5 },
+  { match: gemini('2[-_.]5[-_ ]pro'), input: 1.25, cacheRead: 0.3125, output: 10 },
 ];
 
 const fini = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -64,18 +70,24 @@ function normalizeWindowKind(windowOrId) {
   return s || 'unknown';
 }
 
+// A number, also written as text.
+const num = (x) => (typeof x === 'string' && x.trim() ? Number(x) : x);
+
 function normalizeResetTime(raw) {
   if (!raw) return undefined;
-  const ms = typeof raw === 'number' ? raw : Date.parse(String(raw));
+  const n = num(raw);
+  // A number under 1e12 is in seconds: in milliseconds it would be before 2001.
+  const ms = fini(n) ? (n < 1e12 ? n * 1000 : n) : Date.parse(String(raw));
   // Antigravity emits 1970-01-01T00:00:00Z for an unused 5h window: omit resetsAt so rythme() does not mark it "reset".
-  if (!fini(ms) || ms <= 0) return undefined;
+  // Past 8.64e15 a date does not exist, and toISOString() would throw.
+  if (!fini(ms) || ms <= 0 || ms > 8.64e15) return undefined;
   return new Date(ms).toISOString();
 }
 
 function normalizeBucket(bucket, fallbackId, fetchedAt = Date.now()) {
   if (!bucket || typeof bucket !== 'object') return undefined;
   const id = String(bucket.id ?? fallbackId ?? '').trim();
-  const rem = bucket.remaining_fraction ?? bucket.remainingFraction;
+  const rem = num(bucket.remaining_fraction ?? bucket.remainingFraction);
   const resetsAt = normalizeResetTime(bucket.reset_time ?? bucket.resetTime ?? bucket.resetsAt);
   let percentUsed;
   if (fini(rem)) {
@@ -84,8 +96,9 @@ function normalizeBucket(bucket, fallbackId, fetchedAt = Date.now()) {
     percentUsed = Math.max(0, Math.min(100, bucket.percentUsed));
   } else if (fini(bucket.used_percentage)) {
     percentUsed = Math.max(0, Math.min(100, bucket.used_percentage));
-  } else if (bucket.disabled === true || (resetsAt && Date.parse(resetsAt) > fetchedAt)) {
-    // Proto3 omits a 0.0 remaining_fraction on the wire: an exhausted window keeps only its future reset_time.
+  } else if (bucket.disabled === true || (rem == null && resetsAt && Date.parse(resetsAt) > fetchedAt)) {
+    // Proto3 omits a 0.0 remaining_fraction on the wire: an exhausted window keeps only its future reset_time. One that is
+    // there but unreadable says nothing.
     percentUsed = 100;
   } else {
     return undefined;
@@ -228,10 +241,16 @@ export function selectActiveGroup(groups, modelName) {
   return groups.find((g) => g.id === target) ?? (groups.some((g) => /^(gemini|3p)(-|$)/.test(g.id)) ? undefined : groups[0]);
 }
 
-// Deduces prompt cache TTL across two Antigravity PLANNER_RESPONSE steps.
-// Extends logique.mjs deduireTtl() so Gemini implicit caching (no cache_creation_tokens field)
-// also infers '5m' when a complete cache miss occurs between 6 min and 1 h after a cached turn.
+// Gemini's implicit cache has no fixed lifetime: on 252 real logs, a turn still read it back 3 times in 4 after 6 to 20 min,
+// 1 time in 2 after 1 to 3 h, and in none of the 3 later cases.
+const isGemini = (model) => /gemini/i.test(model ?? '');
+const GEMINI_COLD_MS = 3 * H;
+
+// Deduces prompt cache TTL across two Antigravity PLANNER_RESPONSE steps, never for Gemini.
+// Extends logique.mjs deduireTtl() (Antigravity records no cache_creation_tokens): '5m' also when a complete cache miss
+// occurs between 6 min and 1 h after a cached turn.
 export function inferAgyTtl(prev, next) {
+  if (isGemini(next?.modele)) return undefined;
   const std = deduireTtl(prev, next);
   if (std) return std;
   if (!prev || !next || !fini(prev.a) || !fini(next.a) || prev.approx || next.approx) return undefined;
@@ -246,6 +265,7 @@ export function inferAgyTtl(prev, next) {
 const MISS_MIN_PROMPT = 10_000;
 
 // Words for the "last cache miss" line (kept here: logique.mjs stays identical to the Claude Desktop mod's copy).
+const REUSED_TEXT = { en: (n) => `already reused after ${n} min`, fr: (n) => `déjà relu après ${n} min` };
 const MISS_TEXT = {
   en: { label: 'last cache miss', compact: 'compaction', model: 'model switch', ttl: 'cache expired', unexplained: 'unexplained', paid: 'uncached' },
   fr: { label: 'dernier défaut de cache', compact: 'compaction', model: 'changement de modèle', ttl: 'cache expiré', unexplained: 'inexpliqué', paid: 'hors cache' },
@@ -254,7 +274,8 @@ const MISS_TEXT = {
 // Parses Antigravity `transcript.jsonl` into sonar cache state, session totals, model, inferred TTL, and the latest cache miss.
 // In Antigravity transcripts, each PLANNER_RESPONSE records:
 //   { type: "PLANNER_RESPONSE", created_at, model, input_tokens (uncached), cache_read_tokens, output_tokens }
-export function parseAgyTranscript(text) {
+// `truncated`: the text is only the end of the transcript, so the totals are a minimum.
+export function parseAgyTranscript(text, truncated = false) {
   const lines = String(text ?? '').split(/\r?\n/);
   const responses = [];
   const totals = {
@@ -263,8 +284,12 @@ export function parseAgyTranscript(text) {
     cacheWriteTokens: 0,
     outputTokens: 0,
     turns: 0,
+    ...(truncated ? { partial: true } : {}),
   };
   const totalsByModel = new Map();
+  // Per model, over the whole session: the TTL last deduced and the longest pause after which the cache was still read back.
+  const ttlOf = new Map();
+  const reusedOf = new Map();
   let lastCompactIdx = -1;
   let compacted = false;
   let lastMiss;
@@ -272,7 +297,7 @@ export function parseAgyTranscript(text) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line || line[0] !== '{') continue;
-    if (!line.includes('PLANNER_RESPONSE') && !line.includes('CHECKPOINT') && !/compact/i.test(line)) continue;
+    if (!line.includes('PLANNER_RESPONSE') && !line.includes('CHECKPOINT') && !line.includes('compact_boundary')) continue;
     let o;
     try {
       o = JSON.parse(line);
@@ -283,7 +308,7 @@ export function parseAgyTranscript(text) {
     const ts = Date.parse(o.created_at ?? o.timestamp ?? '');
 
     // Antigravity records a trajectory compaction as a CHECKPOINT step.
-    if (o.type === 'CHECKPOINT' || (typeof o.type === 'string' && /compact/i.test(o.type)) || o.subtype === 'compact_boundary') {
+    if (o.type === 'CHECKPOINT' || o.type === 'compact_boundary' || o.subtype === 'compact_boundary') {
       lastCompactIdx = responses.length;
       compacted = true;
       continue;
@@ -314,25 +339,26 @@ export function parseAgyTranscript(text) {
 
     if (fini(ts)) {
       const prev = responses[responses.length - 1];
-      if (prev && prev.lu + prev.ecrit + prev.neuf >= MISS_MIN_PROMPT && lu < (prev.lu + prev.ecrit + prev.neuf) / 2) {
+      const response = { a: ts, lu, ecrit, neuf, ...(model ? { modele: model } : {}) };
+      const half = prev ? (prev.lu + prev.ecrit + prev.neuf) / 2 : 0;
+      if (prev && !compacted && model === prev.modele) {
+        const ttl = inferAgyTtl(prev, response);
+        if (ttl) ttlOf.set(model, ttl);
+        if (lu > 0 && lu >= half) reusedOf.set(model, Math.max(reusedOf.get(model) ?? 0, ts - prev.a));
+      }
+      if (prev && half >= MISS_MIN_PROMPT / 2 && lu < half) {
         // Causes the transcript proves; expiry needs the TTL and is decided in buildSonarView().
         const cause = compacted ? 'compact' : model && prev.modele && model !== prev.modele ? 'model' : undefined;
         lastMiss = { a: ts, gapMs: ts - prev.a, tokens: neuf + ecrit, ...(cause ? { cause } : {}) };
       }
       compacted = false;
-      responses.push({ a: ts, lu, ecrit, neuf, ...(model ? { modele: model } : {}) });
+      responses.push(response);
     }
   }
 
   // Only consider cache state after the latest compaction boundary.
   const active = lastCompactIdx >= 0 ? responses.slice(lastCompactIdx) : responses;
   const lastResponse = active.length > 0 ? active[active.length - 1] : undefined;
-
-  let inferredTtl;
-  for (let i = 1; i < active.length; i++) {
-    const t = inferAgyTtl(active[i - 1], active[i]);
-    if (t) inferredTtl = t;
-  }
 
   // Same denominator as etatCache(): Claude cache writes are prompt tokens too.
   const totIn = totals.inputTokens + totals.cacheReadTokens + totals.cacheWriteTokens;
@@ -341,7 +367,8 @@ export function parseAgyTranscript(text) {
   const lastAny = responses.length > 0 ? responses[responses.length - 1] : undefined;
   return {
     lastResponse,
-    inferredTtl,
+    inferredTtl: ttlOf.get(lastAny?.modele),
+    reusedAfterMs: reusedOf.get(lastAny?.modele),
     model: lastAny?.modele,
     lastMiss,
     totals,
@@ -350,8 +377,9 @@ export function parseAgyTranscript(text) {
 }
 
 // Estimates session USD cost from per-model token totals when a model matches pricing rules.
-// Returns undefined if no tokens matched any known rate (honest: never guesses unknown models).
-export function estimateSessionCost(totalsByModel, customPricing = {}) {
+// Returns undefined if no tokens matched any known rate (honest: never guesses unknown models). `partial`: a minimum,
+// because some model has no known rate or the totals already miss turns.
+export function estimateSessionCost(totalsByModel, customPricing = {}, partial = false) {
   if (!totalsByModel || typeof totalsByModel !== 'object') return undefined;
   let totalUsd = 0;
   let matchedAny = false;
@@ -359,7 +387,10 @@ export function estimateSessionCost(totalsByModel, customPricing = {}) {
   for (const [model, t] of Object.entries(totalsByModel)) {
     if (!t) continue;
     const rate = own(customPricing, model) ?? DEFAULT_PRICING.find((p) => p.match.test(model));
-    if (!rate) continue;
+    if (!rate) {
+      if (t.input || t.cacheRead || t.cacheWrite || t.output) partial = true;
+      continue;
+    }
     matchedAny = true;
     totalUsd += ((t.input ?? 0) / 1e6) * (rate.input ?? 0);
     totalUsd += ((t.cacheRead ?? 0) / 1e6) * (rate.cacheRead ?? 0);
@@ -367,7 +398,7 @@ export function estimateSessionCost(totalsByModel, customPricing = {}) {
     totalUsd += ((t.output ?? 0) / 1e6) * (rate.output ?? 0);
   }
   if (!matchedAny || totalUsd <= 0) return undefined;
-  return { usd: totalUsd, estimated: true };
+  return { usd: totalUsd, estimated: true, partial: Boolean(partial) };
 }
 
 // Resolves the default Antigravity quota log path (quota-log.jsonl in sonar's data folder, ~/.gemini/sonar),
@@ -504,11 +535,17 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
 
   const ttlKey = input?.ttlForced ?? input?.inferredTtl;
   const ttlMs = ttlKey ? TTL[ttlKey] : undefined;
+  const geminiAuto = !ttlKey && isGemini(input?.model);
+
+  // logique.mjs calls a cache of unknown lifetime cold after 1 h. Gemini's stays uncertain until GEMINI_COLD_MS: half an
+  // hour old, it is shown as such, and an uncertain cache shows no time.
+  const age = now - input?.cache?.a;
+  const cache = geminiAuto && age >= TTL['1h'] && age < GEMINI_COLD_MS ? { ...input.cache, a: now - H / 2 } : input?.cache;
 
   const data = {
     quotas,
     cout: input?.costUsd,
-    cache: input?.cache,
+    cache,
     ttlMs,
     modele: input?.model,
     depot: input?.repo,
@@ -516,8 +553,18 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
 
   const bannerOn = typeof input?.bannerOverride === 'boolean' ? input.bannerOverride : cfg.bandeau;
   const hidden = Boolean(input?.hidden);
-  const footer = hidden ? [] : elementsPied(data, now, cfg, { sansCache: bannerOn });
-  const allGauges = jauges(data, now, cfg);
+  const cost = fini(input?.costUsd) ? montant(input.costUsd, cfg) : undefined;
+  const reused = geminiAuto && input?.reusedAfterMs > TTL['5m'] ? REUSED_TEXT[cfg.langue](Math.floor(input.reusedAfterMs / 60_000)) : '';
+  // What logique.mjs does not know: a cost that is a minimum (alone, or after the cache icon in the footer), and how long
+  // a Gemini cache has already lasted in this session.
+  const complete = (el) => {
+    if (input?.costPartial && cost && (el.cle === 'cout' || el.cle === 'cache') && el.valeur.endsWith(cost)) {
+      return { ...el, valeur: `${el.valeur.slice(0, -cost.length)}≥ ${cost}` };
+    }
+    return reused && el.cle === 'cache' && el.valeur === txt.incertain ? { ...el, detail: reused } : el;
+  };
+  const footer = hidden ? [] : elementsPied(data, now, cfg, { sansCache: bannerOn }).map(complete);
+  const allGauges = jauges(data, now, cfg).map(complete);
   const bannerGauges = hidden || !bannerOn ? [] : allGauges.filter((el) => !DANS_LE_PIED.includes(el.cle));
 
   // Secondary model groups (e.g. Claude/GPT while using Gemini, or vice-versa) for the Desktop Side Pane.
@@ -534,8 +581,8 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
   // The session's latest cache miss stays shown: the turn after a miss replaces the cache state within seconds.
   const miss = cfg.segments.includes('cache') ? input?.lastMiss : undefined;
   const missTxt = MISS_TEXT[cfg.langue] ?? MISS_TEXT.en;
-  // With no known TTL, only a gap over one hour proves expiry: no cache lives longer.
-  const missCause = miss && (miss.cause ?? (miss.gapMs > (ttlMs ?? TTL['1h']) ? 'ttl' : 'unexplained'));
+  // With no known TTL, only a gap over one hour proves expiry: no Claude cache lives longer. Gemini's is sure for 5 min only.
+  const missCause = miss && (miss.cause ?? (miss.gapMs > (ttlMs ?? TTL[geminiAuto ? '5m' : '1h']) ? 'ttl' : 'unexplained'));
   // shortcut: echeance() gives only the weekday for another day, ambiguous past six days; use a date if old sessions get browsed.
   const missLine = miss
     ? [`${missTxt.label} ${echeance(miss.a, now, cfg)}`, missTxt[missCause], `${formatTokensCompact(miss.tokens)} ${missTxt.paid}`].join(SEP_PIED)

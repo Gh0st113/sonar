@@ -160,6 +160,7 @@ function formatStructuredSnapshot(snap, message) {
       totals: snap.session.totals ?? null,
       costUsd: snap.session.costUsd ?? null,
       costEstimated: snap.session.costEstimated,
+      costPartial: snap.session.costPartial,
     },
     usage: snap.usage,
     quotaLog: snap.quotaLog,
@@ -192,9 +193,11 @@ function buildTextSummary(snap, commandMsg) {
   if (session.totals && session.totals.turns > 0) {
     const t = session.totals;
     const hitPct = t.cacheHitPct;
+    const min = t.partial ? '≥ ' : '';
+    const n = (x) => min + formatTokensCompact(x);
     const tokLine = view.cfg.langue === 'fr'
-      ? `jetons : ${formatTokensCompact(t.inputTokens)} neufs · ${formatTokensCompact(t.cacheReadTokens)} cache (${hitPct} %) · ${formatTokensCompact(t.outputTokens)} sortie (${t.turns} tours)`
-      : `tokens: ${formatTokensCompact(t.inputTokens)} new · ${formatTokensCompact(t.cacheReadTokens)} cached (${hitPct}%) · ${formatTokensCompact(t.outputTokens)} out (${t.turns} turns)`;
+      ? `jetons : ${n(t.inputTokens)} neufs · ${n(t.cacheReadTokens)} cache (${hitPct} %) · ${n(t.outputTokens)} sortie (${min}${t.turns} tours)`
+      : `tokens: ${n(t.inputTokens)} new · ${n(t.cacheReadTokens)} cached (${hitPct}%) · ${n(t.outputTokens)} out (${min}${t.turns} turns)`;
     lines.push(tokLine);
   }
   if (view.missLine) lines.push(view.missLine);

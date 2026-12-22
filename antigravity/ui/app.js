@@ -333,9 +333,11 @@ function render() {
   const tokensHtml = totals && totals.turns > 0
     ? (() => {
         const hitPct = totals.cacheHitPct;
+        // Only the end of a very long transcript was read: these are minimums.
+        const min = totals.partial ? '≥ ' : '';
         return `<div class="meta-row">
           <span class="meta-key">${esc(t.tokens)}</span>
-          <span class="meta-val">${esc(fmtNum(totals.inputTokens))} <span class="meta-sub">${esc(t.tokNew)}</span> · ${esc(fmtNum(totals.cacheReadTokens))} <span class="meta-sub">(${esc(t.cached(hitPct))})</span> · ${esc(fmtNum(totals.outputTokens))} <span class="meta-sub">${esc(t.tokOut)} · ${esc(t.turns(totals.turns))}</span></span>
+          <span class="meta-val">${min}${esc(fmtNum(totals.inputTokens))} <span class="meta-sub">${esc(t.tokNew)}</span> · ${min}${esc(fmtNum(totals.cacheReadTokens))} <span class="meta-sub">(${esc(t.cached(hitPct))})</span> · ${min}${esc(fmtNum(totals.outputTokens))} <span class="meta-sub">${esc(t.tokOut)} · ${min}${esc(t.turns(totals.turns))}</span></span>
         </div>`;
       })()
     : '';
@@ -404,7 +406,7 @@ function render() {
         </div>` : ''}
         ${costGauge ? `<div class="meta-row">
           <span class="meta-key">${esc(t.cost)}</span>
-          <span class="meta-val">${state.session?.costEstimated ? '~' : ''}${esc(costGauge.valeur)}${state.session?.costEstimated ? ` <span class="meta-sub">(${esc(t.estimated)})</span>` : ''}</span>
+          <span class="meta-val">${state.session?.costEstimated && !state.session.costPartial ? '~' : ''}${esc(costGauge.valeur)}${state.session?.costEstimated ? ` <span class="meta-sub">(${esc(t.estimated)})</span>` : ''}</span>
         </div>` : ''}
         ${tokensHtml}
       </div>

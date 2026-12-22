@@ -184,7 +184,7 @@ const pc = (x, cfg) => (cfg.langue === 'fr' ? `${pct(x, cfg)} %` : `${pct(x, cfg
 // `part` : part de la fenêtre écoulée (0 à 1) ; `avance` : points d'usage au-delà du rythme régulier (grâce comprise).
 export function rythme(q, maintenant, cfg = DEFAUTS) {
   if (!q || !fini(q.percentUsed)) return undefined;
-  const longueur = FENETRES[q.kind];
+  const longueur = Object.hasOwn(FENETRES, q.kind) ? FENETRES[q.kind] : undefined;
   const utilise = Math.max(0, q.percentUsed);
   const reset = q.resetsAt ? Date.parse(q.resetsAt) : NaN;
   const o = { kind: q.kind, utilise };

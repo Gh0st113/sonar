@@ -134,6 +134,20 @@ test('parseStatusLineQuota & model group detection', () => {
   }, T0);
   assert.deepEqual(exhausted.groups.map((g) => g.id), ['gemini']);
   assert.deepEqual(exhausted.groups[0].quotas.map((q) => [q.kind, q.percentUsed]), [['five_hour', 100], ['seven_day', 100]]);
+
+  // A fraction written as text is a fraction, and one that cannot be read is not an exhausted window.
+  const one = (entry) => parseStatusLineQuota({ 'gemini-5h': entry }, T0)?.groups[0].quotas[0];
+  const later = iso(T0 + 2 * H);
+  assert.equal(one({ remaining_fraction: '0.9', reset_time: later }).percentUsed, 10);
+  assert.equal(one({ remaining_fraction: '0', reset_time: later }).percentUsed, 100);
+  assert.equal(one({ remaining_fraction: null, reset_time: later }).percentUsed, 100);
+  for (const bad of ['n/a', '', {}]) assert.equal(one({ remaining_fraction: bad, reset_time: later }), undefined);
+  // Reset times in seconds or milliseconds, as a number or as text; an impossible one is left out.
+  for (const t of [T0 / 1000, T0, String(T0 / 1000), String(T0)]) assert.equal(one({ remaining_fraction: 0.5, reset_time: t }).resetsAt, iso(T0));
+  for (const t of [0, '0', -5, 1e300, 'soon']) assert.equal(one({ remaining_fraction: 0.5, reset_time: t }).resetsAt, undefined);
+  // A counter named like a built-in property has no known length: a figure, no pace.
+  const odd = buildSonarView({ groups: [{ id: 'gemini', quotas: [{ kind: 'constructor', percentUsed: 40, resetsAt: later }] }], quotasFetchedAt: T0, model: 'gemini-4-neon' }, T0, { language: 'en' });
+  assert.deepEqual([odd.allGauges[0].valeur, odd.allGauges[0].repere], ['40%', undefined]);
 });
 
 test('parseAgyTranscript: extracts uncached input, cache reads, hit ratio, TTL inference, and compaction boundary', () => {
@@ -165,17 +179,17 @@ test('parseAgyTranscript: extracts uncached input, cache reads, hit ratio, TTL i
     neuf: 2000,
     modele: 'gemini-4-neon-xhigh',
   });
-  // Gap from step 1 (-20m) to step 2 (-10m) was 10m with cache_read_tokens > 0 -> proves 1h TTL!
-  assert.equal(tx.inferredTtl, '1h');
+  // Gemini has no fixed lifetime: the 10 min pause proves nothing, but says how long the cache has already lasted.
+  assert.equal(tx.inferredTtl, undefined);
+  assert.equal(tx.reusedAfterMs, 10 * 60_000);
 
-  // Gemini implicit cache miss after 10 min infers 5m TTL.
-  assert.equal(
-    inferAgyTtl(
-      { a: T0 - 10 * 60_000, lu: 10000, ecrit: 0, neuf: 500, modele: 'gemini-4-neon' },
-      { a: T0, lu: 0, ecrit: 0, neuf: 12000, modele: 'gemini-4-neon' },
-    ),
-    '5m',
+  // A complete miss after 10 min infers 5m for Claude, nothing for Gemini.
+  const missAfter10 = (modele) => inferAgyTtl(
+    { a: T0 - 10 * 60_000, lu: 10000, ecrit: 0, neuf: 500, modele },
+    { a: T0, lu: 0, ecrit: 0, neuf: 12000, modele },
   );
+  assert.equal(missAfter10('claude-opus-5-6'), '5m');
+  assert.equal(missAfter10('gemini-4-neon'), undefined);
 
   // Compaction boundary resets active cache state.
   const compacted = parseAgyTranscript([
@@ -183,6 +197,105 @@ test('parseAgyTranscript: extracts uncached input, cache reads, hit ratio, TTL i
     JSON.stringify({ type: 'CHECKPOINT', created_at: iso(T0 - 60_000) }),
   ].join('\n'));
   assert.equal(compacted.lastResponse, undefined);
+
+  // Text that only mentions a compaction, or a step named after it, is not one.
+  const read = JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: iso(T0), model: 'gemini-4-neon', input_tokens: 1000, cache_read_tokens: 9000, output_tokens: 100 });
+  const mention = JSON.stringify({ type: 'COMPACT_VIEW', content: 'compact_boundary' });
+  assert.equal(parseAgyTranscript([read, mention].join('\n')).lastResponse.a, T0);
+  for (const step of [{ type: 'compact_boundary' }, { type: 'SYSTEM', subtype: 'compact_boundary' }]) {
+    assert.equal(parseAgyTranscript([read, JSON.stringify(step)].join('\n')).lastResponse, undefined);
+  }
+});
+
+test('cache evidence: from the whole session, for the current model, never across a compaction', () => {
+  const r = (min, model, neuf, lu) => JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: iso(T0 + min * 60_000), model, input_tokens: neuf, cache_read_tokens: lu, output_tokens: 10 });
+  const cut = (min) => JSON.stringify({ type: 'CHECKPOINT', created_at: iso(T0 + min * 60_000) });
+  const parse = (...lines) => { const { inferredTtl, reusedAfterMs } = parseAgyTranscript(lines.join('\n')); return [inferredTtl, reusedAfterMs && reusedAfterMs / 60_000]; };
+  const [c, o, g] = ['claude-opus-5-6-high', 'claude-sonnet-5-6', 'gemini-4-carbon-medium'];
+
+  // Proved before a compaction: still true after it.
+  assert.deepEqual(parse(r(0, c, 9000, 1000), r(20, c, 100, 10000), cut(21), r(22, c, 3000, 0)), ['1h', 20]);
+  // A miss right after a compaction says nothing of the lifetime.
+  assert.deepEqual(parse(r(0, c, 100, 9900), cut(1), r(20, c, 3000, 0)), [undefined, undefined]);
+  // Another model's evidence is not used, but comes back with that model.
+  assert.deepEqual(parse(r(0, c, 9000, 1000), r(20, c, 100, 10000), r(21, o, 10000, 0)), [undefined, undefined]);
+  assert.deepEqual(parse(r(0, c, 9000, 1000), r(20, c, 100, 10000), r(21, o, 10000, 0), r(22, c, 100, 10100)), ['1h', 20]);
+  // Gemini: the longest pause counts, not the last; reading back less than half of the prompt is not enough.
+  assert.deepEqual(parse(r(0, g, 9000, 1000), r(50, g, 100, 10000), r(62, g, 100, 10100)), [undefined, 50]);
+  assert.deepEqual(parse(r(0, g, 9000, 1000), r(50, g, 6000, 4000)), [undefined, undefined]);
+  // What a model reads right after another one is not its own cache lasting.
+  assert.deepEqual(parse(r(0, g, 9000, 1000), r(50, 'gemini-4-neon', 100, 10000)), [undefined, undefined]);
+});
+
+test('Gemini cache in auto: warm 5 min, uncertain up to 3 h with what the session proved, then cold', () => {
+  const at = (min, extra = {}) => {
+    const model = extra.model ?? 'gemini-4-neon-high';
+    const v = buildSonarView({ model, cache: { a: T0 - min * 60_000, lu: 9000, ecrit: 0, neuf: 1000, modele: model }, reusedAfterMs: 25.9 * 60_000, ...extra }, T0, { language: 'en', clock: '24h', ...extra.cfg });
+    const { valeur, detail } = v.allGauges.find((el) => el.cle === 'cache');
+    return [valeur, detail, v.footer[0].valeur];
+  };
+  assert.deepEqual([at(4)[0], at(4)[2]], ['warm', '🔥']);
+  assert.match(at(4)[1], /^90% reused, at least until /);
+  for (const min of [6, 59, 60, 179]) assert.deepEqual(at(min), ['uncertain', 'already reused after 25 min', '❔']);
+  assert.deepEqual(at(180), ['cold', '', '❄️']);
+  // Nothing proved past the 5 minutes it always lasts: nothing to add.
+  assert.deepEqual(at(60, { reusedAfterMs: 5 * 60_000 }), ['uncertain', '', '❔']);
+  assert.deepEqual(at(60, { reusedAfterMs: undefined }), ['uncertain', '', '❔']);
+  assert.deepEqual(at(60, { cfg: { language: 'fr' } }).slice(0, 2), ['incertain', 'déjà relu après 25 min']);
+  // A forced lifetime wins, and Claude keeps its own limit of one hour.
+  assert.equal(at(60, { ttlForced: '1h' })[0], 'cold');
+  assert.deepEqual(at(59, { model: 'claude-opus-5-6' }), ['uncertain', '', '❔']);
+  assert.equal(at(60, { model: 'claude-opus-5-6' })[0], 'cold');
+});
+
+test('Gemini cache in auto: the status line and the panel both say how long it has already lasted', async () => {
+  await withTempDir(async (dir) => {
+    const [dataDir, transcript] = [path.join(dir, 'data'), path.join(dir, 'transcript.jsonl')];
+    const turn = (min, lu) => JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: iso(T0 - min * 60_000), model: 'gemini-helium-high', input_tokens: 1000, cache_read_tokens: lu, output_tokens: 0 });
+    fs.writeFileSync(transcript, [turn(130, 9000), turn(100, 10000)].join('\n'));
+    saveUserConfig({ language: 'en', banner: true }, dataDir);
+    fs.writeFileSync(path.join(dataDir, 'sessions.json'), JSON.stringify([{ conversationId: 's1', transcriptPath: transcript, updatedAt: T0 }]));
+    const said = /Cache uncertain \(already reused after 30 min\)/;
+    assert.match(await renderFromStatusLinePayload({ transcript_path: transcript }, { dataDir, homeDir: dir, now: T0, color: false, skipGit: true }), said);
+    assert.match((await buildLiveSnapshot({ conversationId: 's1', skipUsageFetch: true, dataDir, homeDir: dir, now: T0 })).view.summaryText, said);
+  });
+});
+
+test('figures that are a minimum say so: truncated transcript, model with no known price', async () => {
+  // In the footer the cost follows the cache icon; alone when the banner takes the cache.
+  const view = (extra) => buildSonarView({ model: 'gemini-4-neon', cache: { a: T0, lu: 9, ecrit: 0, neuf: 1, modele: 'gemini-4-neon' }, costUsd: 1.234, ...extra }, T0, { language: 'en', clock: '24h', ...extra.cfg });
+  const shown = (v) => [v.footer[0].valeur, v.allGauges.find((el) => el.cle === 'cout').valeur];
+  assert.deepEqual(shown(view({})), ['🔥 $1.23', '$1.23']);
+  assert.deepEqual(shown(view({ costPartial: true })), ['🔥 ≥ $1.23', '≥ $1.23']);
+  assert.deepEqual(shown(view({ costPartial: true, bannerOverride: true, cfg: { language: 'fr' } })), ['≥ 1,23 $', '≥ 1,23 $']);
+  assert.match(view({ costPartial: true }).summaryText, /cost ≥ \$1\.23/);
+  assert.equal(view({ costPartial: true, costUsd: undefined }).footer[0].valeur, '🔥');
+
+  // End to end, a transcript over 16 MiB: only its end is read.
+  await withTempDir(async (dir) => {
+    const [dataDir, transcript] = [path.join(dir, 'data'), path.join(dir, 'transcript.jsonl')];
+    const turn = JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: iso(T0), model: 'gemini-4-neon-high', input_tokens: 1_000_000, cache_read_tokens: 0, output_tokens: 0 });
+    const filler = `${JSON.stringify({ type: 'TOOL', content: 'x'.repeat(1024 * 1024) })}\n`;
+    const payload = { session_id: 's1', transcript_path: transcript, model: 'gemini-4-neon-high' };
+    const line = (extra) => renderFromStatusLinePayload({ ...payload, ...extra }, { dataDir, homeDir: dir, now: T0, color: false, skipGit: true });
+    saveUserConfig({ language: 'en' }, dataDir);
+    fs.writeFileSync(transcript, `${turn}\n`);
+    assert.equal(await line(), '$3.00');
+    fs.writeFileSync(transcript, `${turn}\n${filler.repeat(17)}${turn}\n`);
+    assert.equal(await line(), '≥ $3.00');
+    // The panel, by the same path, then its text answer.
+    fs.writeFileSync(path.join(dataDir, 'sessions.json'), JSON.stringify([{ conversationId: 's1', transcriptPath: transcript, updatedAt: T0 }]));
+    const snap = await buildLiveSnapshot({ conversationId: 's1', skipUsageFetch: true, dataDir, homeDir: dir, now: T0 });
+    assert.deepEqual([snap.session.costPartial, snap.session.totals.partial, snap.session.totals.turns], [true, true, 1]);
+    const answer = (await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sonar_open', arguments: { conversationId: 's1' } } },
+      { skipUsageFetch: true, dataDir, homeDir: dir })).result;
+    assert.match(answer.content[0].text, /cost ≥ \$3\.00[^]*tokens: ≥ 1\.0M new · ≥ 0 cached \(0%\) · ≥ 0 out \(≥ 1 turns\)/);
+    assert.equal(answer.structuredContent.session.costPartial, true);
+    // The host's own figure is exact, whatever was read of the transcript.
+    assert.equal(await line({ cost: { total_usd: 9 } }), '$9.00');
+    const exact = await buildLiveSnapshot({ conversationId: 's1', skipUsageFetch: true, dataDir, homeDir: dir, now: T0 });
+    assert.deepEqual([exact.session.costUsd, exact.session.costPartial], [9, false]);
+  });
 });
 
 test('cache miss: the latest one is kept with its cause (compaction, model switch, expiry, unexplained)', () => {
@@ -191,7 +304,8 @@ test('cache miss: the latest one is kept with its cause (compaction, model switc
   const miss = (...lines) => parseAgyTranscript(lines.join('\n')).lastMiss;
 
   // No miss: the previous prompt is under the floor, or the cache was read back.
-  assert.equal(miss(r(0, g, 5000, 0), r(1, g, 5000, 0)), undefined);
+  assert.equal(miss(r(0, g, 9999, 0), r(1, g, 5000, 0)), undefined);
+  assert.equal(miss(r(0, g, 10000, 0), r(1, g, 5001, 4999)).tokens, 5001);
   assert.equal(miss(r(0, g, 20000, 0), r(1, g, 500, 20000)), undefined);
 
   // Same model, one minute later, nothing read back: no proven cause. A later good turn does not clear it.
@@ -215,6 +329,10 @@ test('cache miss: the latest one is kept with its cause (compaction, model switc
   assert.match(line(tenMin, {}, { inferredTtl: '5m' }), / · cache expired · /);
   assert.match(line(tenMin, {}, { ttlForced: '1h', inferredTtl: '5m' }), / · unexplained · /);
   assert.match(line(tenMin), / · unexplained · /);
+  // Gemini's cache is sure for 5 min only.
+  assert.match(line(tenMin, {}, { model: g }), / · cache expired · /);
+  assert.match(line(plain, {}, { model: g }), / · unexplained · /);
+  assert.match(line(tenMin, {}, { model: g, ttlForced: '1h' }), / · unexplained · /);
   assert.match(line({ ...plain, gapMs: 2 * H }), / · cache expired · /);
   // Hidden with the cache segment.
   assert.equal(line(plain, { segments: 'quotas' }), undefined);
@@ -236,8 +354,35 @@ test('estimateSessionCost: computes list price for matched models and omits unkn
   assert.equal(perM('claude-opus-4-1'), 15);
   assert.equal(perM('claude-haiku-4-5'), 1);
 
-  // Unknown model without custom pricing -> undefined (no fake prices).
-  assert.equal(estimateSessionCost({ 'gemini-4-neon-xhigh': { input: 10000, cacheRead: 50000, output: 500 } }), undefined);
+  // Published prices ($ per 1M: input, cache read, cache write, output).
+  const rates = (model) => ['input', 'cacheRead', 'cacheWrite', 'output'].map((k) => {
+    const usd = estimateSessionCost({ [model]: { [k]: 1_000_000 } })?.usd;
+    return usd && Math.round(usd * 1000) / 1000;
+  });
+  for (const m of ['claude-opus-5-6', 'claude-opus-5-6-high', 'Claude Opus 5.6 (High)', 'claude-opus-5-5']) assert.deepEqual(rates(m), [4, 0.2, 5, 20], m);
+  for (const m of ['claude-sonnet-5-6-low', 'claude-sonnet-5-5']) assert.deepEqual(rates(m), [2, 0.1, 2.5, 10], m);
+  for (const m of ['claude-opus-5', 'claude-opus-5-high', 'claude-opus-4-6-thinking', 'claude-opus-4-8']) assert.deepEqual(rates(m), [5, 0.5, 6.25, 25], m);
+  assert.deepEqual(rates('claude-sonnet-5'), [2, 0.2, 2.5, 10]);
+  for (const m of ['claude-opus-4', 'claude-opus-4-20250514', 'claude-opus-4-1-20250805']) assert.equal(perM(m), 15, m);
+  for (const m of ['claude-sonnet-4-20250514', 'claude-sonnet-4-5', 'claude-sonnet-4-6']) assert.equal(perM(m), 3, m);
+  assert.deepEqual(rates('gemini-4-carbon-medium'), [4, 0.2, 4, 20]);
+  assert.deepEqual(rates('gemini-4-neon-xhigh'), [3, 0.15, 3, 15]);
+  for (const m of ['gemini-4-hydrogen-high', 'gemini-helium-low']) assert.deepEqual(rates(m), [1.5, 0.075, 1.5, 7.5], m);
+  assert.deepEqual(rates('gemini-2.5-flash-lite'), [0.1, 0.01, 0.1, 0.4]);
+  assert.deepEqual([perM('gemini-2.5-flash'), perM('gemini-2.5-pro')], [0.3, 1.25]);
+
+  // Another version or variant may cost something else -> undefined (no fake prices).
+  for (const m of [
+    'claude-opus-5-7', 'claude-opus-5-55', 'claude-opus-6', 'claude-opus-4-9', 'claude-sonnet-5-7-high', 'claude-sonnet-4-7', 'claude-haiku-5-6',
+    'claude-opus-5-6-fast', 'gemini-4-hydrogen-tiered-high', 'gemini-4-argon', 'gemini-5-neon', 'gemini-4-neon-live', 'gemini-3.8-flash',
+    'gemini-3.1-pro-preview', 'gemini-2.5-flash-image',
+  ]) assert.equal(perM(m), undefined, m);
+
+  // One model with no price: the total is a minimum, unless that model used nothing.
+  const some = { input: 1_000_000 };
+  assert.equal(estimateSessionCost({ 'gemini-4-neon': some }).partial, false);
+  assert.deepEqual(estimateSessionCost({ 'gemini-4-neon': some, 'gemini-4-argon': { output: 1 } }), { usd: 3, estimated: true, partial: true });
+  assert.equal(estimateSessionCost({ 'gemini-4-argon': { input: 0, output: 0 }, 'gemini-4-neon': some }).partial, false);
 
   // Custom pricing override works.
   const custom = estimateSessionCost(
@@ -677,6 +822,15 @@ test('panel page: speaks the MCP Apps protocol with no SDK (handshake, theme, si
     // The token row is translated too.
     assert.match(root.innerHTML, />neufs</);
     assert.match(root.innerHTML, />sortie · /);
+    // An estimate is "~", a minimum "≥", never both.
+    const row = async (session, valeur) => {
+      const gauges = [{ cle: 'cout', etiquette: 'coût', valeur, detail: '', niveau: 'ok' }];
+      const structuredContent = { ...fr.structuredContent, gauges, session: { ...fr.structuredContent.session, costEstimated: true, ...session } };
+      await deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { ...fr, structuredContent } });
+      return root.innerHTML.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ');
+    };
+    assert.match(await row({}, '1,23 $'), /Coût ~1,23 \$ \(estimé\) Jetons 1[^≥]*2 tours/);
+    assert.match(await row({ costPartial: true, totals: { ...totals, partial: true } }, '≥ 1,23 $'), /Coût ≥ 1,23 \$ \(estimé\) Jetons ≥ 1.*≥ 300.*≥ 50 sortie · ≥ 2 tours/);
     await deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'light' } });
     assert.equal(html.attrs['data-theme'], 'light');
 
