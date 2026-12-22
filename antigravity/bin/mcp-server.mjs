@@ -302,6 +302,7 @@ function readUiHtml() {
 </head>
 <body>
 <div id="root"></div>
+<div id="settings" class="wrap"></div>
 <script>(() => {
 ${js}
 })();</script>
@@ -427,7 +428,8 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, s
         const { conversationId, ...patch } = args;
         if (patch.ttlForced === 'auto') patch.ttlForced = null;
         if (patch.quotaLogPath?.trim() && readQuotaLogText(resolveAgyQuotaLogPath(patch.quotaLogPath, homeDir ?? os.homedir(), dataDir)) === undefined) return refuse('quotaLogPath');
-        saveUserConfig(patch, dataDir);
+        // As /sonar banner does: a banner turned on while the status line is hidden would not show.
+        saveUserConfig(patch.banner ? { hidden: null, ...patch } : patch, dataDir);
         const snap = await buildLiveSnapshot({ conversationId, panel: true, skipUsageFetch, dataDir, homeDir });
         const structured = formatStructuredSnapshot(snap);
         return {

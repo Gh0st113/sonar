@@ -281,7 +281,11 @@ export function saveUserConfig(patch, dataDir = getDataDir()) {
 export function loadState(dataDir = getDataDir(), name = 'state.json') {
   const file = path.join(dataDir, name);
   const raw = readJsonFile(file, {});
-  return raw && typeof raw === 'object' ? raw : {};
+  if (!raw || typeof raw !== 'object') return {};
+  // A damaged measurement is left out: every reader would fail until the file is deleted by hand.
+  const isSound = (u) => Array.isArray(u?.groups) && u.groups.every((g) => Array.isArray(g?.quotas)) && typeof u.fetchedAt === 'number' && Math.abs(u.fetchedAt) <= 8.64e15;
+  for (const k of name === USAGE_FILE ? ['usage', 'cliUsage'] : []) if (!isSound(raw[k])) delete raw[k];
+  return raw;
 }
 
 export function saveState(updater, dataDir = getDataDir(), name = 'state.json') {
@@ -578,7 +582,8 @@ export async function fetchAgyUsage({
   }
   // The panel asks every 10 s: a failing `agy` is not started again at once.
   if (!force && isRecent(st.failedAt, now, maxAgeMs)) return { groups: [], ...st.usage, fromCache: true, error: st.lastUsageError };
-  if (inFlightUsage && !force) return inFlightUsage;
+  // A forced one too: it has just started.
+  if (inFlightUsage) return inFlightUsage;
 
   const run = (async () => {
     try {
@@ -604,13 +609,12 @@ export async function fetchAgyUsage({
       const msg = err?.code === 'ENOENT' ? 'agy CLI not found' : err?.killed ? 'agy usage timed out' : `agy usage failed (${err?.code ?? err?.name ?? 'error'})`;
       saveState((cur) => ({ ...cur, lastUsageError: msg, failedAt: now }), dataDir, USAGE_FILE);
       return st.usage ? { ...st.usage, fromCache: true, error: msg } : { groups: [], fetchedAt: undefined, error: msg };
-    } finally {
-      inFlightUsage = null;
     }
   })();
 
-  inFlightUsage = run;
-  return run;
+  // Cleared from outside: `agy` can fail before any wait, that is before this line.
+  inFlightUsage = run.finally(() => { inFlightUsage = null; });
+  return inFlightUsage;
 }
 
 // Starts a measurement of every pool in the background, unless one was made or tried less than `minAgeMs` ago. The attempt
@@ -670,6 +674,7 @@ export function persistQuotaReadings(groups, now, rawConfig, dataDir = getDataDi
 }
 
 function appendReadings(logPath, readings, now) {
+  let archive;
   try {
     const text = readQuotaLogText(logPath);
     if (text === undefined) return { readings, logPath, written: false };
@@ -677,13 +682,16 @@ function appendReadings(logPath, readings, now) {
     if (!updated) return { readings, logPath, written: false };
     ensureDir(path.dirname(logPath));
     if (updated.archive !== undefined) {
-      fs.writeFileSync(cheminArchive(logPath, now), updated.archive, { mode: 0o600 });
+      archive = cheminArchive(logPath, now);
+      fs.writeFileSync(archive, updated.archive, { mode: 0o600 });
       writeFileAtomic(logPath, updated.texte);
     } else {
       fs.appendFileSync(logPath, updated.ajout, { mode: 0o600 });
     }
     return { readings, logPath, written: true };
   } catch {
+    // The log still holds everything: one more copy at each measurement would fill the disk.
+    if (archive) remove(archive);
     return { readings, logPath, written: false };
   }
 }

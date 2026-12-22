@@ -114,13 +114,24 @@ function request(method, params) {
 const callServerTool = (params) => request('tools/call', params);
 
 const root = document.getElementById('root');
+// Its own area: the page around is drawn again at each update, never a field being typed in.
+const settings = document.getElementById('settings');
 
 let state = null;
 // undefined: "Auto", the server follows the conversation open in Antigravity.
 let selectedConversationId = undefined;
 let askedConversationId = undefined;
+let askedChange;
 let showSettings = false;
+let settingsLang;
 let busy = false;
+// Refresh was clicked during another refresh.
+let refreshAgain = false;
+// Each setting saved, conversation chosen or /sonar answer has a number. An answer asked before the last one shown is dropped.
+let changes = 0;
+let shownChange = 0;
+let saving = 0;
+let notice;
 const openSecondary = new Set();
 
 function esc(s) {
@@ -310,6 +321,29 @@ function renderSettings(s, t) {
   </div>`;
 }
 
+// `known`: the value the page last wrote in a field or sent from it. Another one is being typed.
+function drawSettings(t) {
+  const used = showSettings && settings.contains(document.activeElement) ? document.activeElement : undefined;
+  const typing = used && used.value !== used.known;
+  const lang = showSettings ? state.lang : undefined;
+  // Opened, closed, or in another language: that one waits for what is being typed or saved.
+  if (lang !== settingsLang && (!lang || !settingsLang || !(typing || saving))) {
+    settingsLang = lang;
+    settings.innerHTML = showSettings ? renderSettings(state, t) : '';
+    if (used) document.getElementById(used.id)?.focus();
+  }
+  if (!showSettings || saving) return;
+  const saved = document.createElement('div');
+  saved.innerHTML = renderSettings(state, t);
+  const values = saved.querySelectorAll('input, select');
+  settings.querySelectorAll('input, select').forEach((el, i) => {
+    if (el === used && typing) return;
+    el.known = values[i].value;
+    if (el.value !== el.known) el.value = el.known;
+    el.checked = values[i].checked;
+  });
+}
+
 let shown;
 
 // quiet: the page is left alone when nothing changed or while its list is in use, because drawing it again closes that list.
@@ -320,16 +354,19 @@ function render(quiet = false) {
   }
 
   const t = STRINGS[state.lang] ?? STRINGS.en;
+  drawSettings(t);
   const barGauges = (state.gauges ?? []).filter((g) => g.cle !== 'depot' && g.cle !== 'cout');
   const repoGauge = (state.gauges ?? []).find((g) => g.cle === 'depot');
   const costGauge = (state.gauges ?? []).find((g) => g.cle === 'cout');
   const totals = state.session?.totals;
+  const cost = costGauge && state.session?.costEstimated && !state.session.costPartial ? costGauge.valeur : undefined;
+  const approx = (v) => (cost && v.endsWith(cost) ? `${v.slice(0, -cost.length)}~${cost}` : v);
 
   const footerHtml = (state.footer ?? []).length > 0
     ? `<span class="footer-pill">${state.footer.map((el, i) => {
         const cls = el.niveau !== 'ok' ? ' class="warn"' : '';
         const pre = el.etiquette ? `${esc(el.etiquette)} ` : '';
-        return `${i > 0 ? '<span class="sep">·</span>' : ''}<span${cls}>${pre}${esc(el.valeur)}</span>`;
+        return `${i > 0 ? '<span class="sep">·</span>' : ''}<span${cls}>${pre}${esc(approx(el.valeur))}</span>`;
       }).join('')}</span>`
     : '';
 
@@ -377,7 +414,7 @@ function render(quiet = false) {
       </div>
     </div>
 
-    ${state.message ? `<div class="notice">${esc(state.message)}</div>` : ''}
+    ${notice?.until > Date.now() ? `<div class="notice">${esc(notice.text)}</div>` : ''}
     ${state.usage?.error && barGauges.length === 0 ? `<div class="notice err">${esc(state.usage.error)}</div>` : ''}
 
     <div class="card">
@@ -409,14 +446,13 @@ function render(quiet = false) {
         </div>` : ''}
         ${costGauge ? `<div class="meta-row">
           <span class="meta-key">${esc(t.cost)}</span>
-          <span class="meta-val">${state.session?.costEstimated && !state.session.costPartial ? '~' : ''}${esc(costGauge.valeur)}${state.session?.costEstimated ? ` <span class="meta-sub">(${esc(t.estimated)})</span>` : ''}</span>
+          <span class="meta-val">${esc(approx(costGauge.valeur))}${state.session?.costEstimated ? ` <span class="meta-sub">(${esc(t.estimated)})</span>` : ''}</span>
         </div>` : ''}
         ${tokensHtml}
       </div>
     </div>` : ''}
 
     ${sparkHtml}
-    ${showSettings ? renderSettings(state, t) : ''}
 
     <div class="foot-note">
       <span>${esc(state.stateLine ?? '')}</span>
@@ -430,30 +466,46 @@ function render(quiet = false) {
   wireEvents();
 }
 
+// Readable for a minute, or until the user's next action.
+function say(text) {
+  notice = text ? { text, until: Date.now() + 60_000 } : undefined;
+}
+
+function accept(result, change) {
+  if (!result?.structuredContent || change < shownChange) return;
+  shownChange = change;
+  state = result.structuredContent;
+}
+
 async function refresh(forceRefresh = false, { silent = false } = {}) {
-  if (busy) return;
+  const change = changes;
+  const waits = busy;
   busy = true;
-  const wanted = selectedConversationId;
+  if (waits) refreshAgain ||= forceRefresh;
   if (!silent) render();
+  if (waits) return;
   try {
-    const res = await callServerTool({
+    accept(await callServerTool({
       name: 'sonar_snapshot',
       arguments: {
         ...(selectedConversationId ? { conversationId: selectedConversationId } : {}),
         forceRefresh,
       },
-    });
-    if (res?.structuredContent && wanted === selectedConversationId) state = res.structuredContent;
+    }), change);
   } catch { /* keep last state */ } finally {
     busy = false;
-    // Another conversation was chosen meanwhile.
-    if (wanted !== selectedConversationId) void refresh(false);
-    if (!silent || !showSettings) render(silent);
+    const again = refreshAgain;
+    refreshAgain = false;
+    if (again || change < shownChange) void refresh(again);
+    render(silent);
   }
 }
 
 async function saveConfig(patch) {
-  const wanted = selectedConversationId;
+  const change = ++changes;
+  saving += 1;
+  say();
+  render();
   try {
     const res = await callServerTool({
       name: 'sonar_set_config',
@@ -462,26 +514,42 @@ async function saveConfig(patch) {
         ...(selectedConversationId ? { conversationId: selectedConversationId } : {}),
       },
     });
-    if (wanted !== selectedConversationId) return void refresh(false);
-    if (res?.structuredContent) state = res.structuredContent;
-    // Refused value: say why and put the saved one back in the field.
-    else if (res?.isError && state) state = { ...state, message: res.content?.[0]?.text };
-    render();
+    accept(res, change);
+    // Refused value: say why; the saved one is put back in the field.
+    if (res?.isError) say(res.content?.[0]?.text);
   } catch (err) {
     // Some hosts turn a refusal into a protocol error.
-    if (state) state = { ...state, message: err.message };
+    say(err.message);
+  } finally {
+    saving -= 1;
     render();
   }
 }
 
+settings.addEventListener('change', ({ target: el }) => {
+  el.known = el.value;
+  const { cfg, cfgNum, cfgBool } = el.dataset;
+  if (cfg) void saveConfig({ [cfg]: el.value });
+  // Emptied field: back to the default value.
+  else if (cfgNum) void saveConfig({ [cfgNum]: el.value === '' ? null : Number(el.value) });
+  else if (cfgBool) void saveConfig({ [cfgBool]: el.checked });
+  else {
+    const checked = [...settings.querySelectorAll('[data-seg]:checked')].map((x) => x.dataset.seg);
+    if (checked.length > 0) void saveConfig({ segments: checked.join(',') });
+  }
+});
+
 function wireEvents() {
-  document.getElementById('btn-refresh')?.addEventListener('click', () => void refresh(true));
+  document.getElementById('btn-refresh')?.addEventListener('click', () => { say(); void refresh(true); });
   document.getElementById('btn-settings')?.addEventListener('click', () => {
+    say();
     showSettings = !showSettings;
     render();
   });
   document.getElementById('session-picker')?.addEventListener('change', (e) => {
     selectedConversationId = e.target.value || undefined;
+    shownChange = ++changes;
+    say();
     void refresh(false);
   });
 
@@ -489,28 +557,6 @@ function wireEvents() {
     el.addEventListener('toggle', () => {
       if (el.open) openSecondary.add(el.dataset.group);
       else openSecondary.delete(el.dataset.group);
-    });
-  }
-  for (const el of root.querySelectorAll('[data-cfg]')) {
-    el.addEventListener('change', () => {
-      void saveConfig({ [el.dataset.cfg]: el.value });
-    });
-  }
-  for (const el of root.querySelectorAll('[data-cfg-num]')) {
-    el.addEventListener('change', () => {
-      // Emptied field: back to the default value.
-      void saveConfig({ [el.dataset.cfgNum]: el.value === '' ? null : Number(el.value) });
-    });
-  }
-  for (const el of root.querySelectorAll('[data-cfg-bool]')) {
-    el.addEventListener('change', () => {
-      void saveConfig({ [el.dataset.cfgBool]: el.checked });
-    });
-  }
-  for (const el of root.querySelectorAll('[data-seg]')) {
-    el.addEventListener('change', () => {
-      const checked = [...root.querySelectorAll('[data-seg]')].filter((x) => x.checked).map((x) => x.dataset.seg);
-      if (checked.length > 0) void saveConfig({ segments: checked.join(',') });
     });
   }
 }
@@ -530,14 +576,22 @@ function applyTheme(ctx) {
 const NOTIFICATIONS = {
   'ui/notifications/tool-input': (params) => {
     askedConversationId = params.arguments?.conversationId;
+    askedChange = changes;
     if (!state) render();
   },
   'ui/notifications/tool-result': (result) => {
     if (result.structuredContent) {
+      // A setting saved or a conversation chosen while /sonar was working: only its message is still true.
+      const late = askedChange < changes;
+      askedChange = undefined;
       // /sonar goes back to "Auto", unless it names a conversation.
-      selectedConversationId = askedConversationId;
-      state = result.structuredContent;
+      if (!late) selectedConversationId = askedConversationId;
+      if (!late) accept(result, ++changes);
+      // An old result, shown again by the host when the panel opens.
+      const old = Date.now() - result.structuredContent.now > 60_000;
+      say(old ? undefined : result.structuredContent.message);
       render();
+      if (old || late) void refresh(false);
     }
   },
   'ui/notifications/tool-cancelled': () => {
@@ -611,7 +665,7 @@ async function init() {
   }, 400);
 
   setInterval(() => {
-    if (document.visibilityState === 'visible' && !showSettings) void refresh(false, { silent: true });
+    if (document.visibilityState === 'visible') void refresh(false, { silent: true });
   }, 10_000);
 }
 
