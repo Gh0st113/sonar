@@ -27,11 +27,11 @@ export const BIENTOT_FROID = 0.2;
 
 // Default list-price table ($ per 1M tokens) for optional local cost estimation when the host
 // does not report cost.total_usd directly. Unknown models are intentionally omitted (no guessing).
-// Exact versions only, then a date or an effort at most (Antigravity slugs: `claude-opus-5-5-medium`): the next version, or
+// Exact versions only, after a provider (`models/`) and before a date or an effort at most (Antigravity slugs: `claude-opus-5-5-medium`): the next version, or
 // a variant such as `-tiered`, may have another price.
 // Rates read on 2026-12-22: platform.claude.com/docs/en/about-claude/pricing (cacheWrite = 5-minute write) and
 // aistudio.google.com/docs/pricing (Gemini 2.5: cloud.google.com/model-garden/pricing). Users can override via config.modelPricing.
-const exact = (name) => new RegExp(`${name}(?:[-_@ ]\\d{8})?(?:[-_ ]\\(?thinking\\)?)?(?:[-_ ]\\(?(?:minimal|low|medium|x?high|max)\\)?)?$`, 'i');
+const exact = (name) => new RegExp(`(?:^|[/.])${name}(?:[-_@ ]\\d{8})?(?:[-_ ]\\(?thinking\\)?)?(?:[-_ ]\\(?(?:minimal|low|medium|x?high|max)\\)?)?$`, 'i');
 const claude = (family, version) => exact(`claude[-_ ]?${family}[-_ ]?${version}`);
 const gemini = (name) => exact(`gemini[-_ ]?${name}`);
 export const DEFAULT_PRICING = [

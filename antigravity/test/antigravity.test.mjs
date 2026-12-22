@@ -390,11 +390,13 @@ test('estimateSessionCost: computes list price for matched models and omits unkn
   assert.deepEqual(rates('gemini-2.5-flash'), [0.3, 0.03, 0.3, 2.5]);
   assert.deepEqual(rates('gemini-2.5-pro'), [1.25, 0.125, 1.25, 10]);
 
+  for (const m of ['models/gemini-4-neon', 'anthropic/claude-sonnet-5', 'us.anthropic.claude-sonnet-5']) assert.ok(perM(m) > 0, m);
+
   // Another version or variant may cost something else -> undefined (no fake prices).
   for (const m of [
     'claude-opus-5-7', 'claude-opus-5-55', 'claude-opus-6', 'claude-opus-4-9', 'claude-sonnet-5-7-high', 'claude-sonnet-4-7', 'claude-haiku-5-6',
     'claude-opus-5-6-fast', 'gemini-4-hydrogen-tiered-high', 'gemini-4-argon', 'gemini-5-neon', 'gemini-4-neon-live', 'gemini-3.8-flash',
-    'gemini-3.1-pro-preview', 'gemini-2.5-flash-image',
+    'gemini-3.1-pro-preview', 'gemini-2.5-flash-image', 'tiered-gemini-4-hydrogen-high', 'my-claude-opus-5-6',
   ]) assert.equal(perM(m), undefined, m);
 
   // One model with no price: the total is a minimum, unless that model used nothing.
