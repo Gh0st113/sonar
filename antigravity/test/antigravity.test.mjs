@@ -1301,6 +1301,10 @@ test('settleUsage: a dip under 2 points in the same window is not a drop, anythi
   // The lower counter has not opened the window yet: no reset time. Once the window is over, that is a new one.
   assert.equal(settled(quota('five_hour', 0.6, T0 + H), quota('five_hour', 0)).percentUsed, 0.6);
   assert.equal(settled(quota('five_hour', 0.6, T0 - H), quota('five_hour', 0)).percentUsed, 0);
+  // Or the higher one leaves it out (measured: 7 with no reset time, 6.31 with one, in turn).
+  assert.deepEqual(settled(quota('five_hour', 7), quota('five_hour', 6.31, T0 + H)), quota('five_hour', 7, T0 + H));
+  assert.deepEqual(settled(quota('five_hour', 6.31, T0 + H), quota('five_hour', 7)), quota('five_hour', 7, T0 + H));
+  assert.deepEqual(settled(quota('five_hour', 7), quota('five_hour', 1, T0 + H)), quota('five_hour', 1, T0 + H));
   assert.equal(settled(before, quota('five_hour', 92.2, w)).percentUsed, 92.2);
   for (const prev of [undefined, {}, { groups: 1 }, { groups: [null, { id: 'gemini', quotas: 'x' }] }]) {
     assert.equal(settleUsage({ groups: [{ id: 'gemini', quotas: [before] }] }, prev).groups[0].quotas[0].percentUsed, 92.86);
@@ -1388,6 +1392,12 @@ test('majJournalPools: partial, late and misdated readings; rotation keeps pools
   assert.equal(add(log, line(2, 'gemini', 8, 40)), line(2, 'gemini', 8, 40));
   assert.equal(add(log, line(2, 'gemini', 12, 39.1)), line(2, 'gemini', 12, 40));
   assert.equal(add(log, line(16, 'gemini', 10, 39.1)), line(16, 'gemini', 10, 40, { presence: true }));
+  // One counter without a reset time: one series, in the window the other one names.
+  const bare = (min, pct) => JSON.stringify({ ts: iso(T0 + min * 60_000), source: 'antigravity', pool: 'gemini', five_hour: { pct } });
+  assert.equal(add(log, bare(2, 10.5)), line(2, 'gemini', 10.5));
+  assert.equal(add(log, bare(2, 9.5)), undefined);
+  assert.equal(add(log, bare(2, 0)), bare(2, 0));
+  assert.equal(add(`${bare(0, 7)}\n`, line(2, 'gemini', 6.31)), line(2, 'gemini', 7));
   // Measured with a clock that was ahead: nothing, however often the panel offers it again.
   assert.equal(add(log, line(61, 'gemini', 50, 50)), undefined);
   // A line dated in the future (clock set back) does not stop the log.

@@ -171,13 +171,14 @@ export function parseAgyUsage(raw, fetchedAt = Date.now()) {
   return { groups: separateIds(groups), fetchedAt };
 }
 
-// True when a figure measured at `at` only dipped (see DIP) below the one before it in the same window; a larger drop is a
-// reset. The reset time moves by a minute now and then, and the lower counter may not have opened the window yet (no
-// reset time).
-function onlyDips(used, resetsAt, oldUsed, oldResetsAt, at) {
-  const end = Date.parse(oldResetsAt ?? '');
-  const same = resetsAt ? Math.abs(Date.parse(resetsAt) - end) < H : end > at;
-  return same && used <= oldUsed && oldUsed - used < DIP;
+// A figure measured at `at` ([used, reset time]), given the one before it. In the same window, one that only dipped (see
+// DIP) gives way to it; a larger drop is a reset. The reset time moves by a minute now and then, and one of the two
+// counters may leave it out: the window is then the one the other names, if still open.
+function steady(used, resetsAt, oldUsed, oldResetsAt, at) {
+  const [end, oldEnd] = [Date.parse(resetsAt ?? ''), Date.parse(oldResetsAt ?? '')];
+  const same = resetsAt && oldResetsAt ? Math.abs(end - oldEnd) < H : end > at || oldEnd > at;
+  if (!same || oldUsed - used >= DIP) return [used, resetsAt];
+  return used <= oldUsed ? [oldUsed, oldResetsAt ?? resetsAt] : [used, resetsAt ?? oldResetsAt];
 }
 
 // `next` with each figure that only dipped put back to the one measured before, for a steady display.
@@ -185,8 +186,9 @@ export function settleUsage(next, prev) {
   const before = Array.isArray(prev?.groups) ? prev.groups : [];
   const settle = (q, old) => {
     const p = Array.isArray(old) ? old.find((x) => x?.kind === q.kind && x.id === q.id) : undefined;
-    return p && onlyDips(q.percentUsed, q.resetsAt, p.percentUsed, p.resetsAt, next.fetchedAt)
-      ? { ...q, percentUsed: p.percentUsed, resetsAt: p.resetsAt } : q;
+    if (!p) return q;
+    const [percentUsed, resetsAt] = steady(q.percentUsed, q.resetsAt, p.percentUsed, p.resetsAt, next.fetchedAt);
+    return { ...q, percentUsed, ...(resetsAt ? { resetsAt } : {}) };
   };
   return {
     ...next,
@@ -439,7 +441,9 @@ export function majJournalPools(texte, readings, now = Date.now()) {
     if (!(since > 0) || at > now) return [];
     const r = { ...measured };
     for (const k of WINDOWS) {
-      if (r[k] && p?.[k] && onlyDips(r[k].pct, r[k].resets_at, p[k].pct, p[k].resets_at, at)) r[k] = p[k];
+      if (!r[k] || !p?.[k]) continue;
+      const [pct, resets] = steady(r[k].pct, r[k].resets_at, p[k].pct, p[k].resets_at, at);
+      r[k] = resets ? { pct, resets_at: resets } : { pct };
     }
     if (WINDOWS.some((k) => r[k] && (r[k].pct !== p?.[k]?.pct || r[k].resets_at !== p[k].resets_at))) return [r];
     return since >= PRESENCE_MS ? [{ ...r, presence: true }] : [];
