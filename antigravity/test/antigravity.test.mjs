@@ -1013,7 +1013,8 @@ test('answers hold no local path: internal error, usage error stored by an older
     assert.equal((await failing({ code: 1 })).error, 'agy usage failed (1)');
     assert.equal((await failing({ killed: true })).error, 'agy usage timed out');
 
-    fs.mkdirSync(path.join(dir, 'config.json'));
+    // Held by another process: the save gives up, and says so.
+    fs.writeFileSync(path.join(dir, '.lock'), 'other');
     const res = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sonar_open', arguments: { args: 'hide' } } }, opts);
     assert.equal(res.result.isError, true);
     assert.match(res.result.content[0].text, /^(Setting not saved|Réglage non enregistré)/);
