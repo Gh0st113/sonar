@@ -266,9 +266,9 @@ async function donnees($: EngineInterface) {
   }
   return { d, maintenant }
 }
-async function piedDe($: EngineInterface): Promise<Morceau[]> {
+async function piedDe($: EngineInterface, sansDepot: boolean): Promise<Morceau[]> {
   const { d, maintenant } = await donnees($)
-  return elementsPied(d, maintenant, cfg, { sansCache: await bandeauActif($) })
+  return elementsPied(d, maintenant, cfg, { sansCache: await bandeauActif($), sansDepot })
 }
 async function jaugesDe($: EngineInterface): Promise<Morceau[]> {
   const { d, maintenant } = await donnees($)
@@ -300,12 +300,21 @@ async function rafraichirDepot($: EngineInterface) {
   }
 }
 
+// Git en fond : inutile tant que la session ne s'affiche que sur le bureau, panneau fermé (la branche n'y est pas au pied).
+async function entretenirDepot($: EngineInterface) {
+  const inutile = await sansErreur(async () =>
+    (await $.session.surfaces()).every(s => s === 'desktop') && !(await $.ui.panes()).some(p => p.id === PANNEAU))
+  // Oubliée plutôt que périmée : le panneau ne doit pas montrer la branche d'il y a des heures.
+  if (inutile) await update($, depot, () => null)
+  else await rafraichirDepot($)
+}
+
 function demarrerMinuterie($: EngineInterface) {
   minuterie?.cancel()
   minuterie = $.clock.every(60_000, () => {
     void (async () => {
       await update($, tic, n => n + 1)
-      await rafraichirDepot($)
+      await entretenirDepot($)
     })().catch(() => undefined)
   })
 }
@@ -395,7 +404,7 @@ function bloc(u: Vue, el: Morceau, Svg: ReturnType<typeof svgDe>, colonne = fals
 }
 
 // Bandeau : les jauges côte à côte (elles passent à la ligne si la place manque) ; sur le terminal, une ligne de texte.
-// Branche et coût n'y sont pas : le pied les montre.
+// Branche et coût n'y sont pas : le pied ou l'appli les montre.
 async function bandeau($: EngineInterface, e: RenderInput) {
   const js = (await jaugesDe($)).filter(el => !DANS_LE_PIED.includes(el.cle))
   if (js.length === 0) return undefined
@@ -499,7 +508,7 @@ export const register: Register = (on, options) => {
       demarrerMinuterie($)
       // Lecture du journal de la session à côté : elle ne retarde pas le démarrage.
       void reprendreCache($).catch(() => undefined)
-      await rafraichirDepot($)
+      await entretenirDepot($)
     } catch { /* le sonar ne bloque jamais le démarrage */ }
     return r
   }).catch(($, e, next) => next(e))
@@ -552,7 +561,7 @@ export const register: Register = (on, options) => {
     const r = await next(e)
     if (e.agentId === undefined) {
       // git peut prendre jusqu'à 3 s : on ne fait pas attendre la fin du tour.
-      void rafraichirDepot($).catch(() => undefined)
+      void entretenirDepot($).catch(() => undefined)
     }
     return r
   }).catch(($, e, next) => next(e))
@@ -588,6 +597,9 @@ export const register: Register = (on, options) => {
     if (c.aide) {
       // Le détail complet va dans le panneau ; s'il ne peut pas s'ouvrir, il est écrit ici, une ligne par élément.
       const ouvert = await $.ui.open({ id: PANNEAU, title: 'Sonar' }).then(r => r.isPlaced, () => false)
+      // Le panneau se complète quand git a répondu ; une réponse en texte, elle, l'attend.
+      const git = rafraichirDepot($).catch(() => undefined)
+      if (!ouvert) await git
       const detail = ouvert ? '' : ligne(await jaugesDe($), '\n') || txt.vide
       return { text: `${detail ? `${detail}\n` : ''}${await notes($)}\n${txt.aide}` }
     }
@@ -625,10 +637,10 @@ export const register: Register = (on, options) => {
   // Chaque dessin lit `tic` : la minuterie le fait avancer, ce qui redessine comptes à rebours et cache.
 
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
-    // Le pied, toujours là et court (logique.mjs, elementsPied) : cas normal « 🔥 2,40 $ · ⎇ master ».
+    // Le pied, toujours là et court (logique.mjs, elementsPied) : cas normal « 🔥 2,40 $ », et « · ⎇ master » hors du bureau.
     if (await read($, masque)) return next(e)
     await read($, tic)
-    const pied = await piedDe($)
+    const pied = await piedDe($, e.surface === 'desktop')
     if (pied.length === 0) return next(e)
     // L'appli de bureau ne dessine pas les `modes` ajoutés (essai du 27/10) : on y dessine notre propre arbre,
     // les modes natifs devant, joints comme le moteur le fait.

@@ -2,10 +2,10 @@
 
 *[Version française](README.fr.md)*
 
-**Your Claude usage limits at a glance, in Claude Desktop.** Sonar shows below the prompt where you stand: 5-hour
+**Your Claude usage limits at a glance, in Claude Desktop.** Sonar shows where you stand: 5-hour
 limit, week, cache, session cost and git branch. It uses **no tokens**: it reads figures Claude Code already has.
 
-![Banner: 5h limit in red, week in green, warm cache in blood orange; in the footer, the cost and the branch](docs/bandeau.en.png)
+![Banner: 5h limit in red, week in green, warm cache in blood orange; in the footer, the cost](docs/bandeau.en.png)
 
 *Reconstructed from the mod's own drawing.*
 
@@ -131,13 +131,14 @@ On Linux and macOS:
 
 ### The footer, always there
 
-![Footer: warm cache, session cost, main branch in orange](docs/pied.en.png)
+![Footer: warm cache and session cost](docs/pied.en.png)
 
 Below the prompt, on the right, before the model name:
 - 🔥 the cache is **warm**, ❔ **uncertain** (between 5 min and 1 h while its lifetime is unknown), ❄️ **cold** (the
   next message will cost more); when `/sonar banner` is on, the cache moves to the banner;
 - the session **cost**, at list price;
-- the git **branch**, in orange when it is protected (`main`, `master`…).
+- in the terminal, the git **branch**. Claude Desktop already shows it on the left of the same bar, so sonar does not
+  repeat it there: `/sonar` still gives it, in orange when it is protected (`main`, `master`…).
 
 ### The banner, optional
 

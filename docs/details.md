@@ -11,18 +11,19 @@ the options and how it works inside.
 that is too long with "…"):
 
 ```
-🔥 $2.40 · ⎇ master
+🔥 $2.40               in Claude Desktop
+🔥 $2.40 · ⎇ master    in the terminal
 ```
 
 In this order, separated by "·", each only when known:
 
 1. the cache state stuck to the session cost: 🔥 warm, ❄️ cold (orange, the next response will rewrite the whole cache),
    ❔ uncertain (orange), then the amount; with the banner on, the cache moves there and the footer keeps the amount only;
-2. the branch (`⎇`), shortened: last segment after "/", without a hash suffix, 20 characters at most
-   (`claude/mod-pied-cache-79d924` → `mod-pied-cache`); orange on a protected branch; `detached` for a detached HEAD.
+2. the branch (`⎇`), except in Claude Desktop, which already shows it on the left of the same bar; shortened: last segment after "/", without a hash suffix, 20 characters at most
+   (`claude/mod-pied-cache-79d924` → `mod-pied-cache`); `detached` for a detached HEAD.
 
 The limits (5h, week) are never there, even in alert: they are in the banner, the pane and `/sonar`.
-A single warning colour in the footer, orange, on the value (red is kept for the banner and the pane).
+A single warning colour in the footer, orange, on the value, in Claude Desktop only: the terminal draws it in one colour (red is kept for the banner and the pane).
 
 **The banner** (`/sonar banner`, optional, on top of the footer) above the prompt: one bar per window and for the cache, all the same height,
 each in its own column across the width of the banner (they wrap in a narrow window). For a limit, the bar is
@@ -33,7 +34,7 @@ ahead of pace), even when the end of the bar is spare time. A reading kept from 
 alone, in blue below the thresholds. The cache bar shows the time it has left, in blood orange like "warm", turning blue
 over the last 20 % of its lifetime (soon cold). The bar follows the time actually elapsed; the level allows some slack at
 the start of a window (1 h of 5 h, 1 day of 7). In the terminal, the closest theme colours.
-Branch and cost stay in the footer.
+The cost stays in the footer, and so does the branch in the terminal.
 
 **The pane** (`/sonar`): the full detail, gauges included, with reset times, daily budget, cache hit ratio, branch and
 changed files, cost, a summary line (display mode and cache lifetime) and, when `quotaLog: true`, the usage log file
@@ -76,7 +77,7 @@ Systems: Windows (desktop app and terminal) and Linux (terminal, tried on Ubuntu
 | `5h limit`, reset time | `session.measure` | never, even in alert | as `week` |
 | other limits (e.g. a gateway's `budget`) | `session.measure` | never | absolute thresholds only (no known window length) |
 | `cache` warm (hit ratio, when it goes cold), uncertain, cold | last request of the main thread (`turn.step`, subagents excluded); when a session already under way is opened, its last response read from the session's local transcript (see below) | 1st: the icon, stuck to the cost (🔥 warm, ❄️ cold, ❔ uncertain); in the banner when it is on | warm in blood orange (blue over the last 20 % of its lifetime) in the banner and pane; cold in orange |
-| `branch`, repo, changed files | `$.session.repo()` + `git status` (at most every 5 s, 3 s timeout) | 2nd: `⎇` and the shortened name | orange on a protected branch |
+| `branch`, repo, changed files | `$.session.repo()` + `git status` (at most every 5 s, 3 s timeout), at the start, after each answer and every minute; in Claude Desktop, only when `/sonar` is typed and while its pane is open | 2nd: `⎇` and the shortened name; not in Claude Desktop | orange on a protected branch, in the pane |
 | session `cost` estimate (list price) | `session.measure` | 1st, after the cache icon (`🔥 $2.40`); nothing when 0 (new session, or an old one whose cost the engine did not keep) | — |
 
 The mod shows context nowhere: Claude Code already does.
@@ -120,7 +121,7 @@ without an age and give way to any kept reading.
 | Command | Effect |
 |---|---|
 | `/sonar` | opens the detail pane; answers with what is shown (footer, or footer + banner), cache lifetime and help |
-| `/sonar banner` (`bandeau`) | adds the banner (limits and cache as gauges) above the prompt; the footer keeps cost and branch |
+| `/sonar banner` (`bandeau`) | adds the banner (limits and cache as gauges) above the prompt; the footer keeps the rest |
 | `/sonar banner off` (`bandeau off`) | removes the banner: footer only (default) |
 | `/sonar ttl` | says the current cache lifetime: forced, detected or not known yet |
 | `/sonar ttl 5m` / `1h` / `auto` | prompt cache lifetime; `auto` infers it |

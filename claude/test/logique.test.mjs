@@ -305,6 +305,11 @@ test('pied : icônes du cache, branche raccourcie ; les limites (5 h, semaine) j
   // Bandeau actif : le cache y est, le pied le perd (coût et branche seuls).
   const sansCache = (d, cfg = FR) => ligne(elementsPied(d, T0, cfg, { sansCache: true }), SEP_PIED);
   assert.equal(sansCache(tout), '1,23 $ · ⎇ main');
+  // Bureau : l'appli montre déjà la branche, même protégée ou détachée.
+  const sansDepot = (d, o) => elementsPied(d, T0, FR, { sansDepot: true, ...o }).map((x) => x.valeur).join(' · ');
+  assert.equal(sansDepot(tout), '🔥 1,23 $');
+  assert.equal(sansDepot(tout, { sansCache: true }), '1,23 $');
+  assert.equal(sansDepot({ depot: { nom: 'p', detachee: true, modifies: 0 } }), '');
   assert.equal(sansCache({ ...sans, cache: { a: T0 - 2 * H, lu: 9, ecrit: 1, neuf: 0, modele: 'm' } }), '2,40 $');
   assert.deepEqual(elementsPied({ cache: TOUT.cache, ttlMs: TTL['1h'], modele: 'm' }, T0, FR, { sansCache: true }), []);
   assert.deepEqual(elementsPied({ ...sans, cache: { a: T0 - 2 * H, lu: 9, ecrit: 1, neuf: 0, modele: 'm' } }, T0, FR, { sansCache: true }), [{ cle: 'cout', etiquette: '', valeur: '2,40 $', niveau: 'ok' }]);

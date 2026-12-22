@@ -2,11 +2,11 @@
 
 *[English version](README.md)*
 
-**Vos limites Claude d'un coup d'œil, dans Claude Desktop.** Sonar affiche sous la zone de saisie où vous en êtes :
+**Vos limites Claude d'un coup d'œil, dans Claude Desktop.** Sonar affiche où vous en êtes :
 limite de 5 heures, semaine, cache, coût de la session et branche git. Il ne consomme **aucun token** : il lit des
 chiffres que Claude Code connaît déjà.
 
-![Bandeau : limite 5 h en rouge, semaine en vert, cache chaud en orange sanguin ; au pied, le coût et la branche](docs/bandeau.png)
+![Bandeau : limite 5 h en rouge, semaine en vert, cache chaud en orange sanguin ; au pied, le coût](docs/bandeau.png)
 
 *Rendu reconstitué à partir du dessin du mod.*
 
@@ -132,13 +132,14 @@ Sous Linux et macOS :
 
 ### Le pied, toujours là
 
-![Pied : cache chaud, coût de la session, branche main en orange](docs/pied.png)
+![Pied : cache chaud et coût de la session](docs/pied.png)
 
 Sous la zone de saisie, à droite, devant le nom du modèle :
 - 🔥 le cache est **chaud**, ❔ **incertain** (entre 5 min et 1 h tant que sa durée est inconnue), ❄️ **froid** (le
   prochain message coûtera plus cher) ; quand `/sonar bandeau` est actif, le cache passe dans le bandeau ;
 - le **coût** de la session, au prix catalogue ;
-- la **branche** git, en orange si elle est protégée (`main`, `master`…).
+- dans le terminal, la **branche** git. Claude Desktop la montre déjà à gauche de la même barre, sonar ne l'y répète donc
+  pas : `/sonar` la donne toujours, en orange si elle est protégée (`main`, `master`…).
 
 ### Le bandeau, en option
 
