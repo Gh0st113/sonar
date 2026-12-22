@@ -310,7 +310,10 @@ function renderSettings(s, t) {
   </div>`;
 }
 
-function render() {
+let shown;
+
+// quiet: the page is left alone when nothing changed or while its list is in use, because drawing it again closes that list.
+function render(quiet = false) {
   if (!state) {
     root.innerHTML = `<div class="wrap"><div class="card"><div class="empty">${esc(STRINGS.en.loading)}</div></div></div>`;
     return;
@@ -360,7 +363,7 @@ function render() {
       </div>`
     : '';
 
-  root.innerHTML = `<div class="wrap">
+  const html = `<div class="wrap">
     <div class="header">
       <div class="brand">
         ${renderLogoSvg()}
@@ -420,6 +423,9 @@ function render() {
       <span>${esc(t.updated(fmtTime(state.now, state.clock)))} · ${esc(t.zeroTokens)}</span>
     </div>
   </div>`;
+  if (quiet && (html === shown || (document.activeElement?.id === 'session-picker' && document.hasFocus()))) return;
+  shown = html;
+  root.innerHTML = html;
 
   wireEvents();
 }
@@ -442,7 +448,7 @@ async function refresh(forceRefresh = false, { silent = false } = {}) {
     busy = false;
     // Another conversation was chosen meanwhile.
     if (wanted !== selectedConversationId) void refresh(false);
-    if (!silent || !showSettings) render();
+    if (!silent || !showSettings) render(silent);
   }
 }
 
@@ -606,7 +612,7 @@ async function init() {
 
   setInterval(() => {
     if (document.visibilityState === 'visible' && !showSettings) void refresh(false, { silent: true });
-  }, 30_000);
+  }, 10_000);
 }
 
 void init();

@@ -1841,6 +1841,9 @@ test('panel page: "Auto" says what it follows, a choice stays until Auto or /son
     const sent = [];
     let onMessage;
     let poll;
+    let every;
+    let active;
+    let focused = true;
     const parent = { postMessage: (msg) => sent.push(msg) };
     const control = () => ({ addEventListener(type, fn) { this[type] = fn; } });
     const picker = control();
@@ -1850,10 +1853,11 @@ test('panel page: "Auto" says what it follows, a choice stays until Auto or /son
       window: { parent, innerWidth: 400, addEventListener: (type, fn) => { onMessage = fn; } },
       document: {
         documentElement: { style: {}, getBoundingClientRect: () => ({ height: 1 }) }, body: {}, visibilityState: 'visible',
+        get activeElement() { return active; }, hasFocus: () => focused,
         getElementById: (id) => ({ root, 'session-picker': picker })[id] ?? null,
       },
       requestAnimationFrame: (fn) => fn(), ResizeObserver: class { observe() {} },
-      setTimeout: () => 0, clearTimeout: () => {}, setInterval: (fn) => { poll = fn; },
+      setTimeout: () => 0, clearTimeout: () => {}, setInterval: (fn, ms) => { poll = fn; every = ms; },
     });
     const deliver = async (data) => {
       onMessage({ source: parent, data: { jsonrpc: '2.0', ...data } });
@@ -1911,6 +1915,26 @@ test('panel page: "Auto" says what it follows, a choice stays until Auto or /son
     assert.match(page, /option, optgroup \{ background: Canvas; color: CanvasText; \}/);
     await deliver({ method: 'ui/notifications/tool-result', params: snap('a') });
 
+    // A refresh that changes nothing leaves the page alone: drawing it again would close an open list.
+    root.innerHTML += '<!-- open -->';
+    poll();
+    await answer('a');
+    assert.match(root.innerHTML, /<!-- open -->/);
+    poll();
+    await answer('other');
+    assert.match(root.innerHTML, /model-other/);
+    assert.equal(every, 10_000);
+    // Nor while the list is in use, even when figures change; the focus kept after a click elsewhere in the app does not count.
+    active = { id: 'session-picker' };
+    poll();
+    await answer('later');
+    assert.match(root.innerHTML, /model-other/);
+    focused = false;
+    poll();
+    await answer('later');
+    assert.match(root.innerHTML, /model-later/);
+    active = undefined;
+
     // Back to Auto by hand, then by /sonar; a conversation named in the call is the one shown.
     choose('');
     assert.deepEqual(asked(), { forceRefresh: false });
@@ -1938,5 +1962,62 @@ test('panel page: "Auto" says what it follows, a choice stays until Auto or /son
     await deliver({ id: saving.id, result: snap('a') });
     assert.match(root.innerHTML, /model-b/);
     assert.deepEqual([sent.at(-1).params.name, asked().conversationId], ['sonar_snapshot', 'b']);
+  });
+});
+
+test('Auto: a switch stamps the conversation left and the one opened with the same date, the one saved last is open', async () => {
+  await withTempDir(async (dir) => {
+    const notes = path.join(dir, '.gemini', 'antigravity', 'annotations');
+    const stamp = (id, at, saved) => {
+      const file = path.join(notes, `${id}.pbtxt`);
+      fs.writeFileSync(file, `last_user_view_time:{seconds:${Math.floor(at / 1000)}${at % 1000 ? ` nanos:${(at % 1000) * 1e6}` : ''}}`);
+      fs.utimesSync(file, saved / 1000, saved / 1000);
+    };
+    for (const id of ['a', 'b', 'c']) conversation(dir, id, { written: T0 - J, seen: T0 - H });
+    // [left, opened, date]: switches as Antigravity writes them, two of them within one second.
+    for (const [left, opened, at] of [['a', 'c', 1_022], ['c', 'a', 1_565], ['a', 'b', 2_000], ['b', 'c', 3_592], ['c', 'b', 10_791]]) {
+      stamp(left, T0 + at, T0 + at + 4);
+      stamp(opened, T0 + at, T0 + at + 11);
+      const { session } = await buildLiveSnapshot({ dataDir: dir, homeDir: dir, skipUsageFetch: true, panel: true });
+      assert.equal(session.conversationId, opened, `${left} -> ${opened}`);
+    }
+    // The date comes first: a note saved again for another reason (renamed, pinned) is not a visit.
+    stamp('a', T0 + 5_000, T0 + 60_000);
+    // A note that cannot be examined does not stop the panel.
+    const { statSync } = fs;
+    fs.statSync = (file, ...rest) => {
+      if (String(file).endsWith('.pbtxt')) throw Object.assign(new Error('locked'), { code: 'EPERM' });
+      return statSync(file, ...rest);
+    };
+    try {
+      assert.match((await buildLiveSnapshot({ dataDir: dir, homeDir: dir, skipUsageFetch: true, panel: true })).session.conversationId, /^[bc]$/);
+    } finally {
+      fs.statSync = statSync;
+    }
+    // Milliseconds count.
+    stamp('c', T0 + 10_792, T0 + 10_000);
+    assert.equal((await buildLiveSnapshot({ dataDir: dir, homeDir: dir, skipUsageFetch: true, panel: true })).session.conversationId, 'c');
+  });
+});
+
+test('fetchAgyUsage: after a failure agy is left alone for a minute, unless asked for', async () => {
+  await withTempDir(async (dir) => {
+    let runs = 0;
+    const failing = async () => { runs++; throw Object.assign(new Error('x'), { code: 'ENOENT' }); };
+    const ask = (now, given) => fetchAgyUsage({ dataDir: dir, now, runExec: failing, ...given });
+    const start = Date.now() - 10 * 60_000;
+    const first = await ask(start);
+    assert.deepEqual([runs, first.error], [1, 'agy CLI not found']);
+    const again = await ask(start + 10_000);
+    assert.deepEqual([runs, again.error, again.groups], [1, 'agy CLI not found', []]);
+    await ask(start + 20_000, { force: true });
+    assert.equal(runs, 2);
+    await ask(start + 81_000);
+    assert.equal(runs, 3);
+    // An answer that holds no figure is a failure too.
+    const empty = { runExec: async () => { runs++; return { stdout: '{"status":"SUCCESS"}' }; } };
+    assert.equal((await ask(start + 142_000, empty)).error, 'agy usage failed (unreadable answer)');
+    await ask(start + 152_000, empty);
+    assert.equal(runs, 4);
   });
 });
