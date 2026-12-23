@@ -2,5 +2,5 @@
   "name": "sonar-mods",
   "description": "Sonar: usage limits, prompt cache state, session cost and git branch in Claude Desktop, using no tokens",
   "owner": { "name": "Gh0st113" },
-  "plugins": [{ "name": "sonar", "source": "./claude" }]
+  "plugins": [{ "name": "sonar", "source": "./plugin" }]
 }

@@ -62,10 +62,10 @@ claude plugin update sonar@sonar-mods
 
 ## Antigravity (Desktop & CLI)
 
-Sonar also ships as a native **Antigravity** plugin in [`antigravity/`](antigravity/README.md), sharing the same pace, cache, and git logic. Showing and refreshing the figures uses no tokens; having the plugin installed adds a short fixed text to what the model reads (see the [FAQ](#faq)):
+Sonar also ships as a native **Antigravity** plugin in [`plugin/`](plugin/README.md#antigravity), sharing the same pace, cache, and git logic. Showing and refreshing the figures uses no tokens; having the plugin installed adds a short fixed text to what the model reads (see the [FAQ](#faq)):
 
 - **Antigravity Desktop App**: bundles an **MCP App** (**Side Pane** `+` menu and **Global Sidebar**) with sonar's SVG gauges for both Gemini and Claude/GPT quota pools, live prompt cache countdown and last cache miss (with its cause) from `transcript.jsonl`, git branch, session tokens/cost, `/sonar` skill, and lifecycle hooks (`hooks.json`).
-- **Antigravity CLI (`agy`)**: includes a `statusLine` script (`antigravity/bin/statusline.mjs`) that shows sonar in colour in the CLI status line (with, as an option, a one-line banner of pace gauges), directly below the `agy` prompt.
+- **Antigravity CLI (`agy`)**: includes a `statusLine` script (`plugin/antigravity/bin/statusline.mjs`) that shows sonar in colour in the CLI status line (with, as an option, a one-line banner of pace gauges), directly below the `agy` prompt.
 
 ### Install in Antigravity
 
@@ -85,11 +85,10 @@ agy --version
 **2. Install sonar.**
 
 ```sh
-agy plugin install https://github.com/Gh0st113/sonar/tree/main/antigravity
+agy plugin install https://github.com/Gh0st113/sonar/tree/main/plugin
 ```
 
-Type the address in full: the repository's address alone installs the Claude Desktop mod, which shows nothing in
-Antigravity.
+Up to 0.11.0 this address ended in `/antigravity`: that one no longer works.
 
 **3. Show it.** Open **Sonar** from the Side Pane `+` menu, the left sidebar, or type `/sonar`.
 
@@ -98,7 +97,9 @@ editor.
 - If the file does not exist, create it and paste the whole block for your system.
 - If it already holds settings, keep them: copy only the `"statusLine": { … }` part inside the existing outer braces, with
   a comma between it and its neighbours.
-- If it already has a `statusLine`, replace that one. On Windows, the command given here up to 0.10.1 did not work.
+- If it already has a `statusLine`, replace that one. On Windows, the command given here up to 0.10.1 did not work;
+  the path given up to 0.11.0 (`sonar/bin/…`) still works, but only until a later version removes it, and after an update
+  it comes back only once a session starts or a turn ends.
 
 On Windows:
 
@@ -106,7 +107,7 @@ On Windows:
 {
   "statusLine": {
     "type": "command",
-    "command": "cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/bin/statusline.mjs",
+    "command": "cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/antigravity/bin/statusline.mjs",
     "stack_with_default": true
   }
 }
@@ -118,13 +119,14 @@ On Linux and macOS:
 {
   "statusLine": {
     "type": "command",
-    "command": "node ~/.gemini/config/plugins/sonar/bin/statusline.mjs",
+    "command": "node ~/.gemini/config/plugins/sonar/antigravity/bin/statusline.mjs",
     "stack_with_default": true
   }
 }
 ```
 
-**Update**: run the command of step 2 again, it replaces the installed copy. **Uninstall**:
+**Update**: run the command of step 2 again, it replaces the installed copy, then restart Antigravity: until then, an open
+window or `agy` session may still look for the old files. **Uninstall**:
 `agy plugin uninstall sonar`.
 
 ## What you see
@@ -182,7 +184,7 @@ Close it with its cross.
 In Claude, that is normal before the first answer: Claude Code has not measured anything yet. If nothing appears after an
 answer, type `/reload-plugins`. The mod works in sessions on your computer, not in cloud sessions.
 
-In Antigravity, open **Sonar** from the Side Pane `+` menu. Right after an install, restart Antigravity.
+In Antigravity, open **Sonar** from the Side Pane `+` menu. Right after an install or an update, restart Antigravity.
 </details>
 
 <details>

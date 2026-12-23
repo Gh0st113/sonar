@@ -37,4 +37,4 @@ jobs:
       - name: Installer Claude Code (version épinglée)
         run: npm install -g @anthropic-ai/claude-code@2.1.356
       - name: Tests du mod dans Claude Code (sans connexion)
-        run: claude plugin test claude
+        run: claude plugin test plugin

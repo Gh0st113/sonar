@@ -19,7 +19,7 @@ export function isMainModule(metaUrl) {
 
 import {
   cheminArchive, langueHote, lireConfig, lireStatut, localeSysteme, nomDepot,
-} from './logique.mjs';
+} from '../../core/logique.mjs';
 import {
   buildSonarView, detectModelGroup, estimateSessionCost, isQuotaLogText, majJournalPools, own, parseAgyTranscript, parseAgyUsage, poolReadings,
   resolveAgyQuotaLogPath, selectActiveGroup, settleUsage,
@@ -206,7 +206,7 @@ function ensureDir(dirPath) {
   } catch { /* ignore */ }
 }
 
-function readTextFile(filePath) {
+export function readTextFile(filePath) {
   try {
     return fs.readFileSync(filePath, 'utf8');
   } catch {
@@ -222,7 +222,7 @@ export function readJsonFile(filePath, fallback) {
   }
 }
 
-function writeFileAtomic(filePath, content) {
+export function writeFileAtomic(filePath, content) {
   ensureDir(path.dirname(filePath));
   const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, content, { mode: 0o600 });

@@ -1,6 +1,27 @@
-# Sonar for Antigravity
+# Sonar
 
 *[Version française](README.fr.md)*
+
+Usage limits, prompt cache state, session cost and git branch, in **Claude Desktop** (Code tab), **Claude Code** in the
+terminal, and **Antigravity** (Desktop and CLI). This folder is the plugin for both apps.
+
+## Claude
+
+- **Footer**: cache state and session cost below the prompt, with the git branch in the terminal.
+- **Banner** (off by default): `/sonar banner` adds one bar per limit and one for the cache, above the prompt.
+- **Details**: `/sonar` opens a pane with reset times, daily budget, cache, branch and cost.
+
+It reads figures Claude Code already has and runs `git status`: nothing is sent to the model.
+
+```sh
+claude plugin marketplace add Gh0st113/sonar
+claude plugin install sonar@sonar-mods
+```
+
+**Requirements, update, commands**: see the [main README](https://github.com/Gh0st113/sonar#readme). **Options, data
+sources**: see [docs/details.md](https://github.com/Gh0st113/sonar/blob/main/docs/details.md).
+
+## Antigravity
 
 Usage limits pace (5h and weekly), prompt cache state, git branch and session cost for **Antigravity Desktop** and the
 **Antigravity CLI (`agy`)**.
@@ -18,9 +39,9 @@ Usage limits pace (5h and weekly), prompt cache state, git branch and session co
 [Install in Antigravity](https://github.com/Gh0st113/sonar#install-in-antigravity) in the main README.
 
 **How it works, data sources, token use**: see
-[docs/details.md](https://github.com/Gh0st113/sonar/blob/main/docs/details.md#antigravity-plugin-antigravity).
+[docs/details.md](https://github.com/Gh0st113/sonar/blob/main/docs/details.md#antigravity-plugin).
 
-## Commands
+### Commands
 
 | Type | To |
 |---|---|

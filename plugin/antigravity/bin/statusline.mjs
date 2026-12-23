@@ -9,7 +9,7 @@ import {
   buildSonarView, estimateSessionCost, parseAgyTranscript, parseStatusLineQuota,
   renderAnsiStatusLine, selectActiveGroup,
 } from '../lib/agy-data.mjs';
-import { lireConfig } from '../lib/logique.mjs';
+import { lireConfig } from '../../core/logique.mjs';
 import {
   USAGE_FILE, detectHostLocale, findTranscriptBySessionId, getDataDir, getGitRepoInfo, isMainModule,
   keepReadings, loadState, loadUserConfig, measureInBackground, readTranscriptFile, saveState,
@@ -86,7 +86,7 @@ export async function renderFromStatusLinePayload(payload, {
   return renderAnsiStatusLine(view, { color });
 }
 
-if (isMainModule(import.meta.url)) {
+export async function main() {
   try {
     const raw = await readStdin();
     const payload = raw.trim() ? JSON.parse(raw) : {};
@@ -94,3 +94,5 @@ if (isMainModule(import.meta.url)) {
     if (out) process.stdout.write(out + '\n');
   } catch { /* never crash statusLine */ }
 }
+
+if (isMainModule(import.meta.url)) await main();

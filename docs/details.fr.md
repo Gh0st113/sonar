@@ -170,32 +170,32 @@ les tendances et les coûts.
 
 ## Fonctionnement
 
-Un plugin Claude Code en **TypeScript/JSX** (`claude/hooks/register.tsx`), chargé tel quel par le moteur : ni npm, ni build.
+Un plugin Claude Code en **TypeScript/JSX** (`plugin/claude/register.tsx`), chargé tel quel par le moteur : ni npm, ni build.
 
 - **Données** : le mod s'abonne aux événements du moteur — `session.measure` (quotas, coût) et `turn.step` (usage du
   cache de chaque requête) — et garde les derniers chiffres dans des `atom()`.
 - **Affichage** : des crochets `ui.render` sur les emplacements de l'appli — `SessionMode` (pied), `AbovePrompt` (bandeau),
   `Pane` (panneau) — renvoient du JSX avec les composants fournis par l'appli (`Box`, `Text`, `Svg` pour les jauges).
   Dans le terminal, pas de `Svg` : le même contenu sort en texte.
-- **Logique pure** (rythme, seuils, textes) dans `claude/hooks/logique.mjs`, testée à part.
+- **Logique pure** (rythme, seuils, textes) dans `plugin/core/logique.mjs`, partagée avec le plugin Antigravity et testée à part.
 
 ## Tests
 
 ```sh
 npm test
-claude plugin validate ./claude
-claude plugin test ./claude
-agy plugin validate antigravity --strict
+claude plugin validate ./plugin
+claude plugin test ./plugin
+agy plugin validate plugin --strict
 ```
 
 `npm test` lance les tests de la logique du mod Claude et ceux du plugin Antigravity. GitHub Actions le lance, ainsi que
 `claude plugin test`, à chaque pull request et à chaque push sur `main`.
 
-## Plugin Antigravity (`antigravity/`)
+## Plugin Antigravity
 
-L'appli de bureau Antigravity n'offre pas d'emplacements JSX sous ou au-dessus de la zone de saisie ; le portage adapte sonar aux mécanismes natifs d'Antigravity en réutilisant `logique.mjs` tel quel (vérifié octet par octet par un test de parité) :
+L'appli de bureau Antigravity n'offre pas d'emplacements JSX sous ou au-dessus de la zone de saisie ; le portage adapte sonar aux mécanismes natifs d'Antigravity en partageant `plugin/core/logique.mjs` avec le mod Claude. Les fichiers nommés ci-dessous sont dans `plugin/antigravity/`, sauf `hooks.json`, qu'Antigravity ne lit que dans `plugin/` :
 
-- **MCP App (`bin/mcp-server.mjs` + `ui/app.js`, `ui/styles.css`)** : serveur MCP stdio en Node.js sans dépendance, exposant un seul outil visible du modèle (`sonar_open`, monté dans `aux_pane` et `global`) ainsi que deux outils réservés à l'interface (`sonar_snapshot`, `sonar_set_config`) afin que le tableau de bord s'actualise et enregistre ses réglages à zéro token. L'interface est en source simple, sans npm ni build : le serveur insère le script et la feuille de style dans une seule page HTML compatible CSP à chaque ouverture du panneau, et le script parle lui-même le protocole MCP Apps. Le numéro de version vient du seul `plugin.json`.
+- **MCP App (`bin/mcp-server.mjs` + `ui/app.js`, `ui/styles.css`)** : serveur MCP stdio en Node.js sans dépendance, exposant un seul outil visible du modèle (`sonar_open`, monté dans `aux_pane` et `global`) ainsi que deux outils réservés à l'interface (`sonar_snapshot`, `sonar_set_config`) afin que le tableau de bord s'actualise et enregistre ses réglages à zéro token. L'interface est en source simple, sans npm ni build : le serveur insère le script et la feuille de style dans une seule page HTML compatible CSP à chaque ouverture du panneau, et le script parle lui-même le protocole MCP Apps. Le numéro de version vient du seul `plugin/.antigravity-plugin/plugin.json`.
 - **Ce que lit le modèle** : la fiche de `sonar_open` et l'en-tête du skill `/sonar`, environ 700 caractères en tout (180 tokens selon une estimation ; ce qu'Antigravity envoie vraiment n'a pas été mesuré). La liste des commandes est dans le corps du skill, lu seulement quand il sert, et une commande inconnue la reçoit en réponse.
 - **Conversation affichée** : Antigravity ne dit pas au panneau quelle conversation est ouverte ; la liste commence donc par **Auto**, qui indique celle qu'il suit. Auto prend la dernière conversation que vous avez regardée dans Antigravity Desktop, sauf les archivées, et se met à jour en 10 secondes environ tant que le panneau est visible. La date vient des fichiers `annotations` d'Antigravity, un format non documenté : sonar en lit la date et l'indication d'archivage, ne garde ni n'affiche jamais le titre rangé à côté, et se rabat sans date sur la dernière conversation Desktop écrite, sous-agents exclus, puis sur le terminal. Une conversation choisie à la main reste affichée jusqu'à ce que vous repreniez Auto, tapiez `/sonar` dans Desktop ou rouvriez le panneau. Sous Auto viennent les 8 dernières conversations Desktop que sonar a vues tourner, puis les 3 dernières du terminal, où rien ne distingue un `agy -p` d'une session interactive. Tapé comme commande, `/sonar` répond pour la conversation du dossier courant, ou pour la plus récente quand Desktop et le terminal y travaillent tous les deux.
 - **Réglages et messages** : chaque réglage est enregistré dès que vous quittez son champ. Les chiffres au-dessus continuent de se mettre à jour sans toucher au champ que vous remplissez, et une valeur refusée laisse la place à celle enregistrée, avec la raison en haut. Ce message, comme la réponse à une commande `/sonar`, reste une minute, ou jusqu'à ce que vous actualisiez, changiez un réglage ou de conversation, ou ouvriez ou fermiez Réglages. Activer le bandeau réaffiche aussi une ligne d'état masquée par `/sonar masquer`.
@@ -221,7 +221,7 @@ elle était installée, téléchargez le dépôt à son dernier état ([commit `
 
 Les images de `docs/` sont des rendus reconstitués, pas des captures d'écran : `docs/captures/captures.html` redessine
 le bandeau, le pied, les états d'une barre et le panneau avec les mêmes couleurs et proportions que le mod
-(`svgJauge` dans `claude/hooks/register.tsx`). Une vue par ancre (`#bandeau-fr`, `#pied-en`, `#barres-fr`,
+(`svgJauge` dans `plugin/claude/register.tsx`). Une vue par ancre (`#bandeau-fr`, `#pied-en`, `#barres-fr`,
 `#panneau-en`…), capturée par Edge sans fenêtre, par exemple :
 
 ```powershell
