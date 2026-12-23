@@ -167,32 +167,32 @@ dependencies) reads this JSONL file alongside Claude Code session logs to chart 
 
 ## How it works
 
-A Claude Code plugin in **TypeScript/JSX** (`claude/hooks/register.tsx`), loaded as is by the engine: no npm, no build.
+A Claude Code plugin in **TypeScript/JSX** (`plugin/claude/register.tsx`), loaded as is by the engine: no npm, no build.
 
 - **Data**: the mod subscribes to engine events — `session.measure` (limits, cost) and `turn.step` (cache usage of each
   request) — and keeps the latest figures in `atom()`s.
 - **Display**: `ui.render` hooks on the app's slots — `SessionMode` (footer), `AbovePrompt` (banner), `Pane` (pane) —
   return JSX built from components the app provides (`Box`, `Text`, `Svg` for the gauges). In the terminal there is no
   `Svg`: the same content comes out as text.
-- **Pure logic** (pace, thresholds, texts) in `claude/hooks/logique.mjs`, tested on its own.
+- **Pure logic** (pace, thresholds, texts) in `plugin/core/logique.mjs`, shared with the Antigravity plugin and tested on its own.
 
 ## Tests
 
 ```sh
 npm test
-claude plugin validate ./claude
-claude plugin test ./claude
-agy plugin validate antigravity --strict
+claude plugin validate ./plugin
+claude plugin test ./plugin
+agy plugin validate plugin --strict
 ```
 
 `npm test` runs the Claude mod logic tests and the Antigravity plugin tests. GitHub Actions runs it, and
 `claude plugin test`, on every pull request and every push to `main`.
 
-## Antigravity plugin (`antigravity/`)
+## Antigravity plugin
 
-Antigravity does not expose prompt footer / above-prompt JSX slots in the desktop app, so the Antigravity port adapts sonar to Antigravity's native primitives while reusing `logique.mjs` unchanged (kept in sync by a byte-for-byte parity test):
+Antigravity does not expose prompt footer / above-prompt JSX slots in the desktop app, so the Antigravity port adapts sonar to Antigravity's native primitives while sharing `plugin/core/logique.mjs` with the Claude mod. The files named below are in `plugin/antigravity/`, except `hooks.json`, which Antigravity reads in `plugin/` only:
 
-- **MCP App (`bin/mcp-server.mjs` + `ui/app.js`, `ui/styles.css`)**: zero-dependency Node.js stdio MCP server exposing one model-visible tool (`sonar_open`, mounted on both `aux_pane` and `global` entrypoints) plus two app-only tools (`sonar_snapshot`, `sonar_set_config`) so the dashboard auto-refreshes and persists settings with zero model tokens. The UI is plain source with no npm and no build: the server inlines the script and the stylesheet into a single CSP-clean HTML page each time the panel opens, and the script speaks the MCP Apps protocol itself. The version comes from `plugin.json` alone.
+- **MCP App (`bin/mcp-server.mjs` + `ui/app.js`, `ui/styles.css`)**: zero-dependency Node.js stdio MCP server exposing one model-visible tool (`sonar_open`, mounted on both `aux_pane` and `global` entrypoints) plus two app-only tools (`sonar_snapshot`, `sonar_set_config`) so the dashboard auto-refreshes and persists settings with zero model tokens. The UI is plain source with no npm and no build: the server inlines the script and the stylesheet into a single CSP-clean HTML page each time the panel opens, and the script speaks the MCP Apps protocol itself. The version comes from `plugin/.antigravity-plugin/plugin.json` alone.
 - **What the model reads**: the sheet of `sonar_open` and the header of the `/sonar` skill, about 700 characters in all (180 tokens by estimate; what Antigravity really sends was not measured). The list of commands is in the body of the skill, read only when it is used, and an unknown command is answered with it.
 - **Conversation shown**: Antigravity does not tell a panel which conversation is open, so the list starts with **Auto**, which names the one it follows. Auto takes the conversation you looked at last in Antigravity Desktop, archived ones aside, and catches up in about 10 seconds while the panel is visible. The date comes from Antigravity's own `annotations` files, an undocumented format: sonar reads the date and the archived flag, never keeps or shows the title stored beside them, and without a date falls back on the Desktop conversation written last, sub-agents left out, then on the terminal. A conversation picked by hand stays until you pick Auto again, type `/sonar` in Desktop or reopen the panel. Below Auto come the last 8 Desktop conversations sonar has seen running, then the last 3 from the terminal, where `agy -p` runs cannot be told from interactive sessions. Typed as a command, `/sonar` answers for the conversation in the current folder, or for the latest one when Desktop and the terminal both work there.
 - **Settings and messages**: each setting is saved as soon as you leave its field. The figures above go on updating without touching the field you are typing in, and a refused value gives way to the saved one, with the reason at the top. That message, like the answer to a `/sonar` command, stays for a minute, or until you refresh, change a setting or the conversation, or open or close Settings. Turning the banner on also brings back a status line hidden by `/sonar hide`.
@@ -218,7 +218,7 @@ installed, download the repository at its last state ([commit `c86aecb`](https:/
 
 The images in `docs/` are reconstructed renders, not screenshots: `docs/captures/captures.html` redraws the banner,
 the footer, the states of a bar and the pane with the mod's own colours and proportions (`svgJauge` in
-`claude/hooks/register.tsx`). One view per anchor (`#bandeau-fr`, `#pied-en`, `#barres-fr`, `#panneau-en`…),
+`plugin/claude/register.tsx`). One view per anchor (`#bandeau-fr`, `#pied-en`, `#barres-fr`, `#panneau-en`…),
 captured by headless Edge, for example:
 
 ```powershell

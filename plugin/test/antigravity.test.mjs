@@ -1,5 +1,5 @@
 // Tests for the Antigravity Sonar plugin (parsers, gauges, ANSI statusLine, hooks, MCP App server).
-// Run: node --test antigravity/test/antigravity.test.mjs
+// Run: node --test plugin/test/antigravity.test.mjs
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,21 +13,21 @@ import {
   TEINTES, buildSonarView, detectModelGroup, estimateSessionCost, gaugeColor,
   inferAgyTtl, majJournalPools, parseAgyCommand, parseAgyTranscript, parseAgyUsage,
   parseStatusLineQuota, poolReadings, renderAnsiStatusLine, resolveAgyQuotaLogPath, selectActiveGroup, settleUsage,
-} from '../lib/agy-data.mjs';
-import { lireConfig, TAILLE_MAX_JOURNAL } from '../lib/logique.mjs';
-import { isSafeLogPath } from '../lib/settings.mjs';
+} from '../antigravity/lib/agy-data.mjs';
+import { lireConfig, TAILLE_MAX_JOURNAL } from '../core/logique.mjs';
+import { isSafeLogPath } from '../antigravity/lib/settings.mjs';
 import {
   USAGE_FILE, buildLiveSnapshot, detectHostLocale, fetchAgyUsage, getGitRepoInfo, loadSessions, loadState, loadUserConfig, measureInBackground, persistQuotaReadings,
   readQuotaLogHistory, saveState,
   saveUserConfig, setLockWait, withLock,
-} from '../lib/runtime.mjs';
-import { processHookPayload } from '../bin/hook.mjs';
-import { renderFromStatusLinePayload } from '../bin/statusline.mjs';
-import { handleRpcMessage, RESOURCES, TOOLS } from '../bin/mcp-server.mjs';
+} from '../antigravity/lib/runtime.mjs';
+import { processHookPayload } from '../antigravity/bin/hook.mjs';
+import { renderFromStatusLinePayload } from '../antigravity/bin/statusline.mjs';
+import { handleRpcMessage, RESOURCES, TOOLS } from '../antigravity/bin/mcp-server.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
-const MANIFEST = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'antigravity/plugin.json'), 'utf8'));
+const MANIFEST = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin/.antigravity-plugin/plugin.json'), 'utf8'));
 const H = 3_600_000;
 const J = 24 * H;
 const T0 = Date.parse('2026-12-08T13:00:00Z');
@@ -51,14 +51,6 @@ function withTempDir(fn) {
     // and only the async version retries on that error.
     .finally(() => fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5 }));
 }
-
-test('parity: antigravity/lib/logique.mjs matches claude/hooks/logique.mjs byte-for-byte', () => {
-  const modLogique = path.join(REPO_ROOT, 'claude/hooks/logique.mjs');
-  const agyLogique = path.join(REPO_ROOT, 'antigravity/lib/logique.mjs');
-  if (fs.existsSync(modLogique)) {
-    assert.equal(fs.readFileSync(agyLogique, 'utf8'), fs.readFileSync(modLogique, 'utf8'));
-  }
-});
 
 test('parseAgyUsage: parses real agy usage --json output and filters 1970 epoch unused reset_time', () => {
   const raw = JSON.stringify({
@@ -873,8 +865,8 @@ test('mcp-server.mjs stdio smoke test (including through symlink): answers initi
   await withTempDir(async (dir) => {
     const linkDir = path.join(dir, 'linked-plugin');
     // A junction needs neither Developer Mode nor admin rights on Windows.
-    fs.symlinkSync(path.join(REPO_ROOT, 'antigravity'), linkDir, process.platform === 'win32' ? 'junction' : 'dir');
-    const serverPath = path.join(linkDir, 'bin/mcp-server.mjs');
+    fs.symlinkSync(path.join(REPO_ROOT, 'plugin'), linkDir, process.platform === 'win32' ? 'junction' : 'dir');
+    const serverPath = path.join(linkDir, 'antigravity/bin/mcp-server.mjs');
     const dataDir = path.join(dir, 'data');
     const child = spawn(process.execPath, [serverPath, `--data-dir=${dataDir}`], {
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -1229,14 +1221,14 @@ test('git is never taken from the workspace folder (Windows looks there first)',
     assert.equal(run('git', ['init', '-q', '-b', 'main']).status, 0);
     // A harmless Windows program under git's name: it knows none of git's options, so no branch would come back.
     if (process.platform === 'win32') fs.copyFileSync(path.join(process.env.SystemRoot, 'System32', 'whoami.exe'), path.join(dir, 'git.exe'));
-    const url = pathToFileURL(path.join(REPO_ROOT, 'antigravity/lib/runtime.mjs')).href;
+    const url = pathToFileURL(path.join(REPO_ROOT, 'plugin/antigravity/lib/runtime.mjs')).href;
     const child = run(process.execPath, ['--input-type=module', '-e', `import { getGitRepoInfo } from '${url}'; console.log((await getGitRepoInfo(process.cwd()))?.branche);`]);
     assert.equal(child.stdout.trim(), 'main', child.stderr);
   });
 });
 
 // Runs code in its own process, with `home` as the user's folder: getDataDir() reads the real one otherwise.
-const RUNTIME_URL = pathToFileURL(path.join(REPO_ROOT, 'antigravity/lib/runtime.mjs')).href;
+const RUNTIME_URL = pathToFileURL(path.join(REPO_ROOT, 'plugin/antigravity/lib/runtime.mjs')).href;
 function inProcess(home, code, args = [], env = {}) {
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['SONAR_DATA_DIR', 'PLUGIN_DATA'].includes(k)));
   const child = spawn(process.execPath, ['--input-type=module', '-e', `import * as rt from '${RUNTIME_URL}'; const out = await (async () => { ${code} })(); console.log(JSON.stringify(out ?? null));`, '--', ...args],
@@ -1260,8 +1252,8 @@ test('data folder: Desktop and CLI share ~/.gemini/sonar whatever the host passe
     assert.deepEqual(await Promise.all([dir([`--data-dir=${own}`]), dir(['--data-dir', own]), dir([], { SONAR_DATA_DIR: own })]), [own, own, own]);
     assert.equal(fs.existsSync(path.join(shared, '.data-dir')), false);
     // The host starts the panel server with no folder of its own.
-    const mcp = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'antigravity/mcp_config.json'), 'utf8'));
-    assert.deepEqual(mcp.mcpServers.telemetry.args, ['${PLUGIN_ROOT}/bin/mcp-server.mjs']);
+    const mcp = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin/mcp_config.json'), 'utf8'));
+    assert.deepEqual(mcp.mcpServers.telemetry.args, ['${PLUGIN_ROOT}/antigravity/bin/mcp-server.mjs']);
   });
 });
 
@@ -1398,7 +1390,7 @@ test('takeover: an old file that cannot be read now postpones it, and no setting
     // Present but unreadable: a folder under that name.
     fs.mkdirSync(path.join(d, 'config.json'));
     assert.deepEqual(await inProcess(home, "try { rt.saveUserConfig({ clock: '12h' }); } catch (err) { return err.code; }"), 'EOLDDATA');
-    const mcp = pathToFileURL(path.join(REPO_ROOT, 'antigravity/bin/mcp-server.mjs')).href;
+    const mcp = pathToFileURL(path.join(REPO_ROOT, 'plugin/antigravity/bin/mcp-server.mjs')).href;
     const said = await inProcess(home, `const { handleRpcMessage } = await import('${mcp}');
       return (await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sonar_open', arguments: { args: 'lang en' } } }, { skipUsageFetch: true })).result;`);
     assert.equal(said.isError, true);
@@ -1686,7 +1678,7 @@ test('refresh-usage.mjs: measures even with a fresh cache, and logs every pool',
     fs.writeFileSync(path.join(dir, 'usage'), `console.log(${JSON.stringify(JSON.stringify({ data: { groups } }))})`);
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ quotaLog: true }));
     saveState({ usage: { fetchedAt: now, groups: [{ id: 'gemini', quotas: [quota('five_hour', 1, now + H)] }] } }, dir, USAGE_FILE);
-    const r = spawnSync(process.execPath, [path.join(REPO_ROOT, 'antigravity/bin/refresh-usage.mjs'), `--data-dir=${dir}`], {
+    const r = spawnSync(process.execPath, [path.join(REPO_ROOT, 'plugin/antigravity/bin/refresh-usage.mjs'), `--data-dir=${dir}`], {
       cwd: dir, encoding: 'utf8', env: { ...process.env, SONAR_AGY_BIN: process.execPath },
     });
     assert.equal(r.status, 0, r.stderr);
@@ -2405,18 +2397,37 @@ test('quota log: when the full log cannot be replaced, no archive is left behind
   });
 });
 
+test('status line: the hook brings back the path used up to 0.11.0, only in the installed copy', async () => {
+  await withTempDir(async (dir) => {
+    const installed = path.join(dir, '.gemini/config/plugins/sonar');
+    for (const part of ['antigravity/bin', 'antigravity/lib', 'core']) fs.cpSync(path.join(REPO_ROOT, 'plugin', part), path.join(installed, part), { recursive: true });
+    const run = (root, file) => spawnSync(process.execPath, [path.join(root, file)], {
+      input: JSON.stringify({ session_id: 's', cost: { total_usd: 0.42 } }), encoding: 'utf8',
+      env: { ...process.env, HOME: dir, USERPROFILE: dir, SONAR_DATA_DIR: dir },
+    });
+    // claude.ai refuses a plugin with a bin/ at its root: a checkout must not get one.
+    assert.equal(run(path.join(REPO_ROOT, 'plugin'), 'antigravity/bin/hook.mjs').stdout, '{}\n');
+    assert.equal(fs.existsSync(path.join(REPO_ROOT, 'plugin/bin')), false);
+    // Twice: the file already there is not an error.
+    for (let i = 0; i < 2; i++) assert.equal(run(installed, 'antigravity/bin/hook.mjs').stdout, '{}\n');
+    const [now, before] = ['antigravity/bin/statusline.mjs', 'bin/statusline.mjs'].map((file) => run(installed, file));
+    assert.match(now.stdout, /0[.,]42/, now.stderr);
+    assert.equal(before.stdout, now.stdout, before.stderr);
+  });
+});
+
 test('version: both plugins carry the same one', () => {
-  const claude = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'claude/.claude-plugin/plugin.json'), 'utf8'));
+  const claude = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin/.claude-plugin/plugin.json'), 'utf8'));
   assert.equal(MANIFEST.version, claude.version);
 });
 
 test('version: plugin.json is the only place to change', async () => {
   await withTempDir(async (dir) => {
-    const copy = path.join(dir, 'antigravity');
-    for (const part of ['bin', 'lib', 'ui']) fs.cpSync(path.join(REPO_ROOT, 'antigravity', part), path.join(copy, part), { recursive: true });
+    const copy = path.join(dir, 'plugin');
+    for (const part of ['.antigravity-plugin', 'antigravity', 'core']) fs.cpSync(path.join(REPO_ROOT, 'plugin', part), path.join(copy, part), { recursive: true });
     // A byte order mark, which some editors add, changes nothing.
-    fs.writeFileSync(path.join(copy, 'plugin.json'), `\uFEFF${JSON.stringify({ ...MANIFEST, version: '9.8.7' })}`);
-    const server = await import(pathToFileURL(path.join(copy, 'bin/mcp-server.mjs')).href);
+    fs.writeFileSync(path.join(copy, '.antigravity-plugin/plugin.json'), `\uFEFF${JSON.stringify({ ...MANIFEST, version: '9.8.7' })}`);
+    const server = await import(pathToFileURL(path.join(copy, 'antigravity/bin/mcp-server.mjs')).href);
     const ask = async (method, params) => (await server.handleRpcMessage({ jsonrpc: '2.0', id: 1, method, params }, { dataDir: dir, homeDir: dir, skipUsageFetch: true })).result;
     assert.equal((await ask('initialize', {})).serverInfo.version, '9.8.7');
     const sent = [];
@@ -2428,8 +2439,8 @@ test('version: plugin.json is the only place to change', async () => {
     });
     assert.equal(sent[0].params.appInfo.version, '9.8.7');
     // Without it, the server still starts.
-    fs.rmSync(path.join(copy, 'plugin.json'));
-    const bare = await import(`${pathToFileURL(path.join(copy, 'bin/mcp-server.mjs')).href}?bare`);
+    fs.rmSync(path.join(copy, '.antigravity-plugin/plugin.json'));
+    const bare = await import(`${pathToFileURL(path.join(copy, 'antigravity/bin/mcp-server.mjs')).href}?bare`);
     assert.equal((await bare.handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, { dataDir: dir, homeDir: dir })).result.serverInfo.version, '0');
   });
 });
@@ -2486,7 +2497,7 @@ test('SONAR_AGY_BIN naming a .cmd or .bat file: the error says what to change', 
 test('text sent to the model with every request: short, and the skill header names what can be set', () => {
   const seen = TOOLS.filter((t) => !t._meta.ui.visibility).map(({ _meta, ...sheet }) => sheet);
   assert.deepEqual(seen.map((t) => t.name), ['sonar_open']);
-  const [, header, body] = fs.readFileSync(path.join(REPO_ROOT, 'antigravity/skills/sonar/SKILL.md'), 'utf8').replaceAll('\r', '').split('---\n');
+  const [, header, body] = fs.readFileSync(path.join(REPO_ROOT, 'plugin/antigravity/skills/sonar/SKILL.md'), 'utf8').replaceAll('\r', '').split('---\n');
   assert.ok(JSON.stringify(seen[0]).length + header.length <= 750, 'it was 1,216 characters in 0.10.1');
   for (const topic of ['banner', 'cache lifetime', 'language', 'clock', 'quota log']) assert.ok(header.replace(/\s+/g, ' ').includes(topic), topic);
   // The commands themselves are in the body.
@@ -2595,13 +2606,19 @@ test('Antigravity has no footer: no text shown there names one, the banner is in
     collect([TOOLS, RESOURCES]);
     // Every word of the panel, whatever its state, and what the main READMEs say of the CLI.
     const read = (file) => fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
-    seen.push(/^const STRINGS = [^]*?^};/m.exec(read('antigravity/ui/app.js'))[0]);
+    seen.push(/^const STRINGS = [^]*?^};/m.exec(read('plugin/antigravity/ui/app.js'))[0]);
     for (const file of ['README.md', 'README.fr.md']) {
       const lines = read(file).split('\n').filter((l) => l.includes('Antigravity CLI'));
       assert.ok(lines.length > 0, file);
       seen.push(...lines);
     }
-    for (const file of ['plugin.json', 'skills/sonar/SKILL.md', 'README.md', 'README.fr.md']) seen.push(read(`antigravity/${file}`));
+    for (const file of ['.antigravity-plugin/plugin.json', 'antigravity/skills/sonar/SKILL.md']) seen.push(read(`plugin/${file}`));
+    // The plugin's own README also covers Claude, which has a footer.
+    for (const file of ['README.md', 'README.fr.md']) {
+      const part = read(`plugin/${file}`).replaceAll('\r', '').split('\n## Antigravity\n')[1];
+      assert.ok(part, file);
+      seen.push(part);
+    }
     assert.deepEqual(seen.filter((s) => /\b(pied|footer)/i.test(s)), []);
 
     assert.deepEqual(said.fr.banner, ["Bandeau activé dans la barre d'état du CLI.", 'Bandeau du CLI activé, durée du cache inconnue.']);

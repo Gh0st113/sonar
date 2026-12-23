@@ -3,15 +3,15 @@
 // Ne répète pas ce que Claude Code affiche déjà (contexte, % des 5 h) : le pied ne garde que l'essentiel,
 // le bandeau (option) et le panneau de /sonar montrent le détail en jauges.
 // Rien de propre à un abonnement : un chiffre que le moteur n'a pas (quotas hors abonnement, coût) n'est pas affiché,
-// et seuils, langue, segments et branches protégées sont des options du plugin. Logique pure (testée) : ./logique.mjs.
+// et seuils, langue, segments et branches protégées sont des options du plugin. Logique pure (testée) : ../core/logique.mjs.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderInput, SessionRateLimit, Timer } from 'claude-code'
 
-import type { SonarDepot, SonarMesure, SonarReponse } from '../types'
+import type { SonarDepot, SonarMesure, SonarReponse } from './types'
 import {
   DANS_LE_PIED, TAILLE_MAX_SESSION, TTL, besoinMaison, cheminArchive, cheminJournal, cleReleve, deduireTtl,
   SEP, SEP_PIED, derniereReponse, dossierProjet, reponseFiche, elementsPied, jauges, ligne, lireCommande, lireConfig, lireStatut, langueHote, localeSysteme, majJournal, nomDepot, quotasFrais, quotasGardes, releve, textes,
-} from './logique.mjs'
+} from '../core/logique.mjs'
 
 // Plan du fichier : état (atoms, puis variables du module) → constantes → lectures (mesure, relevés, journal de la
 // session, fiche) → calcul de ce qui s'affiche → git et minuterie → dessins → choix de l'utilisateur → register (événements du moteur).

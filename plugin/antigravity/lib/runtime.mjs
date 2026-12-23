@@ -19,7 +19,7 @@ export function isMainModule(metaUrl) {
 
 import {
   cheminArchive, langueHote, lireConfig, lireStatut, localeSysteme, nomDepot,
-} from './logique.mjs';
+} from '../../core/logique.mjs';
 import {
   buildSonarView, detectModelGroup, estimateSessionCost, isQuotaLogText, majJournalPools, own, parseAgyTranscript, parseAgyUsage, poolReadings,
   resolveAgyQuotaLogPath, selectActiveGroup, settleUsage,

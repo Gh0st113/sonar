@@ -1,13 +1,14 @@
 {
   "name": "sonar",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "A quiet status line for the Claude Desktop Code tab: prompt cache and cost, branch, usage pace with gauges on demand; no tokens used",
   "author": { "name": "Gh0st113" },
   "license": "MIT",
   "homepage": "https://github.com/Gh0st113/sonar",
   "repository": "https://github.com/Gh0st113/sonar",
   "keywords": ["usage-limits", "quota", "prompt-cache", "cost", "git", "status-line"],
-  "types": "./types/index.d.ts",
+  "hooks": "./claude/hooks.json",
+  "types": "./claude/types.d.ts",
   "userConfig": {
     "language": { "type": "string", "title": "Language", "description": "Display language; auto follows the system locale", "default": "auto", "options": ["auto", "en", "fr"] },
     "clock": { "type": "string", "title": "Clock", "description": "Time format; auto = 12h for en-US, 24h elsewhere", "default": "auto", "options": ["auto", "24h", "12h"] },

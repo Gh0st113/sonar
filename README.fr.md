@@ -63,10 +63,10 @@ claude plugin update sonar@sonar-mods
 
 ## Antigravity (appli de bureau et CLI)
 
-Sonar existe aussi en plugin natif **Antigravity** dans [`antigravity/`](antigravity/README.fr.md), avec la même logique de rythme, de cache et de git. Afficher et actualiser les chiffres ne consomme aucun token ; la présence du plugin ajoute un court texte fixe à ce que lit le modèle (voir les [questions fréquentes](#questions-fréquentes)) :
+Sonar existe aussi en plugin natif **Antigravity** dans [`plugin/`](plugin/README.fr.md#antigravity), avec la même logique de rythme, de cache et de git. Afficher et actualiser les chiffres ne consomme aucun token ; la présence du plugin ajoute un court texte fixe à ce que lit le modèle (voir les [questions fréquentes](#questions-fréquentes)) :
 
 - **Antigravity Desktop** : embarque une **MCP App** (**panneau latéral** via le menu `+` et **barre latérale globale**) affichant les jauges SVG pour les groupes de quotas Gemini et Claude/GPT, le compte à rebours du cache et le dernier défaut de cache (avec sa cause) lus dans `transcript.jsonl`, la branche git, les jetons/coût de session, la commande `/sonar` et les hooks de cycle de vie (`hooks.json`).
-- **Antigravity CLI (`agy`)** : fournit un script `statusLine` (`antigravity/bin/statusline.mjs`) qui affiche sonar en couleurs dans la barre d'état du CLI (avec, en option, un bandeau de jauges sur une ligne), directement sous l'invite `agy`.
+- **Antigravity CLI (`agy`)** : fournit un script `statusLine` (`plugin/antigravity/bin/statusline.mjs`) qui affiche sonar en couleurs dans la barre d'état du CLI (avec, en option, un bandeau de jauges sur une ligne), directement sous l'invite `agy`.
 
 ### Installer dans Antigravity
 
@@ -86,11 +86,10 @@ agy --version
 **2. Installer sonar.**
 
 ```sh
-agy plugin install https://github.com/Gh0st113/sonar/tree/main/antigravity
+agy plugin install https://github.com/Gh0st113/sonar/tree/main/plugin
 ```
 
-Tapez l'adresse en entier : l'adresse du dépôt seule installe le mod Claude Desktop, qui n'affiche rien dans
-Antigravity.
+Jusqu'à la 0.11.0, cette adresse finissait par `/antigravity` : celle-là ne marche plus.
 
 **3. L'afficher.** Ouvrez **Sonar** depuis le menu `+` du panneau latéral, la barre latérale gauche, ou tapez `/sonar`.
 
@@ -99,7 +98,9 @@ avec un éditeur de texte.
 - Si le fichier n'existe pas, créez-le et collez tout le bloc de votre système.
 - S'il contient déjà des réglages, gardez-les : copiez seulement la partie `"statusLine": { … }` à l'intérieur des accolades
   existantes, séparée de ses voisines par une virgule.
-- S'il a déjà un `statusLine`, remplacez-le. Sous Windows, la commande donnée ici jusqu'à la 0.10.1 ne marchait pas.
+- S'il a déjà un `statusLine`, remplacez-le. Sous Windows, la commande donnée ici jusqu'à la 0.10.1 ne marchait pas ;
+  le chemin donné jusqu'à la 0.11.0 (`sonar/bin/…`) marche encore, mais seulement jusqu'à ce qu'une version suivante le retire,
+  et après une mise à jour il ne revient qu'au début d'une session ou à la fin d'un tour.
 
 Sous Windows :
 
@@ -107,7 +108,7 @@ Sous Windows :
 {
   "statusLine": {
     "type": "command",
-    "command": "cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/bin/statusline.mjs",
+    "command": "cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/antigravity/bin/statusline.mjs",
     "stack_with_default": true
   }
 }
@@ -119,7 +120,7 @@ Sous Linux et macOS :
 {
   "statusLine": {
     "type": "command",
-    "command": "node ~/.gemini/config/plugins/sonar/bin/statusline.mjs",
+    "command": "node ~/.gemini/config/plugins/sonar/antigravity/bin/statusline.mjs",
     "stack_with_default": true
   }
 }

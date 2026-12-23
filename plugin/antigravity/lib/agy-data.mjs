@@ -1,10 +1,10 @@
 // Pure Antigravity data mappers, transcript parser, cost estimator, SVG/ANSI gauge helpers.
-// Zero I/O, zero external dependencies — directly unit-tested by antigravity/test/antigravity.test.mjs.
+// Zero I/O, zero external dependencies — directly unit-tested by plugin/test/antigravity.test.mjs.
 import {
   DANS_LE_PIED, DEFAUTS, SEP, SEP_PIED, TAILLE_MAX_JOURNAL, TTL,
   besoinMaison, cheminJournal, deduireTtl, echeance, elementsPied, jauges, ligne, lireCommande, lireConfig,
   montant, pct, quotasFrais, quotasGardes, releve, textes,
-} from './logique.mjs';
+} from '../../core/logique.mjs';
 import { isSafeLogPath } from './settings.mjs';
 
 const H = 3_600_000;
@@ -15,7 +15,7 @@ const DIP = 2;
 // A quota log with no change gets one line per pool at this interval, to show that sonar was measuring.
 const PRESENCE_MS = 15 * 60_000;
 
-// Same iconic sonar palette as claude/hooks/register.tsx & docs/captures/captures.html.
+// Same iconic sonar palette as plugin/claude/register.tsx & docs/captures/captures.html.
 export const TEINTES = {
   temps: '#5b8def',
   marge: '#3fa66b',
@@ -263,7 +263,7 @@ export function inferAgyTtl(prev, next) {
 // A cache miss: the previous prompt was at least this large and the next turn read back less than half of it.
 const MISS_MIN_PROMPT = 10_000;
 
-// Words for the "last cache miss" line (kept here: logique.mjs stays identical to the Claude Desktop mod's copy).
+// Words for the "last cache miss" line (kept here: the Claude Desktop mod has no such line).
 const REUSED_TEXT = { en: (n) => `already reused after ${n} min`, fr: (n) => `déjà relu après ${n} min` };
 // In place of the logique.mjs texts that name Claude's footer: here the banner is in the CLI status line.
 const AGY_TEXT = {
@@ -509,7 +509,7 @@ export function majJournalPools(texte, readings, now = Date.now()) {
   return { archive: t, texte: join([...base, ...added]) };
 }
 
-// Exact port of teinte() from claude/hooks/register.tsx.
+// Exact port of teinte() from plugin/claude/register.tsx.
 export function gaugeColor(el) {
   if (!el || el.part === undefined) return undefined;
   const seuil = el.niveau === 'alerte' ? TEINTES.alerte : el.niveau === 'attention' ? TEINTES.avance : undefined;

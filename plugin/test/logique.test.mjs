@@ -1,5 +1,5 @@
-// Logique pure du mod « sonar » (hooks/logique.mjs) : node --test claude/test/
-// Le mod lui-même : `claude plugin test claude`.
+// Logique pure du mod « sonar » (core/logique.mjs) : node --test plugin/test/logique.test.mjs
+// Le mod lui-même : `claude plugin test plugin`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -8,7 +8,7 @@ import {
   releve, ajouterReleve, dernierReleve, cheminJournal, cheminArchive, isoUtc, majJournal, besoinMaison, TAILLE_MAX_JOURNAL,
   derniereReponse, brancheCourte, SEP_PIED, MARGE_ENVOI_MS, dossierProjet,
   reponseFiche, localeSysteme, langueHote, quotasFrais, quotasGardes, textes,
-} from '../hooks/logique.mjs';
+} from '../core/logique.mjs';
 
 const H = 3_600_000;
 const J = 24 * H;
