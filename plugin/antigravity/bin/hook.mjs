@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  appendSessionIndex, detectHostLocale, getDataDir, isMainModule, loadUserConfig, measureInBackground, recordSession, setLockWait,
+  appendSessionIndex, detectHostLocale, getDataDir, isMainModule, loadUserConfig, measureInBackground, readTextFile, recordSession,
+  setLockWait, writeFileAtomic,
 } from '../lib/runtime.mjs';
 import { lireConfig } from '../../core/logique.mjs';
 
@@ -51,15 +52,17 @@ export function processHookPayload(payload, {
 // Up to 0.11.0, users' settings.json names bin/statusline.mjs at the plugin root. The published plugin cannot hold it:
 // claude.ai refuses a plugin with a bin/ there. Written only in the copy `agy` installed, never in a checkout.
 // shortcut: kept for one release, delete it in the one after 0.12.0.
+const OLD_STATUS_LINE = "import { main } from '../antigravity/bin/statusline.mjs';\n\nawait main();\n";
+
 function keepOldStatusLinePath() {
   try {
     const root = fileURLToPath(new URL('../..', import.meta.url));
     const installed = path.join(fs.realpathSync(path.join(os.homedir(), '.gemini/config/plugins')), 'sonar');
-    if (path.resolve(root) !== installed) return;
-    fs.mkdirSync(path.join(installed, 'bin'), { recursive: true });
-    fs.writeFileSync(path.join(installed, 'bin/statusline.mjs'),
-      "import { main } from '../antigravity/bin/statusline.mjs';\n\nawait main();\n", { flag: 'wx' });
-  } catch { /* already there, or not writable */ }
+    // path.relative ignores case on Windows, where the host may write C: or c:.
+    if (path.relative(installed, root) !== '') return;
+    const file = path.join(installed, 'bin/statusline.mjs');
+    if (readTextFile(file) !== OLD_STATUS_LINE) writeFileAtomic(file, OLD_STATUS_LINE);
+  } catch { /* not writable */ }
 }
 
 if (isMainModule(import.meta.url)) {

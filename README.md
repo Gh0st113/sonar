@@ -125,7 +125,8 @@ On Linux and macOS:
 }
 ```
 
-**Update**: run the command of step 2 again, it replaces the installed copy. **Uninstall**:
+**Update**: run the command of step 2 again, it replaces the installed copy, then restart Antigravity: until then, an open
+window or `agy` session may still look for the old files. **Uninstall**:
 `agy plugin uninstall sonar`.
 
 ## What you see
@@ -183,7 +184,7 @@ Close it with its cross.
 In Claude, that is normal before the first answer: Claude Code has not measured anything yet. If nothing appears after an
 answer, type `/reload-plugins`. The mod works in sessions on your computer, not in cloud sessions.
 
-In Antigravity, open **Sonar** from the Side Pane `+` menu. Right after an install, restart Antigravity.
+In Antigravity, open **Sonar** from the Side Pane `+` menu. Right after an install or an update, restart Antigravity.
 </details>
 
 <details>

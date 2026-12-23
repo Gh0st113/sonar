@@ -206,7 +206,7 @@ function ensureDir(dirPath) {
   } catch { /* ignore */ }
 }
 
-function readTextFile(filePath) {
+export function readTextFile(filePath) {
   try {
     return fs.readFileSync(filePath, 'utf8');
   } catch {
@@ -222,7 +222,7 @@ export function readJsonFile(filePath, fallback) {
   }
 }
 
-function writeFileAtomic(filePath, content) {
+export function writeFileAtomic(filePath, content) {
   ensureDir(path.dirname(filePath));
   const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, content, { mode: 0o600 });

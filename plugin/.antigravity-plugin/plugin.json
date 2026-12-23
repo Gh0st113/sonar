@@ -4,7 +4,7 @@
   "version": "0.12.0",
   "description": "Usage limits pace, prompt cache state, git branch, and session cost for Antigravity Desktop and CLI, with no model call.",
   "logo": "antigravity/assets/logo.svg",
-  "skills": "./antigravity/skills",
+  "skills": ["./antigravity/skills"],
   "author": {
     "name": "Gh0st113",
     "url": "https://github.com/Gh0st113"

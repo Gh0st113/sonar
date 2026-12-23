@@ -2408,12 +2408,27 @@ test('status line: the hook brings back the path used up to 0.11.0, only in the 
     // claude.ai refuses a plugin with a bin/ at its root: a checkout must not get one.
     assert.equal(run(path.join(REPO_ROOT, 'plugin'), 'antigravity/bin/hook.mjs').stdout, '{}\n');
     assert.equal(fs.existsSync(path.join(REPO_ROOT, 'plugin/bin')), false);
-    // Twice: the file already there is not an error.
-    for (let i = 0; i < 2; i++) assert.equal(run(installed, 'antigravity/bin/hook.mjs').stdout, '{}\n');
+    const old = path.join(installed, 'bin/statusline.mjs');
+    assert.equal(fs.existsSync(old), false, 'a checkout writes nothing in the installed copy either');
+    // Windows ignores case: the host may name the same folder otherwise.
+    const named = process.platform === 'win32' ? installed.toUpperCase() : installed;
+    assert.equal(run(named, 'antigravity/bin/hook.mjs').stdout, '{}\n');
+    assert.ok(fs.existsSync(old));
+    // An interrupted write left it empty: the next hook repairs it, and the one after changes nothing.
+    fs.writeFileSync(old, '');
+    assert.equal(run(installed, 'antigravity/bin/hook.mjs').stdout, '{}\n');
+    const { mtimeMs } = fs.statSync(old);
+    assert.equal(run(installed, 'antigravity/bin/hook.mjs').stdout, '{}\n');
+    assert.equal(fs.statSync(old).mtimeMs, mtimeMs);
+    assert.deepEqual(fs.readdirSync(path.dirname(old)), ['statusline.mjs']);
     const [now, before] = ['antigravity/bin/statusline.mjs', 'bin/statusline.mjs'].map((file) => run(installed, file));
     assert.match(now.stdout, /0[.,]42/, now.stderr);
     assert.equal(before.stdout, now.stdout, before.stderr);
   });
+});
+
+test('manifest: skills is a list, agy before 1.4.5 does not load a plugin that gives a string', () => {
+  assert.deepEqual(MANIFEST.skills, ['./antigravity/skills']);
 });
 
 test('version: both plugins carry the same one', () => {

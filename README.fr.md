@@ -126,7 +126,8 @@ Sous Linux et macOS :
 }
 ```
 
-**Mettre à jour** : relancez la commande de l'étape 2, elle remplace la copie installée. **Désinstaller** :
+**Mettre à jour** : relancez la commande de l'étape 2, elle remplace la copie installée, puis redémarrez Antigravity : d'ici
+là, une fenêtre ou une session `agy` ouverte peut encore chercher les anciens fichiers. **Désinstaller** :
 `agy plugin uninstall sonar`.
 
 ## Ce que vous voyez
@@ -184,8 +185,8 @@ fichiers modifiés et coût. Il se ferme par sa croix.
 Dans Claude, c'est normal avant la première réponse : Claude Code n'a encore rien mesuré. Si rien n'apparaît après une
 réponse, tapez `/reload-plugins`. Le mod fonctionne dans les sessions sur votre ordinateur, pas dans les sessions cloud.
 
-Dans Antigravity, ouvrez **Sonar** depuis le menu `+` du panneau latéral. Juste après une installation, redémarrez
-Antigravity.
+Dans Antigravity, ouvrez **Sonar** depuis le menu `+` du panneau latéral. Juste après une installation ou une mise à
+jour, redémarrez Antigravity.
 </details>
 
 <details>
