@@ -2433,8 +2433,9 @@ test('status line: the hook no longer creates the legacy root path', async () =>
     });
     assert.equal(run(path.join(REPO_ROOT, 'plugin')).stdout, '{}\n');
     assert.equal(run(installed).stdout, '{}\n');
+    // claude.ai refuses a plugin with a bin/ at its root: a checkout must not get one.
     assert.equal(fs.existsSync(path.join(REPO_ROOT, 'plugin/bin')), false);
-    assert.equal(fs.existsSync(path.join(installed, 'bin/statusline.mjs')), false);
+    assert.equal(fs.existsSync(path.join(installed, 'bin')), false);
   });
 });
 
