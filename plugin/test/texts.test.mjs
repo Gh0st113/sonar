@@ -1,0 +1,11 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { textsFor } from '../core/texts.mjs';
+
+test('/sonar ttl seul : la durée et son origine, en français et en anglais', () => {
+  const said = (language) => [['1h', true], ['5m', false], [undefined, false], [undefined, true]].map((a) => textsFor(language).ttlState(...a).split('. /sonar ')[0]);
+  assert.deepEqual(said('fr'), ['Durée du cache : 1h (forcée)', 'Durée du cache : 5m (détectée)', "Durée du cache : inconnue pour l'instant", "Durée du cache : inconnue pour l'instant"]);
+  assert.deepEqual(said('en'), ['Cache lifetime: 1h (forced)', 'Cache lifetime: 5m (detected)', 'Cache lifetime: not known yet', 'Cache lifetime: not known yet']);
+  assert.match(textsFor('fr').ttlState('1h', true), / \/sonar ttl 5m \| 1h \| auto pour la changer\.$/);
+  assert.match(textsFor('en').ttlState('1h', true), / \/sonar ttl 5m \| 1h \| auto to change it\.$/);
+});

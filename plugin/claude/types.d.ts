@@ -1,35 +1,35 @@
-/** `releveA` : heure (ms) d'un relevé gardé ressorti en session froide (un minimum) ; `luA` : heure de lecture d'une
+/** `keptAt` : heure (ms) d'un relevé gardé ressorti en session froide (un minimum) ; `readAt` : heure de lecture d'une
  * valeur exacte (vive, ou relevé plus récent d'une autre session) */
-export type SonarQuota = { kind: string; percentUsed: number; resetsAt?: string; releveA?: number; luA?: number }
+export type SonarQuota = { kind: string; percentUsed: number; resetsAt?: string; keptAt?: number; readAt?: number }
 
-export type SonarMesure = {
+export type SonarUsage = {
   quotas: SonarQuota[]
   /** heure (ms) de la mesure */
-  a?: number
+  at?: number
   /** coût estimé de la session en USD (prix catalogue) */
-  cout?: number
+  cost?: number
 }
 
 /** dernière réponse du fil principal : heure, jetons lus / écrits / neufs du cache, modèle */
-export type SonarReponse = { a: number; lu: number; ecrit: number; neuf: number; modele?: string; approx?: boolean }
+export type SonarResponse = { at: number; read: number; written: number; fresh: number; model?: string; approx?: boolean }
 
-export type SonarDepot = { nom: string; branche?: string; detachee?: boolean; modifies: number }
+export type SonarRepo = { name: string; branch?: string; detached?: boolean; changed: number }
 
 declare module 'claude-code' {
   interface PluginState {
     sonar: {
-      mesure: SonarMesure | null
-      cache: SonarReponse | null
-      depot: SonarDepot | null
+      usage: SonarUsage | null
+      cache: SonarResponse | null
+      repo: SonarRepo | null
       /** modèle en cours d'après le dernier changement de modèle */
-      modele: string | null
+      model: string | null
       /** durée de vie du cache, déduite ou forcée */
       ttl: '5m' | '1h' | null
       /** bandeau choisi par /sonar ; null : l'option du plugin décide */
-      bandeau: boolean | null
-      masque: boolean
+      banner: boolean | null
+      hidden: boolean
       /** compteur de redessin (minuterie) */
-      tic: number
+      tick: number
     }
   }
 }

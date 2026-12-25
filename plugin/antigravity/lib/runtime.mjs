@@ -17,11 +17,11 @@ export function isMainModule(metaUrl) {
   }
 }
 
+import { hostLanguage, readConfig, systemLocale } from '../../core/config.mjs';
+import { parseGitStatus, repoNameOf } from '../../core/git.mjs';
+import { archivePathOf } from '../../core/quota-log.mjs';
 import {
-  cheminArchive, langueHote, lireConfig, lireStatut, localeSysteme, nomDepot,
-} from '../../core/logique.mjs';
-import {
-  buildSonarView, detectModelGroup, estimateSessionCost, isQuotaLogText, majJournalPools, own, parseAgyTranscript, parseAgyUsage, poolReadings,
+  buildSonarView, detectModelGroup, estimateSessionCost, isQuotaLogText, updateLogPools, own, parseAgyTranscript, parseAgyUsage, poolReadings,
   resolveAgyQuotaLogPath, selectActiveGroup, settleUsage,
 } from './agy-data.mjs';
 import { isSafeLogPath } from './settings.mjs';
@@ -250,8 +250,8 @@ export function detectHostLocale() {
   try {
     intl = Intl.DateTimeFormat().resolvedOptions().locale ?? '';
   } catch { /* ignore */ }
-  const sys = localeSysteme(process.env.LC_ALL, process.env.LC_MESSAGES, process.env.LANG);
-  return langueHote(intl, sys);
+  const sys = systemLocale(process.env.LC_ALL, process.env.LC_MESSAGES, process.env.LANG);
+  return hostLanguage(intl, sys);
 }
 
 export function loadUserConfig(dataDir = getDataDir()) {
@@ -509,15 +509,15 @@ export async function getGitRepoInfo(cwd, { useDiskCache = false, dataDir = getD
       execFileAsync('git', ['--no-optional-locks', 'config', '--get', 'remote.origin.url'], opts).catch(() => ({ stdout: '' })),
     ]);
     if (statusRes.err) throw statusRes.err;
-    const st = lireStatut(statusRes.stdout);
+    const st = parseGitStatus(statusRes.stdout);
     if (!st) return undefined;
     const root = rootRes.stdout.trim() || key;
     const remote = remoteRes.stdout.trim() || undefined;
     const value = {
-      nom: nomDepot(remote, root) ?? path.basename(root) ?? 'repo',
-      branche: st.branche,
-      detachee: st.detachee,
-      modifies: st.modifies,
+      name: repoNameOf(remote, root) ?? path.basename(root) ?? 'repo',
+      branch: st.branch,
+      detached: st.detached,
+      changed: st.changed,
       root,
     };
     const record = { at: now, value };
@@ -658,15 +658,15 @@ export function keepReadings(groups, now, dataDir = getDataDir()) {
 }
 
 // Records a measurement made at `now` (`agy usage`, never the status line, which does not say when its figures were
-// measured): the readings kept above and, when `quotaLog: true`, `quota-log.jsonl` (see majJournalPools).
+// measured): the readings kept above and, when `quotaLog: true`, `quota-log.jsonl` (see updateLogPools).
 export function persistQuotaReadings(groups, now, rawConfig, dataDir = getDataDir(), homeDir = os.homedir()) {
   const readings = poolReadings(groups, now);
   if (readings.length === 0) return undefined;
 
-  const cfg = lireConfig(rawConfig, detectHostLocale());
-  if (cfg.journal === null) return { readings: keepReadings(groups, now, dataDir) };
+  const cfg = readConfig(rawConfig, detectHostLocale());
+  if (cfg.log === null) return { readings: keepReadings(groups, now, dataDir) };
 
-  const logPath = resolveAgyQuotaLogPath(cfg.journal, homeDir, dataDir);
+  const logPath = resolveAgyQuotaLogPath(cfg.log, homeDir, dataDir);
 
   // The log first, under the same lock: a kept reading is not offered to the log again.
   return withLock(dataDir, () => {
@@ -681,15 +681,15 @@ function appendReadings(logPath, readings, now) {
   try {
     const text = readQuotaLogText(logPath);
     if (text === undefined) return { readings, logPath, written: false };
-    const updated = majJournalPools(text, readings);
+    const updated = updateLogPools(text, readings);
     if (!updated) return { readings, logPath, written: false };
     ensureDir(path.dirname(logPath));
     if (updated.archive !== undefined) {
-      archive = cheminArchive(logPath, now);
+      archive = archivePathOf(logPath, now);
       fs.writeFileSync(archive, updated.archive, { mode: 0o600 });
-      writeFileAtomic(logPath, updated.texte);
+      writeFileAtomic(logPath, updated.text);
     } else {
-      fs.appendFileSync(logPath, updated.ajout, { mode: 0o600 });
+      fs.appendFileSync(logPath, updated.appended, { mode: 0o600 });
     }
     return { readings, logPath, written: true };
   } catch {
@@ -701,9 +701,9 @@ function appendReadings(logPath, readings, now) {
 
 // Reads the last N entries of one pool from quota-log.jsonl for sparkline/history display in the UI.
 export function readQuotaLogHistory(rawConfig, limit = 40, homeDir = os.homedir(), pool = undefined, dataDir = getDataDir()) {
-  const cfg = lireConfig(rawConfig, detectHostLocale());
-  if (cfg.journal === null) return { enabled: false, path: undefined, entries: [] };
-  const logPath = resolveAgyQuotaLogPath(cfg.journal, homeDir, dataDir);
+  const cfg = readConfig(rawConfig, detectHostLocale());
+  if (cfg.log === null) return { enabled: false, path: undefined, entries: [] };
+  const logPath = resolveAgyQuotaLogPath(cfg.log, homeDir, dataDir);
   try {
     const raw = fs.readFileSync(logPath, 'utf8');
     const lines = raw.split(/\r?\n/).filter(Boolean);

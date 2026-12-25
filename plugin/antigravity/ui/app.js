@@ -1,14 +1,7 @@
 // Sonar panel for Antigravity, served as plain source: mcp-server.mjs inlines this file and styles.css into one page.
 // No import and no build: the page runs under a `default-src 'none'` CSP, so everything must be inline.
 
-const TEINTES = {
-  temps: '#5b8def',
-  marge: '#3fa66b',
-  avance: '#e0913a',
-  alerte: '#e5484d',
-  cache: '#d9480f',
-};
-const GRIS = '#888';
+const GREY = '#888';
 
 const STRINGS = {
   en: {
@@ -184,32 +177,22 @@ function renderPicker() {
   </select>`;
 }
 
+// `bars`: [width in %, colour] of each bar over the track, worked out by the server (core/gauge.mjs).
 function buildGaugeSvg(el) {
-  if (el.part === undefined || el.part === null) return '';
-  const wPct = (x) => Math.round(1000 * Math.min(1, Math.max(0, x))) / 10;
-  const rect = (w, fill, extra = '') => `<rect y="1" width="${w}%" height="6" rx="3" fill="${esc(fill)}"${extra}/>`;
-  const usage = wPct(el.part);
-  const col = el.color;
-  let bars = [];
-  if (col && el.repere !== undefined && el.repere !== null && !el.releve) {
-    const time = wPct(el.repere);
-    bars = [[Math.max(usage, time), col], [Math.min(usage, time), TEINTES.temps]];
-  } else if (col) {
-    bars = [[usage, col]];
-  }
-  const inner = rect(100, GRIS, ' fill-opacity="0.25"')
-    + bars.filter(([w]) => w > 0).map(([w, fill]) => rect(w, fill)).join('');
-  return `<svg class="gauge-bar" xmlns="http://www.w3.org/2000/svg" height="8" role="img" aria-label="${esc(`${el.etiquette} ${el.valeur}`)}">${el.releve ? `<g opacity="0.5">${inner}</g>` : inner}</svg>`;
+  if (!el.bars) return '';
+  const rect = (w, fill, extra = '') => `<rect y="1" width="${esc(w)}%" height="6" rx="3" fill="${esc(fill)}"${extra}/>`;
+  const inner = rect(100, GREY, ' fill-opacity="0.25"') + el.bars.map(([w, fill]) => rect(w, fill)).join('');
+  return `<svg class="gauge-bar" xmlns="http://www.w3.org/2000/svg" height="8" role="img" aria-label="${esc(`${el.label} ${el.value}`)}">${el.kept ? `<g opacity="0.5">${inner}</g>` : inner}</svg>`;
 }
 
 function renderGauge(el) {
-  const valColor = el.color || (el.niveau === 'alerte' ? TEINTES.alerte : el.niveau === 'attention' ? TEINTES.avance : '');
+  const valColor = el.color || (el.level === 'alert' ? state.palette.alert : el.level === 'warn' ? state.palette.ahead : '');
   const style = valColor ? ` style="color:${esc(valColor)}"` : '';
-  const cls = el.releve ? 'gauge-val stale' : 'gauge-val';
+  const cls = el.kept ? 'gauge-val stale' : 'gauge-val';
   return `<div class="gauge">
     <div class="gauge-row">
-      ${el.etiquette ? `<span class="gauge-label">${esc(el.etiquette)}</span>` : ''}
-      <span class="${cls}"${style}>${esc(el.valeur)}</span>
+      ${el.label ? `<span class="gauge-label">${esc(el.label)}</span>` : ''}
+      <span class="${cls}"${style}>${esc(el.value)}</span>
       ${el.detail ? `<span class="gauge-detail">(${esc(el.detail)})</span>` : ''}
     </div>
     ${buildGaugeSvg(el)}
@@ -233,18 +216,18 @@ function renderSparkline(entries) {
   const p5 = pts('five_hour');
   const p7 = pts('seven_day');
   return `<svg class="spark-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-    <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="${GRIS}" stroke-opacity="0.25" stroke-width="1"/>
-    <line x1="${pad}" y1="${pad + (H - pad * 2) * 0.3}" x2="${W - pad}" y2="${pad + (H - pad * 2) * 0.3}" stroke="${TEINTES.avance}" stroke-opacity="0.25" stroke-dasharray="3,3" stroke-width="1"/>
-    ${p7.length > 1 ? `<polyline fill="none" stroke="${TEINTES.marge}" stroke-width="1.8" points="${p7.join(' ')}"/>` : ''}
-    ${p5.length > 1 ? `<polyline fill="none" stroke="${TEINTES.temps}" stroke-width="1.8" points="${p5.join(' ')}"/>` : ''}
+    <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="${GREY}" stroke-opacity="0.25" stroke-width="1"/>
+    <line x1="${pad}" y1="${pad + (H - pad * 2) * 0.3}" x2="${W - pad}" y2="${pad + (H - pad * 2) * 0.3}" stroke="${state.palette.ahead}" stroke-opacity="0.25" stroke-dasharray="3,3" stroke-width="1"/>
+    ${p7.length > 1 ? `<polyline fill="none" stroke="${state.palette.spare}" stroke-width="1.8" points="${p7.join(' ')}"/>` : ''}
+    ${p5.length > 1 ? `<polyline fill="none" stroke="${state.palette.time}" stroke-width="1.8" points="${p5.join(' ')}"/>` : ''}
   </svg>`;
 }
 
 function renderLogoSvg() {
   return `<svg width="18" height="18" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-    <circle cx="16" cy="16" r="12" stroke="${TEINTES.temps}" stroke-opacity="0.45" stroke-width="2"/>
-    <circle cx="16" cy="16" r="7.5" stroke="${TEINTES.marge}" stroke-width="2" stroke-dasharray="32 15"/>
-    <circle cx="16" cy="16" r="3" fill="${TEINTES.cache}"/>
+    <circle cx="16" cy="16" r="12" stroke="${state.palette.time}" stroke-opacity="0.45" stroke-width="2"/>
+    <circle cx="16" cy="16" r="7.5" stroke="${state.palette.spare}" stroke-width="2" stroke-dasharray="32 15"/>
+    <circle cx="16" cy="16" r="3" fill="${state.palette.cache}"/>
   </svg>`;
 }
 
@@ -355,18 +338,18 @@ function render(quiet = false) {
 
   const t = STRINGS[state.lang] ?? STRINGS.en;
   drawSettings(t);
-  const barGauges = (state.gauges ?? []).filter((g) => g.cle !== 'depot' && g.cle !== 'cout');
-  const repoGauge = (state.gauges ?? []).find((g) => g.cle === 'depot');
-  const costGauge = (state.gauges ?? []).find((g) => g.cle === 'cout');
+  const barGauges = (state.gauges ?? []).filter((g) => g.key !== 'repo' && g.key !== 'cost');
+  const repoGauge = (state.gauges ?? []).find((g) => g.key === 'repo');
+  const costGauge = (state.gauges ?? []).find((g) => g.key === 'cost');
   const totals = state.session?.totals;
-  const cost = costGauge && state.session?.costEstimated && !state.session.costPartial ? costGauge.valeur : undefined;
+  const cost = costGauge && state.session?.costEstimated && !state.session.costPartial ? costGauge.value : undefined;
   const approx = (v) => (cost && v.endsWith(cost) ? `${v.slice(0, -cost.length)}~${cost}` : v);
 
   const footerHtml = (state.footer ?? []).length > 0
     ? `<span class="footer-pill">${state.footer.map((el, i) => {
-        const cls = el.niveau !== 'ok' ? ' class="warn"' : '';
-        const pre = el.etiquette ? `${esc(el.etiquette)} ` : '';
-        return `${i > 0 ? '<span class="sep">·</span>' : ''}<span${cls}>${pre}${esc(approx(el.valeur))}</span>`;
+        const cls = el.level !== 'ok' ? ' class="warn"' : '';
+        const pre = el.label ? `${esc(el.label)} ` : '';
+        return `${i > 0 ? '<span class="sep">·</span>' : ''}<span${cls}>${pre}${esc(approx(el.value))}</span>`;
       }).join('')}</span>`
     : '';
 
@@ -427,11 +410,11 @@ function render(quiet = false) {
         : `<div class="empty">${esc(t.empty)}</div>`}
       ${state.missLine ? `<div class="meta-sub">${esc(state.missLine)}</div>` : ''}
       <div class="legend">
-        <span class="legend-item"><span class="dot" style="background:${TEINTES.temps}"></span>${esc(t.legendPace)}</span>
-        <span class="legend-item"><span class="dot" style="background:${TEINTES.marge}"></span>${esc(t.legendSpare)}</span>
-        <span class="legend-item"><span class="dot" style="background:${TEINTES.avance}"></span>${esc(t.legendFast)}</span>
-        <span class="legend-item"><span class="dot" style="background:${TEINTES.alerte}"></span>${esc(t.legendAlert)}</span>
-        <span class="legend-item"><span class="dot" style="background:${TEINTES.cache}"></span>${esc(t.legendCache)}</span>
+        <span class="legend-item"><span class="dot" style="background:${state.palette.time}"></span>${esc(t.legendPace)}</span>
+        <span class="legend-item"><span class="dot" style="background:${state.palette.spare}"></span>${esc(t.legendSpare)}</span>
+        <span class="legend-item"><span class="dot" style="background:${state.palette.ahead}"></span>${esc(t.legendFast)}</span>
+        <span class="legend-item"><span class="dot" style="background:${state.palette.alert}"></span>${esc(t.legendAlert)}</span>
+        <span class="legend-item"><span class="dot" style="background:${state.palette.cache}"></span>${esc(t.legendCache)}</span>
       </div>
     </div>
 
@@ -441,12 +424,12 @@ function render(quiet = false) {
       <div class="card-head"><span class="card-title">${esc(t.session)}</span></div>
       <div class="meta-rows">
         ${repoGauge ? `<div class="meta-row">
-          <span class="meta-key">${esc(repoGauge.etiquette)}</span>
-          <span class="meta-val${repoGauge.niveau !== 'ok' ? ' warn' : ''}">⎇ ${esc(repoGauge.valeur)}${repoGauge.detail ? ` <span class="meta-sub">(${esc(repoGauge.detail)})</span>` : ''}</span>
+          <span class="meta-key">${esc(repoGauge.label)}</span>
+          <span class="meta-val${repoGauge.level !== 'ok' ? ' warn' : ''}">⎇ ${esc(repoGauge.value)}${repoGauge.detail ? ` <span class="meta-sub">(${esc(repoGauge.detail)})</span>` : ''}</span>
         </div>` : ''}
         ${costGauge ? `<div class="meta-row">
           <span class="meta-key">${esc(t.cost)}</span>
-          <span class="meta-val">${esc(approx(costGauge.valeur))}${state.session?.costEstimated ? ` <span class="meta-sub">(${esc(t.estimated)})</span>` : ''}</span>
+          <span class="meta-val">${esc(approx(costGauge.value))}${state.session?.costEstimated ? ` <span class="meta-sub">(${esc(t.estimated)})</span>` : ''}</span>
         </div>` : ''}
         ${tokensHtml}
       </div>
