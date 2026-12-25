@@ -78,10 +78,14 @@ test('quota log: another program\'s .jsonl is neither appended to nor rotated, a
     assert.equal((await callTool('sonar_set_config', { quotaLog: true }, opts)).isError, true);
     assert.equal(loadUserConfig(dir).quotaLog, undefined);
     assert.equal((await callTool('sonar_set_config', { quotaLog: true, quotaLogPath: '' }, opts)).structuredContent.config.quotaLog, true);
+    // An unrelated setting remains editable while the saved log is unusable.
+    saveUserConfig({ quotaLog: true, quotaLogPath: '' }, dir);
+    fs.writeFileSync(path.join(dir, 'quota-log.jsonl'), foreign);
+    assert.equal((await callTool('sonar_set_config', { clock: '24h' }, opts)).isError, undefined);
+    assert.equal(loadUserConfig(dir).clock, '24h');
     // Clearing a good custom path also checks the default it would fall back to.
     const good = path.join(dir, 'good.jsonl');
     saveUserConfig({ quotaLog: true, quotaLogPath: good }, dir);
-    fs.writeFileSync(path.join(dir, 'quota-log.jsonl'), foreign);
     assert.equal((await callTool('sonar_set_config', { quotaLogPath: '' }, opts)).isError, true);
     assert.equal(loadUserConfig(dir).quotaLogPath, good);
     // Turning the log off does not require the old or default path to be writable.

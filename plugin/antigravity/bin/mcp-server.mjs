@@ -188,11 +188,12 @@ async function sonarSnapshot(id, args, { dataDir, homeDir, skipUsageFetch }) {
 async function sonarSetConfig(id, args, { dataDir, homeDir, skipUsageFetch }) {
   const { conversationId, ...patch } = args;
   if (patch.ttlForced === 'auto') patch.ttlForced = null;
-  // Check the settings that would be saved, including a blank path while logging stays on.
+  // Check log changes against the settings that would be saved, including a blank path while logging stays on.
   const current = loadUserConfig(dataDir);
-  const logEnabled = patch.quotaLog ?? current.quotaLog;
+  const touchesLog = patch.quotaLog !== undefined || patch.quotaLogPath !== undefined;
+  const logEnabled = patch.quotaLog ?? current.quotaLog === true;
   const logPath = patch.quotaLogPath ?? current.quotaLogPath;
-  if ((logEnabled || patch.quotaLogPath?.trim()) && readQuotaLogText(resolveAgyQuotaLogPath(logPath, homeDir ?? os.homedir(), dataDir)) === undefined) return refusalReply(id, 'quotaLogPath', dataDir);
+  if (touchesLog && (logEnabled || patch.quotaLogPath?.trim()) && readQuotaLogText(resolveAgyQuotaLogPath(logPath, homeDir ?? os.homedir(), dataDir)) === undefined) return refusalReply(id, 'quotaLogPath', dataDir);
   // As /sonar banner does: a banner turned on while the status line is hidden would not show.
   saveUserConfig(patch.banner ? { hidden: null, ...patch } : patch, dataDir);
   const snap = await buildLiveSnapshot({ conversationId, panel: true, skipUsageFetch, dataDir, homeDir });
