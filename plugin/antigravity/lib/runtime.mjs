@@ -53,7 +53,7 @@ const DESKTOP = APPS.filter((app) => app !== TERMINAL);
 export const USAGE_FILE = 'usage-cache.json';
 const GIT_FILE = 'git-cache.json';
 
-export function resolveDataDirArg(argv = process.argv) {
+function resolveDataDirArg(argv = process.argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--data-dir=')) return a.slice('--data-dir='.length) || undefined;
@@ -404,7 +404,7 @@ function isSubAgent(transcriptPath) {
 }
 
 // The conversation written last in these apps, sub-agents left out.
-export function discoverLatestTranscript(homeDir = os.homedir(), apps = APPS) {
+function discoverLatestTranscript(homeDir = os.homedir(), apps = APPS) {
   const candidates = [];
   for (const root of apps.map((app) => path.join(homeDir, '.gemini', app, 'brain'))) {
     let entries;
