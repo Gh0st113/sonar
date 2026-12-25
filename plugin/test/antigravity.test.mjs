@@ -621,6 +621,20 @@ test('statusline.mjs: renders CLI stdin JSON, shares its readings, and logs noth
   });
 });
 
+// The in-memory test above does not cover the isMainModule guard or stdin/stdout.
+test('statusline.mjs: main runs when started as a process', async () => {
+  await withTempDir((dir) => {
+    const file = path.join(REPO_ROOT, 'plugin/antigravity/bin/statusline.mjs');
+    const payload = { session_id: 's', cost: { total_usd: 0.42 } };
+    const run = spawnSync(process.execPath, [file], {
+      input: JSON.stringify(payload), encoding: 'utf8',
+      env: { ...process.env, HOME: dir, USERPROFILE: dir, SONAR_DATA_DIR: dir, NO_COLOR: '1' },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /0[.,]42/, run.stderr);
+  });
+});
+
 test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, resources/read, sonar_open, sonar_set_config)', async () => {
   await withTempDir(async (dir) => {
     // Temp home and a pinned language: the result must not depend on the machine's locale or real conversations.
