@@ -3,20 +3,14 @@
 // Records active session metadata (conversationId, transcriptPath, cwd, modelName) so the Sonar
 // Side Pane and CLI statusLine know where to read live cache & git status without spending any tokens.
 // With quotaLog on, also appends the conversation's folder to sessions-index.jsonl for conso-tokens.
-import {
-  appendSessionIndex, detectHostLocale, getDataDir, isMainModule, loadUserConfig, measureInBackground, recordSession,
-  setLockWait,
-} from '../lib/runtime.mjs';
+import { appendSessionIndex, recordSession } from '../lib/conversations.mjs';
+import { isMainModule, readStdin, setLockWait } from '../lib/io.mjs';
+import { detectHostLocale, getDataDir, loadUserConfig } from '../lib/store.mjs';
+import { measureInBackground } from '../lib/usage.mjs';
 import { readConfig } from '../../core/config.mjs';
 
 // The end of a turn is what the log needs most: only a measurement made at the same moment replaces it.
 const STOP_MIN_AGE_MS = 5_000;
-
-async function readStdin() {
-  const chunks = [];
-  for await (const chunk of process.stdin) chunks.push(chunk);
-  return Buffer.concat(chunks).toString('utf8');
-}
 
 export function processHookPayload(payload, {
   dataDir = getDataDir(), now = Date.now(), measure = measureInBackground,

@@ -5,21 +5,19 @@
 // Zero model tokens used.
 import os from 'node:os';
 
-import {
-  buildSonarView, estimateSessionCost, parseAgyTranscript, parseStatusLineQuota,
-  renderAnsiStatusLine, selectActiveGroup,
-} from '../lib/agy-data.mjs';
 import { readConfig } from '../../core/config.mjs';
+import { renderAnsiStatusLine } from '../lib/ansi.mjs';
+import { findTranscriptBySessionId, readTranscriptFile } from '../lib/conversations.mjs';
+import { getGitRepoInfo } from '../lib/git.mjs';
+import { isMainModule, readStdin } from '../lib/io.mjs';
+import { estimateSessionCost } from '../lib/pricing.mjs';
+import { keepReadings } from '../lib/quota-log.mjs';
 import {
-  USAGE_FILE, detectHostLocale, findTranscriptBySessionId, getDataDir, getGitRepoInfo, isMainModule,
-  keepReadings, loadState, loadUserConfig, measureInBackground, readTranscriptFile, saveState,
-} from '../lib/runtime.mjs';
-
-async function readStdin() {
-  const chunks = [];
-  for await (const chunk of process.stdin) chunks.push(chunk);
-  return Buffer.concat(chunks).toString('utf8');
-}
+  USAGE_FILE, detectHostLocale, getDataDir, loadState, loadUserConfig, saveState,
+} from '../lib/store.mjs';
+import { parseAgyTranscript } from '../lib/transcript.mjs';
+import { measureInBackground, parseStatusLineQuota } from '../lib/usage.mjs';
+import { buildSonarView, selectActiveGroup } from '../lib/view.mjs';
 
 export async function renderFromStatusLinePayload(payload, {
   dataDir = getDataDir(),
