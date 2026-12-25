@@ -11,7 +11,7 @@ import {
   appendSessionIndex, detectHostLocale, getDataDir, isMainModule, loadUserConfig, measureInBackground, readTextFile, recordSession,
   setLockWait, writeFileAtomic,
 } from '../lib/runtime.mjs';
-import { lireConfig } from '../../core/logique.mjs';
+import { readConfig } from '../../core/config.mjs';
 
 // The end of a turn is what the log needs most: only a measurement made at the same moment replaces it.
 const STOP_MIN_AGE_MS = 5_000;
@@ -38,8 +38,8 @@ export function processHookPayload(payload, {
     updatedAt: now,
   }, dataDir);
 
-  const cfg = lireConfig(loadUserConfig(dataDir), detectHostLocale());
-  if (cfg.journal === null) return {};
+  const cfg = readConfig(loadUserConfig(dataDir), detectHostLocale());
+  if (cfg.log === null) return {};
   appendSessionIndex({ conversationId: payload.conversationId, cwd, transcriptPath: payload.transcriptPath }, dataDir, now);
 
   // Measure where the quota stands before a conversation and after each turn, without blocking the loop.

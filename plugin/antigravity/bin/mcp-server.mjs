@@ -9,12 +9,13 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import {
-  agyTexts, formatTokensCompact, gaugeColor, parseAgyCommand, resolveAgyQuotaLogPath, TEINTES,
+  agyTexts, formatTokensCompact, parseAgyCommand, resolveAgyQuotaLogPath,
 } from '../lib/agy-data.mjs';
 import {
   buildLiveSnapshot, detectHostLocale, getDataDir, isMainModule, loadUserConfig, readJsonFile, readQuotaLogText, saveUserConfig,
 } from '../lib/runtime.mjs';
-import { lireConfig } from '../../core/logique.mjs';
+import { readConfig } from '../../core/config.mjs';
+import { PALETTE, bars, gaugeColor } from '../../core/gauge.mjs';
 import { checkArguments } from '../lib/settings.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -112,15 +113,15 @@ export const RESOURCES = [
 
 function serializeGauge(el) {
   return {
-    cle: el.cle,
-    etiquette: el.etiquette,
-    valeur: el.valeur,
+    key: el.key,
+    label: el.label,
+    value: el.value,
     detail: el.detail ?? '',
-    niveau: el.niveau,
-    part: el.part,
-    repere: el.repere,
-    releve: Boolean(el.releve),
+    level: el.level,
+    kept: Boolean(el.kept),
     color: gaugeColor(el) ?? null,
+    // [width in %, colour] of each bar over the track; null: no gauge to draw.
+    bars: el.part === undefined ? null : bars(el),
   };
 }
 
@@ -132,8 +133,8 @@ function formatStructuredSnapshot(snap, message) {
   return {
     now: snap.now,
     locale: snap.locale,
-    lang: view.cfg.langue,
-    clock: view.cfg.horloge,
+    lang: view.cfg.language,
+    clock: view.cfg.clock,
     bannerOn: view.bannerOn,
     hidden: view.hidden,
     ttlKey: view.ttlKey ?? null,
@@ -144,10 +145,10 @@ function formatStructuredSnapshot(snap, message) {
     message: message ?? null,
     activeGroup: view.activeGroup ?? null,
     footer: view.footer.map((el) => ({
-      cle: el.cle,
-      etiquette: el.etiquette,
-      valeur: el.valeur,
-      niveau: el.niveau,
+      key: el.key,
+      label: el.label,
+      value: el.value,
+      level: el.level,
     })),
     gauges: view.allGauges.map(serializeGauge),
     secondaryGroups: view.secondaryGroups.map((g) => ({
@@ -175,17 +176,17 @@ function formatStructuredSnapshot(snap, message) {
       banner: typeof snap.config.banner === 'boolean' ? snap.config.banner : false,
       hidden: Boolean(snap.config.hidden),
       ttlForced: oneOf(['5m', '1h'], snap.config.ttlForced),
-      // As logique.mjs resolved them (French names and aliases included), under the ids the panel's checkboxes use.
-      segments: view.cfg.segments.map((seg) => ({ depot: 'repo', cout: 'cost' })[seg] ?? seg).join(','),
-      paceWarn: percent(snap.config.paceWarn, view.cfg.rythme.attention),
-      paceAlert: percent(snap.config.paceAlert, view.cfg.rythme.alerte),
-      quotaWarn: percent(snap.config.quotaWarn, view.cfg.quota.attention),
-      quotaAlert: percent(snap.config.quotaAlert, view.cfg.quota.alerte),
+      // As config.mjs resolved them (French names and aliases included), under the ids the panel's checkboxes use.
+      segments: view.cfg.segments.join(','),
+      paceWarn: percent(snap.config.paceWarn, view.cfg.pace.warn),
+      paceAlert: percent(snap.config.paceAlert, view.cfg.pace.alert),
+      quotaWarn: percent(snap.config.quotaWarn, view.cfg.quota.warn),
+      quotaAlert: percent(snap.config.quotaAlert, view.cfg.quota.alert),
       protectedBranches: view.cfg.branches.join(','),
       quotaLog: Boolean(snap.config.quotaLog),
       quotaLogPath: snap.config.quotaLogPath ?? '',
     },
-    palette: TEINTES,
+    palette: PALETTE,
   };
 }
 
@@ -199,14 +200,14 @@ function buildTextSummary(snap, commandMsg) {
     const hitPct = t.cacheHitPct;
     const min = t.partial ? '≥ ' : '';
     const n = (x) => min + formatTokensCompact(x);
-    const tokLine = view.cfg.langue === 'fr'
+    const tokLine = view.cfg.language === 'fr'
       ? `jetons : ${n(t.inputTokens)} neufs · ${n(t.cacheReadTokens)} cache (${hitPct} %) · ${n(t.outputTokens)} sortie (${min}${t.turns} tours)`
       : `tokens: ${n(t.inputTokens)} new · ${n(t.cacheReadTokens)} cached (${hitPct}%) · ${n(t.outputTokens)} out (${min}${t.turns} turns)`;
     lines.push(tokLine);
   }
   if (view.missLine) lines.push(view.missLine);
   lines.push(view.stateLine);
-  if (quotaLog.enabled) lines.push(view.txt.journal(quotaLog.path));
+  if (quotaLog.enabled) lines.push(view.txt.log(quotaLog.path));
   return lines.filter(Boolean).join('\n');
 }
 
@@ -232,7 +233,7 @@ const AGY_HELP = {
 };
 
 function refusal(name, dataDir) {
-  const fr = lireConfig(loadUserConfig(dataDir), detectHostLocale()).langue === 'fr';
+  const fr = readConfig(loadUserConfig(dataDir), detectHostLocale()).language === 'fr';
   const hint = name === 'quotaLogPath' ? (fr
     ? ' : chemin absolu ou ~/…, terminé par .jsonl, pas le fichier d\'un autre programme'
     : ': absolute path or ~/…, ending in .jsonl, not another program\'s file') : '';
@@ -243,37 +244,37 @@ function applyCommand(argsStr, dataDir, homeDir = os.homedir()) {
   const raw = String(argsStr ?? '').trim().replace(/^\/sonar(\s+|$)/i, '');
   if (!raw) return { forceRefresh: false };
 
-  const curCfg = lireConfig(loadUserConfig(dataDir), detectHostLocale());
-  const txt = agyTexts(curCfg.langue);
+  const curCfg = readConfig(loadUserConfig(dataDir), detectHostLocale());
+  const txt = agyTexts(curCfg.language);
   const cmd = parseAgyCommand(raw);
 
-  if (cmd.erreur !== undefined) {
-    return { message: `${txt.inconnu(cmd.erreur)}\n${AGY_HELP[curCfg.langue] ?? AGY_HELP.en}`, forceRefresh: false };
+  if (cmd.error !== undefined) {
+    return { message: `${txt.unknown(cmd.error)}\n${AGY_HELP[curCfg.language] ?? AGY_HELP.en}`, forceRefresh: false };
   }
-  if (cmd.aide) return { forceRefresh: false };
-  const [done, failed] = curCfg.langue === 'fr' ? ['Mesures actualisées.', 'Quotas non actualisés :'] : ['Readings refreshed.', 'Limits not refreshed:'];
+  if (cmd.help) return { forceRefresh: false };
+  const [done, failed] = curCfg.language === 'fr' ? ['Mesures actualisées.', 'Quotas non actualisés :'] : ['Readings refreshed.', 'Limits not refreshed:'];
   if (cmd.refresh) return { forceRefresh: true, message: ({ usage }) => (usage?.error ? `${failed} ${usage.error}.` : done) };
-  if (cmd.etatTtl) return { forceRefresh: false, message: ({ view }) => view.ttlLine };
-  if (cmd.bandeau !== undefined) {
-    saveUserConfig({ banner: cmd.bandeau, hidden: false }, dataDir);
-    return { message: cmd.bandeau ? txt.bandeauOui : txt.bandeauNon, forceRefresh: false };
+  if (cmd.showTtl) return { forceRefresh: false, message: ({ view }) => view.ttlLine };
+  if (cmd.banner !== undefined) {
+    saveUserConfig({ banner: cmd.banner, hidden: false }, dataDir);
+    return { message: cmd.banner ? txt.bannerAdded : txt.bannerRemoved, forceRefresh: false };
   }
   if (cmd.ttl) {
     if (cmd.ttl === 'auto') {
       saveUserConfig({ ttlForced: null }, dataDir);
-      return { message: curCfg.langue === 'fr' ? 'Durée du cache : déduite des réponses, sauf pour Gemini.' : 'Cache lifetime: inferred from responses, except for Gemini.', forceRefresh: false };
+      return { message: curCfg.language === 'fr' ? 'Durée du cache : déduite des réponses, sauf pour Gemini.' : 'Cache lifetime: inferred from responses, except for Gemini.', forceRefresh: false };
     }
     saveUserConfig({ ttlForced: cmd.ttl }, dataDir);
-    return { message: txt.ttlForce(cmd.ttl), forceRefresh: false };
+    return { message: txt.ttlForced(cmd.ttl), forceRefresh: false };
   }
-  if (cmd.masque !== undefined) {
-    saveUserConfig({ hidden: Boolean(cmd.masque) }, dataDir);
-    return { message: cmd.masque ? txt.masquee : txt.remise, forceRefresh: false };
+  if (cmd.hidden !== undefined) {
+    saveUserConfig({ hidden: Boolean(cmd.hidden) }, dataDir);
+    return { message: cmd.hidden ? txt.nowHidden : txt.nowShown, forceRefresh: false };
   }
   if (cmd.language || cmd.clock) {
     saveUserConfig(cmd, dataDir);
     // In the language now in use, which this command may just have changed.
-    const fr = lireConfig(loadUserConfig(dataDir), detectHostLocale()).langue === 'fr';
+    const fr = readConfig(loadUserConfig(dataDir), detectHostLocale()).language === 'fr';
     const value = { auto: fr ? 'automatique' : 'automatic', fr: 'français', en: 'English' }[cmd.language ?? cmd.clock] ?? cmd.clock;
     const name = cmd.language ? (fr ? 'Langue :' : 'Language:') : (fr ? 'Horloge :' : 'Clock:');
     return { message: `${name} ${value}.`, forceRefresh: false };
@@ -284,7 +285,7 @@ function applyCommand(argsStr, dataDir, homeDir = os.homedir()) {
     }
     saveUserConfig({ quotaLog: cmd.quotaLog }, dataDir);
     return {
-      message: curCfg.langue === 'fr'
+      message: curCfg.language === 'fr'
         ? (cmd.quotaLog ? 'Journal des quotas activé.' : 'Journal des quotas désactivé.')
         : (cmd.quotaLog ? 'Usage limit log enabled.' : 'Usage limit log disabled.'),
       forceRefresh: false,
@@ -296,7 +297,8 @@ function applyCommand(argsStr, dataDir, homeDir = os.homedir()) {
 // One self-contained page built from the plain sources on each read: Antigravity's `default-src 'none'` CSP
 // allows no external script or style, and reading the sources each time needs no build step.
 function readUiHtml() {
-  const css = fs.readFileSync(path.join(UI_DIR, 'styles.css'), 'utf8');
+  const palette = Object.entries(PALETTE).map(([name, hex]) => `--${name}: ${hex};`).join(' ');
+  const css = `:root { ${palette} }\n${fs.readFileSync(path.join(UI_DIR, 'styles.css'), 'utf8')}`;
   const js = fs.readFileSync(path.join(UI_DIR, 'app.js'), 'utf8').replace(/<\/script>/gi, '<\\/script>');
   return `<!doctype html>
 <html lang="en">
@@ -464,7 +466,7 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, s
     };
   } catch (err) {
     if (method === 'tools/call' && ['EBUSY', 'EOLDDATA', 'EPERM', 'EACCES', 'EROFS'].includes(err?.code)) {
-      const fr = lireConfig(loadUserConfig(dataDir), detectHostLocale()).langue === 'fr';
+      const fr = readConfig(loadUserConfig(dataDir), detectHostLocale()).language === 'fr';
       const old = '~/.gemini/antigravity*/plugin_data/sonar';
       const text = err.code === 'EOLDDATA' ? (fr ? `Réglage non enregistré : les anciens réglages (${old}) sont illisibles. Vérifiez ou supprimez ce dossier.`
         : `Setting not saved: the old settings (${old}) cannot be read. Check or delete that folder.`)

@@ -174,7 +174,7 @@ A Claude Code plugin in **TypeScript/JSX** (`plugin/claude/register.tsx`), loade
 - **Display**: `ui.render` hooks on the app's slots — `SessionMode` (footer), `AbovePrompt` (banner), `Pane` (pane) —
   return JSX built from components the app provides (`Box`, `Text`, `Svg` for the gauges). In the terminal there is no
   `Svg`: the same content comes out as text.
-- **Pure logic** (pace, thresholds, texts) in `plugin/core/logique.mjs`, shared with the Antigravity plugin and tested on its own.
+- **Pure logic** (pace, thresholds, texts) in `plugin/core/`, one file per topic, shared with the Antigravity plugin and tested on its own.
 
 ## Tests
 
@@ -185,12 +185,12 @@ claude plugin test ./plugin
 agy plugin validate plugin --strict
 ```
 
-`npm test` runs the Claude mod logic tests and the Antigravity plugin tests. GitHub Actions runs it, and
+`npm test` runs the tests of the shared logic and of the Antigravity plugin, every `plugin/test/*.test.mjs`. GitHub Actions runs it, and
 `claude plugin test`, on every pull request and every push to `main`.
 
 ## Antigravity plugin
 
-Antigravity does not expose prompt footer / above-prompt JSX slots in the desktop app, so the Antigravity port adapts sonar to Antigravity's native primitives while sharing `plugin/core/logique.mjs` with the Claude mod. The files named below are in `plugin/antigravity/`, except `hooks.json`, which Antigravity reads in `plugin/` only:
+Antigravity does not expose prompt footer / above-prompt JSX slots in the desktop app, so the Antigravity port adapts sonar to Antigravity's native primitives while sharing `plugin/core/` with the Claude mod. The files named below are in `plugin/antigravity/`, except `hooks.json`, which Antigravity reads in `plugin/` only:
 
 - **MCP App (`bin/mcp-server.mjs` + `ui/app.js`, `ui/styles.css`)**: zero-dependency Node.js stdio MCP server exposing one model-visible tool (`sonar_open`, mounted on both `aux_pane` and `global` entrypoints) plus two app-only tools (`sonar_snapshot`, `sonar_set_config`) so the dashboard auto-refreshes and persists settings with zero model tokens. The UI is plain source with no npm and no build: the server inlines the script and the stylesheet into a single CSP-clean HTML page each time the panel opens, and the script speaks the MCP Apps protocol itself. The version comes from `plugin/.antigravity-plugin/plugin.json` alone.
 - **What the model reads**: the sheet of `sonar_open` and the header of the `/sonar` skill, about 700 characters in all (180 tokens by estimate; what Antigravity really sends was not measured). The list of commands is in the body of the skill, read only when it is used, and an unknown command is answered with it.
@@ -217,7 +217,7 @@ installed, download the repository at its last state ([commit `c86aecb`](https:/
 ## README pictures
 
 The images in `docs/` are reconstructed renders, not screenshots: `docs/captures/captures.html` redraws the banner,
-the footer, the states of a bar and the pane with the mod's own colours and proportions (`svgJauge` in
+the footer, the states of a bar and the pane with the mod's own colours and proportions (`gaugeSvg` in
 `plugin/claude/register.tsx`). One view per anchor (`#bandeau-fr`, `#pied-en`, `#barres-fr`, `#panneau-en`…),
 captured by headless Edge, for example:
 

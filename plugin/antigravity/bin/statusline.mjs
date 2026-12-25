@@ -9,7 +9,7 @@ import {
   buildSonarView, estimateSessionCost, parseAgyTranscript, parseStatusLineQuota,
   renderAnsiStatusLine, selectActiveGroup,
 } from '../lib/agy-data.mjs';
-import { lireConfig } from '../../core/logique.mjs';
+import { readConfig } from '../../core/config.mjs';
 import {
   USAGE_FILE, detectHostLocale, findTranscriptBySessionId, getDataDir, getGitRepoInfo, isMainModule,
   keepReadings, loadState, loadUserConfig, measureInBackground, readTranscriptFile, saveState,
@@ -43,7 +43,7 @@ export async function renderFromStatusLinePayload(payload, {
     keepReadings(parsedQuota.groups.filter((g) => g.id !== 'default'), now, dataDir);
     saveState({ cliUsage: parsedQuota }, dataDir, USAGE_FILE);
   }
-  if (lireConfig(rawConfig, locale).journal !== null) measure(dataDir, now);
+  if (readConfig(rawConfig, locale).log !== null) measure(dataDir, now);
 
   const cliUsd = typeof p.cost?.total_usd === 'number' && Number.isFinite(p.cost.total_usd) && p.cost.total_usd > 0
     ? p.cost.total_usd
