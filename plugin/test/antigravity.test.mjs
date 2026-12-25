@@ -97,7 +97,7 @@ test('parseAgyUsage: parses real agy usage --json output and filters 1970 epoch 
   const exact7 = parseStatusLineQuota({ 'gemini-5h': { remaining_fraction: 0.93, reset_time: iso(T0 + 2 * H) } }, T0);
   assert.equal(exact7.groups[0].quotas[0].percentUsed, 7);
 
-  // Unused 3p-5h has epoch 0 reset_time: resetsAt must be omitted so rythme() shows 0%, not "reset".
+  // Unused 3p-5h has epoch 0 reset_time: resetsAt must be omitted so pace() shows 0%, not "reset".
   const c5 = parsed.groups[1].quotas.find((q) => q.kind === 'five_hour');
   assert.equal(c5.percentUsed, 0);
   assert.equal(c5.resetsAt, undefined);
@@ -1113,7 +1113,12 @@ test('panel page: escapes text, ignores inherited notification names, shows a re
     const { structuredContent } = await callTool('sonar_snapshot', {}, opts);
     const evil = `"'><img src=x>`;
     const gauge = { key: 'five_hour', label: evil, value: evil, detail: evil, level: 'ok', color: evil, bars: [[evil, evil]] };
-    await deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: { ...structuredContent, gauges: [gauge], message: evil } } });
+    const palette = Object.fromEntries(Object.keys(structuredContent.palette).map((name) => [name, evil]));
+    // Two readings: the history curves take their colours from the palette too.
+    const entries = [1, 2].map((pct) => ({ five_hour: { pct }, seven_day: { pct } }));
+    const quotaLog = { enabled: true, path: evil, entries };
+    await deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: { ...structuredContent, gauges: [gauge], message: evil, palette, quotaLog } } });
+    assert.match(root.innerHTML, /<polyline/);
     assert.match(root.innerHTML, /width="&quot;&#39;&gt;&lt;img[^"]*" height="6" rx="3" fill="&quot;&#39;&gt;&lt;img/);
     assert.doesNotMatch(root.innerHTML, /<img|"'>/);
 
@@ -2244,6 +2249,25 @@ test('panel page: a refresh asked for is never lost, a message can be read, an o
     const p = await mountPanel(opts, (page) => page.snap({}, { now: page.now - 61_000, message: 'OLD' }));
     assert.deepEqual([p.calls().length, /OLD/.test(p.html())], [1, false]);
     await p.answer(p.last(), p.snap());
+
+    // Saved by 0.12.0, with its French field names: not drawn, the panel waits for the refresh.
+    const french = (now, lang) => ({ structuredContent: {
+      now, lang, palette: { temps: '#5b8def', marge: '#3fa66b' }, footer: [],
+      gauges: [{ cle: 'cache', etiquette: 'Cache', valeur: 'warm', detail: '', niveau: 'ok', part: 0.5, color: '#d9480f' }],
+    } });
+    const saved = await mountPanel(opts, (page) => french(page.now - 61_000, 'en'));
+    assert.equal(saved.calls().length, 1);
+    assert.match(saved.html(), /Sounding Antigravity/);
+    assert.doesNotMatch(saved.html(), /undefined|class="gauge"/);
+    // The refresh too answers in that format: the server from before the update still runs. Until it is restarted.
+    for (const [lang, text] of [['en', /Sonar was updated: restart Antigravity\./], ['fr', /redémarrez Antigravity\./]]) {
+      await saved.answer(saved.last(), french(saved.now, lang));
+      assert.match(saved.html(), text);
+      saved.poll();
+    }
+    await saved.answer(saved.last(), saved.snap());
+    assert.match(saved.html(), /id="btn-refresh"/);
+    assert.doesNotMatch(saved.html(), /restart Antigravity|redémarrez/);
 
     const button = () => /id="btn-refresh"( disabled)?>([^<]*)</.exec(p.html()).slice(1);
     // Settings opened during a refresh do not leave the button greyed out.

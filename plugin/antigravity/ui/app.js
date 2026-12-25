@@ -17,6 +17,7 @@ const STRINGS = {
     history: 'Quota history',
     empty: 'No reading yet: it arrives with your first response or quota check.',
     loading: 'Sounding Antigravity telemetry…',
+    restart: 'Sonar was updated: restart Antigravity.',
     legendPace: 'elapsed',
     legendSpare: 'room to spare',
     legendFast: 'ahead / warn',
@@ -55,6 +56,7 @@ const STRINGS = {
     history: 'Historique des quotas',
     empty: 'Pas encore de mesure : elle arrive avec la prochaine réponse ou vérification.',
     loading: 'Sondage des mesures Antigravity…',
+    restart: 'Sonar a été mis à jour : redémarrez Antigravity.',
     legendPace: 'écoulé',
     legendSpare: 'de la marge',
     legendFast: 'un peu vite',
@@ -111,6 +113,8 @@ const root = document.getElementById('root');
 const settings = document.getElementById('settings');
 
 let state = null;
+// Shown in place of the loading text while the server from before an update is still running.
+let restart;
 // undefined: "Auto", the server follows the conversation open in Antigravity.
 let selectedConversationId = undefined;
 let askedConversationId = undefined;
@@ -217,17 +221,17 @@ function renderSparkline(entries) {
   const p7 = pts('seven_day');
   return `<svg class="spark-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
     <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="${GREY}" stroke-opacity="0.25" stroke-width="1"/>
-    <line x1="${pad}" y1="${pad + (H - pad * 2) * 0.3}" x2="${W - pad}" y2="${pad + (H - pad * 2) * 0.3}" stroke="${state.palette.ahead}" stroke-opacity="0.25" stroke-dasharray="3,3" stroke-width="1"/>
-    ${p7.length > 1 ? `<polyline fill="none" stroke="${state.palette.spare}" stroke-width="1.8" points="${p7.join(' ')}"/>` : ''}
-    ${p5.length > 1 ? `<polyline fill="none" stroke="${state.palette.time}" stroke-width="1.8" points="${p5.join(' ')}"/>` : ''}
+    <line x1="${pad}" y1="${pad + (H - pad * 2) * 0.3}" x2="${W - pad}" y2="${pad + (H - pad * 2) * 0.3}" stroke="${esc(state.palette.ahead)}" stroke-opacity="0.25" stroke-dasharray="3,3" stroke-width="1"/>
+    ${p7.length > 1 ? `<polyline fill="none" stroke="${esc(state.palette.spare)}" stroke-width="1.8" points="${p7.join(' ')}"/>` : ''}
+    ${p5.length > 1 ? `<polyline fill="none" stroke="${esc(state.palette.time)}" stroke-width="1.8" points="${p5.join(' ')}"/>` : ''}
   </svg>`;
 }
 
 function renderLogoSvg() {
   return `<svg width="18" height="18" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-    <circle cx="16" cy="16" r="12" stroke="${state.palette.time}" stroke-opacity="0.45" stroke-width="2"/>
-    <circle cx="16" cy="16" r="7.5" stroke="${state.palette.spare}" stroke-width="2" stroke-dasharray="32 15"/>
-    <circle cx="16" cy="16" r="3" fill="${state.palette.cache}"/>
+    <circle cx="16" cy="16" r="12" stroke="${esc(state.palette.time)}" stroke-opacity="0.45" stroke-width="2"/>
+    <circle cx="16" cy="16" r="7.5" stroke="${esc(state.palette.spare)}" stroke-width="2" stroke-dasharray="32 15"/>
+    <circle cx="16" cy="16" r="3" fill="${esc(state.palette.cache)}"/>
   </svg>`;
 }
 
@@ -332,7 +336,7 @@ let shown;
 // quiet: the page is left alone when nothing changed or while its list is in use, because drawing it again closes that list.
 function render(quiet = false) {
   if (!state) {
-    root.innerHTML = `<div class="wrap"><div class="card"><div class="empty">${esc(STRINGS.en.loading)}</div></div></div>`;
+    root.innerHTML = `<div class="wrap"><div class="card"><div class="empty">${esc(restart ?? STRINGS.en.loading)}</div></div></div>`;
     return;
   }
 
@@ -410,11 +414,11 @@ function render(quiet = false) {
         : `<div class="empty">${esc(t.empty)}</div>`}
       ${state.missLine ? `<div class="meta-sub">${esc(state.missLine)}</div>` : ''}
       <div class="legend">
-        <span class="legend-item"><span class="dot" style="background:${state.palette.time}"></span>${esc(t.legendPace)}</span>
-        <span class="legend-item"><span class="dot" style="background:${state.palette.spare}"></span>${esc(t.legendSpare)}</span>
-        <span class="legend-item"><span class="dot" style="background:${state.palette.ahead}"></span>${esc(t.legendFast)}</span>
-        <span class="legend-item"><span class="dot" style="background:${state.palette.alert}"></span>${esc(t.legendAlert)}</span>
-        <span class="legend-item"><span class="dot" style="background:${state.palette.cache}"></span>${esc(t.legendCache)}</span>
+        <span class="legend-item"><span class="dot" style="background:${esc(state.palette.time)}"></span>${esc(t.legendPace)}</span>
+        <span class="legend-item"><span class="dot" style="background:${esc(state.palette.spare)}"></span>${esc(t.legendSpare)}</span>
+        <span class="legend-item"><span class="dot" style="background:${esc(state.palette.ahead)}"></span>${esc(t.legendFast)}</span>
+        <span class="legend-item"><span class="dot" style="background:${esc(state.palette.alert)}"></span>${esc(t.legendAlert)}</span>
+        <span class="legend-item"><span class="dot" style="background:${esc(state.palette.cache)}"></span>${esc(t.legendCache)}</span>
       </div>
     </div>
 
@@ -455,7 +459,8 @@ function say(text) {
 }
 
 function accept(result, change) {
-  if (!result?.structuredContent || change < shownChange) return;
+  // A result saved up to 0.12.0 has French field names, `palette.temps` among them: it would draw empty rows.
+  if (!result?.structuredContent?.palette?.time || change < shownChange) return;
   shownChange = change;
   state = result.structuredContent;
 }
@@ -468,13 +473,17 @@ async function refresh(forceRefresh = false, { silent = false } = {}) {
   if (!silent) render();
   if (waits) return;
   try {
-    accept(await callServerTool({
+    const result = await callServerTool({
       name: 'sonar_snapshot',
       arguments: {
         ...(selectedConversationId ? { conversationId: selectedConversationId } : {}),
         forceRefresh,
       },
-    }), change);
+    });
+    accept(result, change);
+    // The running server's own answer, and still nothing to show: it has the old format.
+    const skipped = state ? undefined : result?.structuredContent;
+    if (skipped) restart = (STRINGS[skipped.lang] ?? STRINGS.en).restart;
   } catch { /* keep last state */ } finally {
     busy = false;
     const again = refreshAgain;

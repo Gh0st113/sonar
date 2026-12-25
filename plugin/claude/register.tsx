@@ -581,7 +581,7 @@ export const register: Register = (on, options) => {
       const detail = opened ? '' : toText(await currentGauges($), '\n') || txt.empty
       return { text: `${detail ? `${detail}\n` : ''}${await notes($)}\n${txt.help}` }
     }
-    // parseCommand rend `drawBanner` en booléen : true pour « bandeau » ou « bandeau on », false pour « bandeau off ».
+    // parseCommand rend `banner` en booléen : true pour « bandeau » ou « bandeau on », false pour « bandeau off ».
     if (c.banner !== undefined) {
       // Une écriture refusée : rien ne change à l'écran (comme le bouton ×), ni dans la réponse.
       try {

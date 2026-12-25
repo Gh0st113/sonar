@@ -69,7 +69,7 @@ function normalizeResetTime(raw) {
   const n = num(raw);
   // A number under 1e12 is in seconds: in milliseconds it would be before 2001.
   const ms = isNumber(n) ? (n < 1e12 ? n * 1000 : n) : Date.parse(String(raw));
-  // Antigravity emits 1970-01-01T00:00:00Z for an unused 5h window: omit resetsAt so rythme() does not mark it "reset".
+  // Antigravity emits 1970-01-01T00:00:00Z for an unused 5h window: omit resetsAt so pace() does not mark it "reset".
   // Past 8.64e15 a date does not exist, and toISOString() would throw.
   if (!isNumber(ms) || ms <= 0 || ms > 8.64e15) return undefined;
   return new Date(ms).toISOString();
@@ -583,7 +583,7 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
   const miss = cfg.segments.includes('cache') ? input?.lastMiss : undefined;
   const missTxt = MISS_TEXT[cfg.language] ?? MISS_TEXT.en;
   const missCause = miss && (miss.cause ?? (miss.gapMs > (TTL[input.ttlForced] ?? miss.lastsMs) ? 'ttl' : 'unexplained'));
-  // shortcut: echeance() gives only the weekday for another day, ambiguous past six days; use a date if old sessions get browsed.
+  // shortcut: deadline() gives only the weekday for another day, ambiguous past six days; use a date if old sessions get browsed.
   const missLine = miss
     ? [`${missTxt.label} ${deadline(miss.at, now, cfg)}`, missTxt[missCause], `${formatTokensCompact(miss.tokens)} ${missTxt.paid}`].join(SEP_FOOTER)
     : undefined;
