@@ -98,9 +98,13 @@ avec un éditeur de texte.
 - Si le fichier n'existe pas, créez-le et collez tout le bloc de votre système.
 - S'il contient déjà des réglages, gardez-les : copiez seulement la partie `"statusLine": { … }` à l'intérieur des accolades
   existantes, séparée de ses voisines par une virgule.
-- S'il a déjà un `statusLine`, remplacez-le. Sous Windows, la commande donnée ici jusqu'à la 0.10.1 ne marchait pas ;
-  le chemin donné jusqu'à la 0.11.0 (`sonar/bin/…`) marche encore, mais seulement jusqu'à ce qu'une version suivante le retire,
-  et après une mise à jour il ne revient qu'au début d'une session ou à la fin d'un tour.
+- S'il a déjà un `statusLine`, remplacez-le. Sous Windows, la commande donnée ici jusqu'à la 0.10.1 ne marchait pas.
+- **Migration en 0.13.0** : le chemin de compatibilité utilisé jusqu'à la 0.11.0 (`sonar/bin/statusline.mjs`) est supprimé.
+  Dans `.gemini/antigravity-cli/settings.json`, modifiez seulement `statusLine.command` et gardez tous les autres réglages :
+  - Sous Windows : remplacez `cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/bin/statusline.mjs` par
+    `cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/antigravity/bin/statusline.mjs`.
+  - Sous Linux et macOS : remplacez `node ~/.gemini/config/plugins/sonar/bin/statusline.mjs` par
+    `node ~/.gemini/config/plugins/sonar/antigravity/bin/statusline.mjs`.
 
 Sous Windows :
 
@@ -127,8 +131,9 @@ Sous Linux et macOS :
 ```
 
 **Mettre à jour** : relancez la commande de l'étape 2, elle remplace la copie installée, puis redémarrez Antigravity : d'ici
-là, une fenêtre ou une session `agy` ouverte peut encore chercher les anciens fichiers. **Désinstaller** :
-`agy plugin uninstall sonar`.
+là, une fenêtre ou une session `agy` ouverte peut encore chercher les anciens fichiers. Sonar ne réécrit pas automatiquement
+`.gemini/antigravity-cli/settings.json` : utilisez la migration ci-dessus si votre commande nomme encore `sonar/bin/`.
+**Désinstaller** : `agy plugin uninstall sonar`.
 
 ## Ce que vous voyez
 

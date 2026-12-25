@@ -97,9 +97,13 @@ editor.
 - If the file does not exist, create it and paste the whole block for your system.
 - If it already holds settings, keep them: copy only the `"statusLine": { … }` part inside the existing outer braces, with
   a comma between it and its neighbours.
-- If it already has a `statusLine`, replace that one. On Windows, the command given here up to 0.10.1 did not work;
-  the path given up to 0.11.0 (`sonar/bin/…`) still works, but only until a later version removes it, and after an update
-  it comes back only once a session starts or a turn ends.
+- If it already has a `statusLine`, replace that one. On Windows, the command given here up to 0.10.1 did not work.
+- **0.13.0 migration**: the compatibility path used up to 0.11.0 (`sonar/bin/statusline.mjs`) is removed. In
+  `.gemini/antigravity-cli/settings.json`, change only `statusLine.command` and keep every other setting unchanged:
+  - Windows: replace `cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/bin/statusline.mjs` with
+    `cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/antigravity/bin/statusline.mjs`.
+  - Linux and macOS: replace `node ~/.gemini/config/plugins/sonar/bin/statusline.mjs` with
+    `node ~/.gemini/config/plugins/sonar/antigravity/bin/statusline.mjs`.
 
 On Windows:
 
@@ -126,8 +130,8 @@ On Linux and macOS:
 ```
 
 **Update**: run the command of step 2 again, it replaces the installed copy, then restart Antigravity: until then, an open
-window or `agy` session may still look for the old files. **Uninstall**:
-`agy plugin uninstall sonar`.
+window or `agy` session may still look for the old files. Sonar does not rewrite `.gemini/antigravity-cli/settings.json`
+automatically; use the migration above if your command still names `sonar/bin/`. **Uninstall**: `agy plugin uninstall sonar`.
 
 ## What you see
 
