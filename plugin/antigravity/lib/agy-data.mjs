@@ -26,7 +26,7 @@ const PRESENCE_MS = 15 * 60_000;
 const exact = (name) => new RegExp(`(?:^|[/.])${name}(?:[-_@ ]\\d{8})?(?:[-_ ]\\(?thinking\\)?)?(?:[-_ ]\\(?(?:minimal|low|medium|x?high|max)\\)?)?$`, 'i');
 const claude = (family, version) => exact(`claude[-_ ]?${family}[-_ ]?${version}`);
 const gemini = (name) => exact(`gemini[-_ ]?${name}`);
-export const DEFAULT_PRICING = [
+const DEFAULT_PRICING = [
   { match: claude('opus', '5[-_.][56]'), input: 4, cacheRead: 0.2, cacheWrite: 5, output: 20 },
   { match: claude('opus', '(?:5|4[-_.][5-8])'), input: 5, cacheRead: 0.5, cacheWrite: 6.25, output: 25 },
   { match: claude('opus', '4(?:[-_.][01])?'), input: 15, cacheRead: 1.5, cacheWrite: 18.75, output: 75 },
@@ -629,7 +629,7 @@ function ansiColorFor(el) {
   return '';
 }
 
-export function renderAnsiBar(el, width = 10) {
+function renderAnsiBar(el, width = 10) {
   if (!el || el.part === undefined) return '';
   const clamp = (x) => Math.max(0, Math.min(1, x));
   const c = gaugeColor(el);

@@ -86,7 +86,7 @@ export async function renderFromStatusLinePayload(payload, {
   return renderAnsiStatusLine(view, { color });
 }
 
-export async function main() {
+if (isMainModule(import.meta.url)) {
   try {
     const raw = await readStdin();
     const payload = raw.trim() ? JSON.parse(raw) : {};
@@ -94,5 +94,3 @@ export async function main() {
     if (out) process.stdout.write(out + '\n');
   } catch { /* never crash statusLine */ }
 }
-
-if (isMainModule(import.meta.url)) await main();

@@ -11,7 +11,7 @@ full behaviour, data sources and edge cases: `docs/details.md` / `docs/details.f
   `plugin/.claude-plugin/types/` is written by the app at load time and ignored by git.
   Antigravity reads `plugin/.antigravity-plugin/plugin.json`, `plugin/hooks.json` and `plugin/mcp_config.json` (at the plugin root, nowhere else), and `plugin/antigravity/`
   (MCP App in `bin/mcp-server.mjs` + `ui/app.js` and `ui/styles.css`, no build, hooks in `bin/hook.mjs`, CLI `statusLine` in `bin/statusline.mjs`, `/sonar` skill in `skills/sonar/SKILL.md`).
-  `hook.mjs` also writes `bin/statusline.mjs` in the copy `agy` installed, for status lines set up to 0.11.0. `.claude-plugin/` is the Claude marketplace entry; `docs/` holds the details and screenshots.
+  `.claude-plugin/` is the Claude marketplace entry; `docs/` holds the details and screenshots.
 - **Never add** `skills/`, `hooks/hooks.json` or `bin/` directly in `plugin/`: Claude loads the first two by itself, and Antigravity's skill would cost tokens in every Claude session; claude.ai refuses a plugin with a `bin/` there.
 - **Tests** (`plugin/test/`): `npm test` and `claude plugin test plugin` (CI runs both, `.github/workflows/tests.yml`); `claude plugin validate plugin`; `agy plugin validate plugin --strict`.
 - **Version**: `plugin/.claude-plugin/plugin.json` and `plugin/.antigravity-plugin/plugin.json`, nowhere else; a test checks that they match.

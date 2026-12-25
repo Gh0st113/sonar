@@ -621,6 +621,20 @@ test('statusline.mjs: renders CLI stdin JSON, shares its readings, and logs noth
   });
 });
 
+// The in-memory test above does not cover the isMainModule guard or stdin/stdout.
+test('statusline.mjs: main runs when started as a process', async () => {
+  await withTempDir((dir) => {
+    const file = path.join(REPO_ROOT, 'plugin/antigravity/bin/statusline.mjs');
+    const payload = { session_id: 's', cost: { total_usd: 0.42 } };
+    const run = spawnSync(process.execPath, [file], {
+      input: JSON.stringify(payload), encoding: 'utf8',
+      env: { ...process.env, HOME: dir, USERPROFILE: dir, SONAR_DATA_DIR: dir, NO_COLOR: '1' },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /0[.,]42/, run.stderr);
+  });
+});
+
 test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, resources/read, sonar_open, sonar_set_config)', async () => {
   await withTempDir(async (dir) => {
     // Temp home and a pinned language: the result must not depend on the machine's locale or real conversations.
@@ -2409,33 +2423,19 @@ test('quota log: when the full log cannot be replaced, no archive is left behind
   });
 });
 
-test('status line: the hook brings back the path used up to 0.11.0, only in the installed copy', async () => {
+test('status line: the hook no longer creates the legacy root path', async () => {
   await withTempDir(async (dir) => {
     const installed = path.join(dir, '.gemini/config/plugins/sonar');
     for (const part of ['antigravity/bin', 'antigravity/lib', 'core']) fs.cpSync(path.join(REPO_ROOT, 'plugin', part), path.join(installed, part), { recursive: true });
-    const run = (root, file) => spawnSync(process.execPath, [path.join(root, file)], {
-      input: JSON.stringify({ session_id: 's', cost: { total_usd: 0.42 } }), encoding: 'utf8',
+    const run = (root) => spawnSync(process.execPath, [path.join(root, 'antigravity/bin/hook.mjs')], {
+      input: '{}', encoding: 'utf8',
       env: { ...process.env, HOME: dir, USERPROFILE: dir, SONAR_DATA_DIR: dir },
     });
+    assert.equal(run(path.join(REPO_ROOT, 'plugin')).stdout, '{}\n');
+    assert.equal(run(installed).stdout, '{}\n');
     // claude.ai refuses a plugin with a bin/ at its root: a checkout must not get one.
-    assert.equal(run(path.join(REPO_ROOT, 'plugin'), 'antigravity/bin/hook.mjs').stdout, '{}\n');
     assert.equal(fs.existsSync(path.join(REPO_ROOT, 'plugin/bin')), false);
-    const old = path.join(installed, 'bin/statusline.mjs');
-    assert.equal(fs.existsSync(old), false, 'a checkout writes nothing in the installed copy either');
-    // Windows ignores case: the host may name the same folder otherwise.
-    const named = process.platform === 'win32' ? installed.toUpperCase() : installed;
-    assert.equal(run(named, 'antigravity/bin/hook.mjs').stdout, '{}\n');
-    assert.ok(fs.existsSync(old));
-    // An interrupted write left it empty: the next hook repairs it, and the one after changes nothing.
-    fs.writeFileSync(old, '');
-    assert.equal(run(installed, 'antigravity/bin/hook.mjs').stdout, '{}\n');
-    const { mtimeMs } = fs.statSync(old);
-    assert.equal(run(installed, 'antigravity/bin/hook.mjs').stdout, '{}\n');
-    assert.equal(fs.statSync(old).mtimeMs, mtimeMs);
-    assert.deepEqual(fs.readdirSync(path.dirname(old)), ['statusline.mjs']);
-    const [now, before] = ['antigravity/bin/statusline.mjs', 'bin/statusline.mjs'].map((file) => run(installed, file));
-    assert.match(now.stdout, /0[.,]42/, now.stderr);
-    assert.equal(before.stdout, now.stdout, before.stderr);
+    assert.equal(fs.existsSync(path.join(installed, 'bin')), false);
   });
 });
 
