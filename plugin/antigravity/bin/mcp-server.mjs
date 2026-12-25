@@ -8,15 +8,16 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-import {
-  agyTexts, formatTokensCompact, parseAgyCommand, resolveAgyQuotaLogPath,
-} from '../lib/agy-data.mjs';
-import {
-  buildLiveSnapshot, detectHostLocale, getDataDir, isMainModule, loadUserConfig, readJsonFile, readQuotaLogText, saveUserConfig,
-} from '../lib/runtime.mjs';
 import { readConfig } from '../../core/config.mjs';
-import { PALETTE, bars, gaugeColor } from '../../core/gauge.mjs';
+import { PALETTE } from '../../core/gauge.mjs';
+import { applyCommand, refusal } from '../lib/commands.mjs';
+import { isMainModule, readJsonFile } from '../lib/io.mjs';
+import { readQuotaLogText, resolveAgyQuotaLogPath } from '../lib/quota-log.mjs';
 import { checkArguments } from '../lib/settings.mjs';
+import {
+  PERCENT, buildLiveSnapshot, buildTextSummary, formatStructuredSnapshot,
+} from '../lib/snapshot.mjs';
+import { detectHostLocale, getDataDir, loadUserConfig, saveUserConfig } from '../lib/store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.resolve(__dirname, '../ui');
@@ -26,7 +27,6 @@ const version = String(readJsonFile(path.join(__dirname, '../../.antigravity-plu
 const SERVER_INFO = { name: 'sonar', version };
 const DEFAULT_PROTOCOL = '2025-03-26';
 
-const PERCENT = { type: ['number', 'null'], minimum: 0, maximum: 100 };
 // The model reads the texts of `sonar_open` with every request: keep them short. SKILL.md, read only when it is needed,
 // lists the commands, and an unknown one is answered with that list.
 export const TOOLS = [
@@ -111,189 +111,6 @@ export const RESOURCES = [
   },
 ];
 
-function serializeGauge(el) {
-  return {
-    key: el.key,
-    label: el.label,
-    value: el.value,
-    detail: el.detail ?? '',
-    level: el.level,
-    kept: Boolean(el.kept),
-    color: gaugeColor(el) ?? null,
-    // [width in %, colour] of each bar over the track; null: no gauge to draw.
-    bars: el.part === undefined ? null : bars(el),
-  };
-}
-
-function formatStructuredSnapshot(snap, message) {
-  const { view } = snap;
-  const oneOf = (list, v) => (list.includes(v) ? v : 'auto');
-  // A threshold the panel could have saved, else (hand-edited file) the value really in use.
-  const percent = (v, used) => (typeof v === 'number' && v >= PERCENT.minimum && v <= PERCENT.maximum ? v : used);
-  return {
-    now: snap.now,
-    locale: snap.locale,
-    lang: view.cfg.language,
-    clock: view.cfg.clock,
-    bannerOn: view.bannerOn,
-    hidden: view.hidden,
-    ttlKey: view.ttlKey ?? null,
-    ttlForced: view.ttlForced,
-    stateLine: view.stateLine,
-    missLine: view.missLine ?? null,
-    summaryText: view.summaryText,
-    message: message ?? null,
-    activeGroup: view.activeGroup ?? null,
-    footer: view.footer.map((el) => ({
-      key: el.key,
-      label: el.label,
-      value: el.value,
-      level: el.level,
-    })),
-    gauges: view.allGauges.map(serializeGauge),
-    secondaryGroups: view.secondaryGroups.map((g) => ({
-      id: g.id,
-      name: g.name,
-      description: g.description ?? '',
-      gauges: g.gauges.map(serializeGauge),
-    })),
-    session: {
-      conversationId: snap.session.conversationId ?? null,
-      repoName: snap.session.repoName ?? null,
-      updatedAt: snap.session.updatedAt ?? null,
-      model: snap.session.model ?? null,
-      totals: snap.session.totals ?? null,
-      costUsd: snap.session.costUsd ?? null,
-      costEstimated: snap.session.costEstimated,
-      costPartial: snap.session.costPartial,
-    },
-    usage: snap.usage,
-    quotaLog: snap.quotaLog,
-    sessions: snap.sessions,
-    config: {
-      language: oneOf(['en', 'fr'], snap.config.language),
-      clock: oneOf(['24h', '12h'], snap.config.clock),
-      banner: typeof snap.config.banner === 'boolean' ? snap.config.banner : false,
-      hidden: Boolean(snap.config.hidden),
-      ttlForced: oneOf(['5m', '1h'], snap.config.ttlForced),
-      // As config.mjs resolved them (French names and aliases included), under the ids the panel's checkboxes use.
-      segments: view.cfg.segments.join(','),
-      paceWarn: percent(snap.config.paceWarn, view.cfg.pace.warn),
-      paceAlert: percent(snap.config.paceAlert, view.cfg.pace.alert),
-      quotaWarn: percent(snap.config.quotaWarn, view.cfg.quota.warn),
-      quotaAlert: percent(snap.config.quotaAlert, view.cfg.quota.alert),
-      protectedBranches: view.cfg.branches.join(','),
-      quotaLog: Boolean(snap.config.quotaLog),
-      quotaLogPath: snap.config.quotaLogPath ?? '',
-    },
-    palette: PALETTE,
-  };
-}
-
-function buildTextSummary(snap, commandMsg) {
-  const { view, session, quotaLog } = snap;
-  const lines = [];
-  if (commandMsg) lines.push(commandMsg);
-  lines.push(view.summaryText);
-  if (session.totals && session.totals.turns > 0) {
-    const t = session.totals;
-    const hitPct = t.cacheHitPct;
-    const min = t.partial ? '≥ ' : '';
-    const n = (x) => min + formatTokensCompact(x);
-    const tokLine = view.cfg.language === 'fr'
-      ? `jetons : ${n(t.inputTokens)} neufs · ${n(t.cacheReadTokens)} cache (${hitPct} %) · ${n(t.outputTokens)} sortie (${min}${t.turns} tours)`
-      : `tokens: ${n(t.inputTokens)} new · ${n(t.cacheReadTokens)} cached (${hitPct}%) · ${n(t.outputTokens)} out (${min}${t.turns} turns)`;
-    lines.push(tokLine);
-  }
-  if (view.missLine) lines.push(view.missLine);
-  lines.push(view.stateLine);
-  if (quotaLog.enabled) lines.push(view.txt.log(quotaLog.path));
-  return lines.filter(Boolean).join('\n');
-}
-
-const AGY_HELP = {
-  fr: [
-    '/sonar — ouvre ou actualise le panneau Sonar',
-    '/sonar bandeau | bandeau off — active ou retire le bandeau dans la statusLine CLI',
-    '/sonar ttl | ttl 5m | 1h | auto — dit ou règle la durée de vie du cache (auto : déduite des réponses, sauf pour Gemini)',
-    '/sonar masquer | afficher — masque ou affiche la statusLine CLI',
-    '/sonar lang auto|en|fr · /sonar clock auto|24h|12h',
-    '/sonar journal on|off · /sonar actualiser',
-    'Autres réglages (seuils, segments, branches) : bouton Réglages du panneau Sonar.',
-  ].join('\n'),
-  en: [
-    '/sonar — open or refresh the Sonar panel',
-    '/sonar banner | banner off — toggle the pace-gauge banner in CLI statusLine',
-    '/sonar ttl | ttl 5m | 1h | auto — say or set the prompt cache lifetime (auto: inferred from responses, except for Gemini)',
-    '/sonar hide | show — hide or show CLI statusLine',
-    '/sonar lang auto|en|fr · /sonar clock auto|24h|12h',
-    '/sonar log on|off · /sonar refresh',
-    'Other options (thresholds, segments, branches): Settings button in the Sonar panel.',
-  ].join('\n'),
-};
-
-function refusal(name, dataDir) {
-  const fr = readConfig(loadUserConfig(dataDir), detectHostLocale()).language === 'fr';
-  const hint = name === 'quotaLogPath' ? (fr
-    ? ' : chemin absolu ou ~/…, terminé par .jsonl, pas le fichier d\'un autre programme'
-    : ': absolute path or ~/…, ending in .jsonl, not another program\'s file') : '';
-  return fr ? `Valeur refusée pour ${name}${hint}. Rien n'est changé.` : `Invalid value for ${name}${hint}. Nothing was changed.`;
-}
-
-function applyCommand(argsStr, dataDir, homeDir = os.homedir()) {
-  const raw = String(argsStr ?? '').trim().replace(/^\/sonar(\s+|$)/i, '');
-  if (!raw) return { forceRefresh: false };
-
-  const curCfg = readConfig(loadUserConfig(dataDir), detectHostLocale());
-  const txt = agyTexts(curCfg.language);
-  const cmd = parseAgyCommand(raw);
-
-  if (cmd.error !== undefined) {
-    return { message: `${txt.unknown(cmd.error)}\n${AGY_HELP[curCfg.language] ?? AGY_HELP.en}`, forceRefresh: false };
-  }
-  if (cmd.help) return { forceRefresh: false };
-  const [done, failed] = curCfg.language === 'fr' ? ['Mesures actualisées.', 'Quotas non actualisés :'] : ['Readings refreshed.', 'Limits not refreshed:'];
-  if (cmd.refresh) return { forceRefresh: true, message: ({ usage }) => (usage?.error ? `${failed} ${usage.error}.` : done) };
-  if (cmd.showTtl) return { forceRefresh: false, message: ({ view }) => view.ttlLine };
-  if (cmd.banner !== undefined) {
-    saveUserConfig({ banner: cmd.banner, hidden: false }, dataDir);
-    return { message: cmd.banner ? txt.bannerAdded : txt.bannerRemoved, forceRefresh: false };
-  }
-  if (cmd.ttl) {
-    if (cmd.ttl === 'auto') {
-      saveUserConfig({ ttlForced: null }, dataDir);
-      return { message: curCfg.language === 'fr' ? 'Durée du cache : déduite des réponses, sauf pour Gemini.' : 'Cache lifetime: inferred from responses, except for Gemini.', forceRefresh: false };
-    }
-    saveUserConfig({ ttlForced: cmd.ttl }, dataDir);
-    return { message: txt.ttlForced(cmd.ttl), forceRefresh: false };
-  }
-  if (cmd.hidden !== undefined) {
-    saveUserConfig({ hidden: Boolean(cmd.hidden) }, dataDir);
-    return { message: cmd.hidden ? txt.nowHidden : txt.nowShown, forceRefresh: false };
-  }
-  if (cmd.language || cmd.clock) {
-    saveUserConfig(cmd, dataDir);
-    // In the language now in use, which this command may just have changed.
-    const fr = readConfig(loadUserConfig(dataDir), detectHostLocale()).language === 'fr';
-    const value = { auto: fr ? 'automatique' : 'automatic', fr: 'français', en: 'English' }[cmd.language ?? cmd.clock] ?? cmd.clock;
-    const name = cmd.language ? (fr ? 'Langue :' : 'Language:') : (fr ? 'Horloge :' : 'Clock:');
-    return { message: `${name} ${value}.`, forceRefresh: false };
-  }
-  if (cmd.quotaLog !== undefined) {
-    if (cmd.quotaLog && readQuotaLogText(resolveAgyQuotaLogPath(loadUserConfig(dataDir).quotaLogPath, homeDir, dataDir)) === undefined) {
-      return { message: refusal('quotaLogPath', dataDir), forceRefresh: false };
-    }
-    saveUserConfig({ quotaLog: cmd.quotaLog }, dataDir);
-    return {
-      message: curCfg.language === 'fr'
-        ? (cmd.quotaLog ? 'Journal des quotas activé.' : 'Journal des quotas désactivé.')
-        : (cmd.quotaLog ? 'Usage limit log enabled.' : 'Usage limit log disabled.'),
-      forceRefresh: false,
-    };
-  }
-  return { forceRefresh: false };
-}
-
 // One self-contained page built from the plain sources on each read: Antigravity's `default-src 'none'` CSP
 // allows no external script or style, and reading the sources each time needs no build step.
 function readUiHtml() {
@@ -318,6 +135,77 @@ ${js}
 </body>
 </html>
 `;
+}
+
+function refusalReply(id, field, dataDir) {
+  return { jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: refusal(field, dataDir) }] } };
+}
+
+async function sonarOpen(id, args, { dataDir, homeDir, skipUsageFetch }) {
+  const applied = applyCommand(args.args, dataDir, homeDir);
+  const snap = await buildLiveSnapshot({
+    conversationId: args.conversationId,
+    cwd: args.cwd,
+    forceRefresh: args.forceRefresh || applied.forceRefresh,
+    skipUsageFetch,
+    dataDir,
+    homeDir,
+  });
+  const message = typeof applied.message === 'function' ? applied.message(snap) : applied.message;
+  const structured = formatStructuredSnapshot(snap, message);
+  const text = buildTextSummary(snap, message);
+  return {
+    jsonrpc: '2.0',
+    id,
+    result: {
+      content: [{ type: 'text', text }],
+      structuredContent: structured,
+    },
+  };
+}
+
+async function sonarSnapshot(id, args, { dataDir, homeDir, skipUsageFetch }) {
+  const snap = await buildLiveSnapshot({
+    conversationId: args.conversationId,
+    cwd: args.cwd,
+    panel: true,
+    forceRefresh: args.forceRefresh,
+    skipUsageFetch,
+    dataDir,
+    homeDir,
+  });
+  const structured = formatStructuredSnapshot(snap);
+  return {
+    jsonrpc: '2.0',
+    id,
+    result: {
+      content: [{ type: 'text', text: structured.summaryText }],
+      structuredContent: structured,
+    },
+  };
+}
+
+async function sonarSetConfig(id, args, { dataDir, homeDir, skipUsageFetch }) {
+  const { conversationId, ...patch } = args;
+  if (patch.ttlForced === 'auto') patch.ttlForced = null;
+  // Check log changes against the settings that would be saved, including a blank path while logging stays on.
+  const current = loadUserConfig(dataDir);
+  const touchesLog = patch.quotaLog !== undefined || patch.quotaLogPath !== undefined;
+  const logEnabled = patch.quotaLog ?? current.quotaLog === true;
+  const logPath = patch.quotaLogPath ?? current.quotaLogPath;
+  if (touchesLog && (logEnabled || patch.quotaLogPath?.trim()) && readQuotaLogText(resolveAgyQuotaLogPath(logPath, homeDir ?? os.homedir(), dataDir)) === undefined) return refusalReply(id, 'quotaLogPath', dataDir);
+  // As /sonar banner does: a banner turned on while the status line is hidden would not show.
+  saveUserConfig(patch.banner ? { hidden: null, ...patch } : patch, dataDir);
+  const snap = await buildLiveSnapshot({ conversationId, panel: true, skipUsageFetch, dataDir, homeDir });
+  const structured = formatStructuredSnapshot(snap);
+  return {
+    jsonrpc: '2.0',
+    id,
+    result: {
+      content: [{ type: 'text', text: structured.stateLine }],
+      structuredContent: structured,
+    },
+  };
 }
 
 // homeDir: where transcripts are looked up; tests pass a temp dir so they never read real conversations.
@@ -387,70 +275,13 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, s
       const name = params?.name;
       const tool = TOOLS.find((t) => t.name === name);
       const { values: args, bad } = tool ? checkArguments(tool.inputSchema, params?.arguments) : {};
-      const refuse = (field) => ({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: refusal(field, dataDir) }] } });
-      if (bad) return refuse(bad);
+      if (bad) return refusalReply(id, bad, dataDir);
 
-      if (name === 'sonar_open') {
-        const applied = applyCommand(args.args, dataDir, homeDir);
-        const snap = await buildLiveSnapshot({
-          conversationId: args.conversationId,
-          cwd: args.cwd,
-          forceRefresh: args.forceRefresh || applied.forceRefresh,
-          skipUsageFetch,
-          dataDir,
-          homeDir,
-        });
-        const message = typeof applied.message === 'function' ? applied.message(snap) : applied.message;
-        const structured = formatStructuredSnapshot(snap, message);
-        const text = buildTextSummary(snap, message);
-        return {
-          jsonrpc: '2.0',
-          id,
-          result: {
-            content: [{ type: 'text', text }],
-            structuredContent: structured,
-          },
-        };
-      }
-
-      if (name === 'sonar_snapshot') {
-        const snap = await buildLiveSnapshot({
-          conversationId: args.conversationId,
-          cwd: args.cwd,
-          panel: true,
-          forceRefresh: args.forceRefresh,
-          skipUsageFetch,
-          dataDir,
-          homeDir,
-        });
-        const structured = formatStructuredSnapshot(snap);
-        return {
-          jsonrpc: '2.0',
-          id,
-          result: {
-            content: [{ type: 'text', text: structured.summaryText }],
-            structuredContent: structured,
-          },
-        };
-      }
-
-      if (name === 'sonar_set_config') {
-        const { conversationId, ...patch } = args;
-        if (patch.ttlForced === 'auto') patch.ttlForced = null;
-        if (patch.quotaLogPath?.trim() && readQuotaLogText(resolveAgyQuotaLogPath(patch.quotaLogPath, homeDir ?? os.homedir(), dataDir)) === undefined) return refuse('quotaLogPath');
-        // As /sonar banner does: a banner turned on while the status line is hidden would not show.
-        saveUserConfig(patch.banner ? { hidden: null, ...patch } : patch, dataDir);
-        const snap = await buildLiveSnapshot({ conversationId, panel: true, skipUsageFetch, dataDir, homeDir });
-        const structured = formatStructuredSnapshot(snap);
-        return {
-          jsonrpc: '2.0',
-          id,
-          result: {
-            content: [{ type: 'text', text: structured.stateLine }],
-            structuredContent: structured,
-          },
-        };
-      }
+      const opts = { dataDir, homeDir, skipUsageFetch };
+      // Await inside the try: tool errors become JSON-RPC responses.
+      if (name === 'sonar_open') return await sonarOpen(id, args, opts);
+      if (name === 'sonar_snapshot') return await sonarSnapshot(id, args, opts);
+      if (name === 'sonar_set_config') return await sonarSetConfig(id, args, opts);
 
       return {
         jsonrpc: '2.0',
