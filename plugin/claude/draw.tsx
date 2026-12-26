@@ -26,13 +26,15 @@ const hidden = atom({ plugin: 'sonar', key: 'hidden' } as const, false)
 
 /**
  * What view.mjs returns for the footer (footerItems) and the detail (gauges).
+ * @remarks
  * `kept`: quota taken from the last kept reading (cold session), drawn pale.
  */
 type Item = { key: string; label: string; value: string; detail?: string; level: 'ok' | 'warn' | 'alert'; part?: number; elapsed?: number; kept?: boolean }
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
 
 /**
- * Colors. Three tables, from the most concrete to the most abstract:
+ * Colors: three tables, from the most concrete to the most abstract.
+ * @remarks
  * - `PALETTE` (gauge.mjs): the gauge hexes (desktop, VS Code), one color per gauge for the bar and the value;
  * - `GAUGE_THEME`: on the terminal, with no guaranteed hex, the theme key closest to each shade (`claude`, a rusty
  *   orange, for the blood orange);
@@ -59,8 +61,10 @@ export async function isBannerOn($: EngineInterface): Promise<boolean> {
 }
 
 /**
- * What sonar knows right now (`d`), for view.mjs: `currentFooter` takes the minimum from it (the footer; without the
- * cache when the banner shows it), `currentGauges` the full detail. Each drawing asks only for what it shows.
+ * What sonar knows right now (`d`), for view.mjs.
+ * @remarks
+ * `currentFooter` takes the minimum from it (the footer; without the cache when the banner shows it),
+ * `currentGauges` the full detail. Each drawing asks only for what it shows.
  * @param $ engine interface
  * @returns the data `d` and the current time `now`
  */
@@ -106,6 +110,7 @@ export async function currentGauges($: EngineInterface): Promise<Item[]> {
 
 /**
  * One line: pale small label, crisp value with aligned digits (colored only when out of norm), pale detail.
+ * @remarks
  * A single parent Text: side-by-side Texts in a Box shared the width and, in a narrow window, each wrapped within
  * its column. No dimColor on the parent: children would inherit it. `sep`: on the desktop, text is drawn as HTML
  * and consecutive spaces collapse into one: separate with an em space, which does not collapse. Value of a gauge:
@@ -140,6 +145,7 @@ export function phrase(u: Ui, els: Item[], sep = SEP, hex = false) {
 
 /**
  * Gauge: the track, and over it the bars of gauge.mjs (lengths and colors); a kept reading is half-tinted.
+ * @remarks
  * Width: the drawing is wide (`width` px) and without viewBox, its rectangles in %; without `width`, the app bounds
  * it to its column's place, and the % are computed on the drawn width (round corners not distorted).
  * @param el gauge item
@@ -164,6 +170,7 @@ export const svgOf = (u: Ui, surface: string) => (surface !== 'terminal' && 'Svg
 const COLUMN = { width: '30%', flexGrow: 1, minWidth: 24, justifyContent: 'space-between' } as const
 /**
  * An element of the banner or the panel: its line, and below it its gauge where Svg exists (not on the terminal).
+ * @remarks
  * `column` (banner): each element starts at a bit less than a third of the row and grows to fill it; under `minWidth`,
  * the row wraps. The bar sits at the bottom of its column: a two-line text does not shift it (the columns of a row
  * have the same height, `stretch`). In the panel, the gauge takes its width.
@@ -185,6 +192,7 @@ export function block(u: Ui, el: Item, Svg: ReturnType<typeof svgOf>, column = f
 
 /**
  * Banner removed, by "/sonar bandeau off" or its cross: choice kept in the store, for the next sessions.
+ * @remarks
  * The store first: if it refuses, nothing changes on screen (no closed banner that would come back next session).
  * @param $ engine interface
  * @param on whether the banner is shown
@@ -197,6 +205,7 @@ export async function setBanner($: EngineInterface, on: boolean) {
 
 /**
  * Banner: the gauges side by side (they wrap if space runs out); on the terminal, one text line.
+ * @remarks
  * Branch and cost are not in it: the footer or the app shows them.
  * @param $ engine interface
  * @param e render input (surface, UI kit)

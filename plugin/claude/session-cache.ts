@@ -19,13 +19,14 @@ const ttl = atom({ plugin: 'sonar', key: 'ttl' } as const, null as '5m' | '1h' |
 const TAIL_BYTES = 3 * 1024 * 1024
 
 /**
- * Session opened before the plugin (resume, app relaunched): turn.step has seen nothing yet, the cache would stay
- * empty until the next message. Reads its last answer in the session's local log (session-log.mjs, findLastResponse):
- * <config folder>/projects/<project folder>/<session id>.jsonl, first the folder deduced from the current folder
- * (projectFolder), otherwise the first folder that contains the id (session opened elsewhere, name of another
- * version). Log over 4 MiB ($.fs.read does not read beyond) or not found: the time alone, taken from the Claude
- * Desktop record (readRecord); without a record, empty until the next message. Fills the cache atom, and ttl when
- * the answer wrote a lifetime. Errors: nothing.
+ * Fills the cache of a session opened before the plugin (resume, app relaunched).
+ * @remarks
+ * Turn.step has seen nothing yet, the cache would stay empty until the next message. Reads its last answer in the
+ * session's local log (session-log.mjs, findLastResponse): <config folder>/projects/<project folder>/<session
+ * id>.jsonl, first the folder deduced from the current folder (projectFolder), otherwise the first folder that
+ * contains the id (session opened elsewhere, name of another version). Log over 4 MiB ($.fs.read does not read
+ * beyond) or not found: the time alone, taken from the Claude Desktop record (readRecord); without a record,
+ * empty until the next message. Fills the cache atom, and ttl when the answer wrote a lifetime. Errors: nothing.
  * @param $ engine interface
  */
 export async function restoreCache($: EngineInterface) {
@@ -81,8 +82,10 @@ export async function restoreCache($: EngineInterface) {
 }
 
 /**
- * Log over 4 MiB: its end by `tail -c` (Linux, macOS; $.fs.read does not read part of a file, and $.process.run
- * returns up to 4 MiB). The first line, cut, is unreadable and ignored. Without tail (Windows): nothing.
+ * Reads the end of a log over 4 MiB by `tail -c` (Linux, macOS).
+ * @remarks
+ * $.fs.read does not read part of a file, and $.process.run returns up to 4 MiB. The first line, cut, is
+ * unreadable and ignored. Without tail (Windows): nothing.
  * @param $ engine interface
  * @param filePath log file path
  * @returns the last answer found in the tail, undefined if none
@@ -97,7 +100,9 @@ async function readTail($: EngineInterface, filePath: string) {
 }
 
 /**
- * Log over 4 MiB or not found: the session's record at Claude Desktop (session-log.mjs, recordResponse),
+ * Falls back to the Claude Desktop record when the log is over 4 MiB or not found.
+ * @remarks
+ * The record (session-log.mjs, recordResponse) is at
  * %LOCALAPPDATA%/Claude-Data/claude_<id>/claude-code-sessions/<account>/<organization>/<app-side session id>.json,
  * path given by the variables the app passes to the engine. Windows only: without these variables, nothing.
  * @param $ engine interface

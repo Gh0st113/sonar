@@ -24,6 +24,7 @@ export function configure(options: Parameters<Register>[1], locale: string) {
 
 /**
  * A read that must break nothing, whether the engine throws right away or through the promise: undefined.
+ * @remarks
  * Function declaration, not an arrow const: the loader scan follows $ through an import only in a function
  * declaration, which a bundle of the module keeps as is.
  * @param f the read to attempt

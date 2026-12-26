@@ -67,6 +67,8 @@ function hostLocale(): string {
 }
 
 /**
+ * Builds the session usage from the engine's raw usage.
+ * @remarks
  * Partial data tolerated (gateway, host that omits a field). Context is not kept: Claude Code already shows it.
  * `at`: time of the measure (a silent session compares it to the kept reading, issue #35).
  * @param u raw usage from the engine (rateLimits, cost)
@@ -89,6 +91,7 @@ async function resolveLog($: EngineInterface): Promise<string | undefined> {
 type Reading = NonNullable<ReturnType<typeof takeReading>>
 /**
  * Quota reading (quotaLog option): one line appended to the log when a % or a reset time changes.
+ * @remarks
  * Never awaited by the display; errors swallowed. The file is reread just before writing: two open sessions that
  * see the same change write it only once (except writes in the same millisecond, no lock possible).
  * @param $ engine interface
@@ -111,12 +114,13 @@ function logReading($: EngineInterface, r: Reading, now: number) {
 }
 
 /**
- * The live reading is kept in the store (for everyone, log or not): a new session takes it out as a minimum while
- * the engine has nothing (quotas.mjs, keptQuotas). The live value always overwrites it, even lower; several
- * sessions: the last write wins, without a lock (at worst a slightly older reading, shown with its age).
- * Rewritten at each measure, same figures: the shown age is that of the last read, not of the last change.
- * A session that does not know its account (terminal) does not overwrite a reading that carries one: it could be
- * from another account, and the "other account" protection would be skipped.
+ * The live reading is kept in the store (for everyone, log or not).
+ * @remarks
+ * A new session takes it out as a minimum while the engine has nothing (quotas.mjs, keptQuotas). The live value
+ * always overwrites it, even lower; several sessions: the last write wins, without a lock (at worst a slightly
+ * older reading, shown with its age). Rewritten at each measure, same figures: the shown age is that of the last
+ * read, not of the last change. A session that does not know its account (terminal) does not overwrite a reading
+ * that carries one: it could be from another account, and the "other account" protection would be skipped.
  * @param $ engine interface
  * @param r reading of the measure
  */
