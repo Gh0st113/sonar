@@ -1,4 +1,4 @@
-// Ce qui s'affiche : les éléments du pied, du bandeau et du panneau, et leur repli en texte.
+// What is displayed: the footer, banner and panel items, and their text fallback.
 import { TTL, cacheState } from './cache.mjs';
 import { DEFAULTS } from './config.mjs';
 import { H, deadline, whole, isNumber, clockTime, formatCost, percentText, pct } from './format.mjs';
@@ -6,25 +6,25 @@ import { shortBranch } from './git.mjs';
 import { sortedQuotas, pace } from './quotas.mjs';
 import { textsFor } from './texts.mjs';
 
-// Le pied est toujours là ; le bandeau (au-dessus de la saisie) s'ajoute sur demande (0.8.0 : plus d'emplacement unique,
-// « indice » et « ligne » retirés). Bandeau actif : il prend quotas et cache, le pied garde coût et branche (FOOTER_KEYS).
+// The footer is always there; the banner (above the input) is added on demand. Banner active: it takes quotas and
+// cache, the footer keeps cost and branch (FOOTER_KEYS).
 export const FOOTER_KEYS = ['repo', 'cost'];
 
-// Coût nul : inconnu plutôt que gratuit (session d'avant l'enregistrement du coût, rechargée à 0 par le moteur ;
-// session neuve avant sa première réponse) : rien n'est affiché.
+// Zero cost: unknown rather than free (session from before cost recording, reloaded at 0 by the engine;
+// new session before its first response): nothing is displayed.
 const isCostKnown = (x) => isNumber(x) && x > 0;
 
 const isProtected = (repo, cfg) => Boolean(repo?.branch && cfg.branches.includes(repo.branch.toLowerCase()));
 const quotaValue = (r, t, cfg) => (r.wasReset ? t.wasReset : r.exhausted ? t.exhausted : percentText(r.used, cfg));
 
-// Pied (choix de l'utilisateur, 05/11) : court, dans cet ordre, séparés par « · » :
-//   1. l'icône du cache collée au coût de la session : 🔥 chaud, ❄️ froid (orange), ❔ incertain (orange), puis le
-//      montant (`🔥 2,40 $`) ; pas d'icône si l'état du cache est inconnu, pas de montant si le coût l'est ;
-//      bandeau actif (`withoutCache`) : le cache est dans le bandeau, le pied n'a que le montant ;
-//   2. la branche, raccourcie (shortBranch) : `⎇ master` ; orange sur une branche protégée ; rien hors dépôt,
-//      ni sur le bureau (`withoutRepo`) : l'appli y montre déjà la branche.
-// Les limites (5 h, semaine) n'y sont jamais : bandeau, panneau et /sonar.
-// Chacun { key, label, value, level } ; l'étiquette peut être vide.
+// Footer: short, in this order, separated by " · ":
+//   1. the cache icon stuck to the session cost: 🔥 warm, ❄️ cold (orange), ❔ uncertain (orange), then the
+//      amount (`🔥 2,40 $`); no icon if the cache state is unknown, no amount if the cost is;
+//      banner active (`withoutCache`): the cache is in the banner, the footer has only the amount;
+//   2. the branch, shortened (shortBranch): `⎇ master`; orange on a protected branch; nothing outside a repo,
+//      nor on the desktop (`withoutRepo`): the app already shows the branch there.
+// The limits (5 h, week) are never there: banner, panel and /sonar.
+// Each { key, label, value, level }; the label may be empty.
 export const SEP_FOOTER = ' · ';
 const ICONS = { warm: '🔥', cold: '❄️', uncertain: '❔' };
 export function footerItems(d, now, cfg = DEFAULTS, { withoutCache = false, withoutRepo = false } = {}) {
@@ -46,8 +46,8 @@ export function footerItems(d, now, cfg = DEFAULTS, { withoutCache = false, with
   return e;
 }
 
-// Bandeau et panneau : tout le détail, chacun { key, label, value, detail, level, part?, elapsed? }.
-// `part` (0 à 1) remplit la jauge ; `elapsed` marque la part de fenêtre écoulée (le rythme régulier). Sans `part`, pas de jauge.
+// Banner and panel: all the detail, each { key, label, value, detail, level, part?, elapsed? }.
+// `part` (0 to 1) fills the gauge; `elapsed` marks the elapsed share of the window (the regular pace). Without `part`, no gauge.
 export function gauges(d, now, cfg = DEFAULTS) {
   const t = textsFor(cfg.language);
   const isShown = (k) => cfg.segments.includes(k);
@@ -56,16 +56,16 @@ export function gauges(d, now, cfg = DEFAULTS) {
     for (const q of sortedQuotas(d.quotas)) {
       const r = pace(q, now, cfg);
       if (!r) continue;
-      // Relevé gardé (keptQuotas) : un minimum, « ≥ 87 % », arrondi vers le bas (87,6 → ≥ 87) ; « épuisé » reste un mot.
-      // Ni %/j, ni reste, ni ligne de temps (sa marge verte serait fausse) ; le niveau reste : au moins X % ou au moins
-      // N points d'avance sont des alertes vraies. Âge à partir d'1 h, arrondi vers le bas (heures, puis jours) : celui
-      // du relevé gardé, ou de la lecture d'une valeur exacte (`readAt`, session silencieuse ; issue #35).
+      // Kept reading (keptQuotas): a minimum, "≥ 87 %", rounded down (87.6 → ≥ 87); "exhausted" stays a word.
+      // No %/d, no left, no time line (its green margin would be wrong); the level stays: at least X % or at least
+      // N points ahead are true alerts. Age from 1 h, rounded down (hours, then days): the kept reading's, or the
+      // read of an exact value (`readAt`, silent session; issue #35).
       const kept = isNumber(q.keptAt);
       const readAt = kept ? q.keptAt : q.readAt;
       const roundDown = (x) => (x < 10 ? Math.floor(x * 10) / 10 : Math.floor(x));
       const value = !kept ? quotaValue(r, t, cfg) : r.exhausted ? t.exhausted : `≥ ${percentText(roundDown(r.used), cfg)}`;
       const detail = [];
-      // Fenêtre déjà remise : son âge ne dit rien.
+      // Window already reset: its age says nothing.
       if (isNumber(readAt) && !r.wasReset && now - readAt >= H) {
         const h = Math.floor((now - readAt) / H);
         detail.push(h < 24 ? t.ago(h, false) : t.ago(Math.floor(h / 24), true));
@@ -81,7 +81,7 @@ export function gauges(d, now, cfg = DEFAULTS) {
   }
   const c = isShown('cache') ? cacheState(d.cache, d.ttlMs, now, d.model) : undefined;
   if (c?.state === 'warm') {
-    // La jauge du cache se vide à mesure que son expiration approche.
+    // The cache gauge empties as its expiration approaches.
     const lifetime = isNumber(d.ttlMs) ? d.ttlMs : TTL['5m'];
     const detail = [c.hitRate !== undefined ? t.reused(percentText(whole(100 * c.hitRate), cfg)) : '', t.until(clockTime(c.expiresAt, cfg), c.atLeast)];
     j.push({ key: 'cache', label: t.cache, value: t.warm, detail: detail.filter(Boolean).join(', '), level: 'ok', part: Math.min(1, Math.max(0, (c.expiresAt - now) / lifetime)) });
@@ -99,9 +99,9 @@ export function gauges(d, now, cfg = DEFAULTS) {
   return j;
 }
 
-// Repli texte (terminal, ligne d'état, réponse de /sonar) : « semaine 41 % (20 %/j, reset ven. 12:00) ».
-// Une étiquette vide (l'icône du cache au pied) ne laisse pas d'espace devant.
-// `SEP` : trois espaces entre deux éléments (bandeau au terminal, ligne de texte) ; le pied a le sien (SEP_FOOTER).
+// Text fallback (terminal, status line, /sonar answer): "Week 41% (20%/d, resets Fri 12:00)".
+// An empty label (the cache icon in the footer) leaves no space before.
+// `SEP`: three spaces between two items (banner in the terminal, text line); the footer has its own (SEP_FOOTER).
 export const SEP = '   ';
 const text = (el) => `${el.label ? `${el.label} ` : ''}${el.value}${el.detail ? ` (${el.detail})` : ''}`;
 export const toText = (els, sep = SEP) => els.map(text).join(sep);

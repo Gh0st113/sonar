@@ -1,4 +1,4 @@
-// Tous les textes affichés, en français et en anglais.
+// All displayed texts, in French and English.
 const TEXTS = {
   fr: {
     names: { five_hour: 'Limite 5 h', seven_day: 'Semaine', spend_limit: 'Budget' },

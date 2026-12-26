@@ -1,4 +1,4 @@
-// Constantes et quotas communs aux tests de core/ et du mod.
+// Constants and quotas shared by the core/ and claude/ tests.
 import { readConfig } from '../core/config.mjs';
 
 export const H = 3_600_000;

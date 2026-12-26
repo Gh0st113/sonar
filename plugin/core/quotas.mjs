@@ -1,23 +1,23 @@
-// Quotas : rythme d'une fenêtre, et relevé gardé d'une session à l'autre.
+// Quotas: pace of a window, and reading kept from one session to the next.
 import { DEFAULTS } from './config.mjs';
 import { H, isNumber } from './format.mjs';
 import { LOG_WINDOWS } from './quota-log.mjs';
 
-// Fenêtres connues : leur durée permet de calculer le rythme. Un autre quota (ex. `spend_limit` d'une passerelle)
-// s'affiche quand même, avec les seuils absolus seulement.
+// Known windows: their duration allows computing the pace. Another quota (e.g. a gateway's `spend_limit`)
+// is still shown, with absolute thresholds only.
 const WINDOW_MS = { five_hour: 5 * H, seven_day: 7 * 24 * H };
 const QUOTA_ORDER = ['five_hour', 'seven_day'];
 
 export const sortedQuotas = (quotas) => [...(quotas ?? [])].filter((q) => q && typeof q.kind === 'string')
   .sort((a, b) => (QUOTA_ORDER.indexOf(a.kind) + 1 || 99) - (QUOTA_ORDER.indexOf(b.kind) + 1 || 99));
 
-// Au début d'une fenêtre, le moindre usage paraît « en avance » : on accorde d'office
-// une part minimale de la fenêtre (1 h sur 5 h, 1 jour sur 7 j).
+// At the start of a window, the slightest usage looks "ahead": a minimal share of the window is granted
+// outright (1 h of 5 h, 1 day of 7 d).
 const GRACE = { five_hour: 0.2, seven_day: 1 / 7 };
 
-// Rythme d'un quota : compare l'usage à la part de fenêtre écoulée.
-// undefined : quota illisible. `wasReset` : la remise à zéro est passée, le nouveau chiffre arrivera à la prochaine réponse.
-// `part` : part de la fenêtre écoulée (0 à 1) ; `ahead` : points d'usage au-delà du rythme régulier (grâce comprise).
+// Pace of a quota: compares usage to the elapsed share of the window.
+// undefined: unreadable quota. `wasReset`: the reset has passed, the new figure comes with the next response.
+// `part`: elapsed share of the window (0 to 1); `ahead`: usage points beyond the regular pace (grace included).
 export function pace(q, now, cfg = DEFAULTS) {
   if (!q || !isNumber(q.percentUsed)) return undefined;
   const duration = Object.hasOwn(WINDOW_MS, q.kind) ? WINDOW_MS[q.kind] : undefined;
@@ -31,7 +31,7 @@ export function pace(q, now, cfg = DEFAULTS) {
     o.part = f;
     o.expected = 100 * Math.max(f, GRACE[q.kind] ?? 0);
     const days = (reset - now) / (24 * H);
-    // Sous un jour, un budget « par jour » n'a plus de sens : on montre ce qui reste.
+    // Under a day, a "per day" budget no longer makes sense: show what is left.
     if (duration > 24 * H && used < 100) {
       if (days >= 1) o.perDay = (100 - used) / days;
       else o.left = 100 - used;
@@ -45,11 +45,11 @@ export function pace(q, now, cfg = DEFAULTS) {
   return o;
 }
 
-// ——— Dernier relevé gardé (store du plugin, clé « releve » ; issue #33) ———
-// Le moteur ne donne les quotas qu'après la 1re réponse de la session : une session neuve n'en aurait aucun. Le mod garde
-// le dernier relevé vif (forme de `takeReading`, plus `compte` quand l'appli le donne) et le ressort comme minimum : dans une
-// fenêtre, le % ne fait que monter jusqu'à sa remise. Seulement les fenêtres pas encore remises ; rien si le relevé
-// vient d'un autre compte, est daté dans le futur (horloge reculée) ou est illisible. Sans limite d'âge : l'âge s'affiche.
+// ——— Last kept reading (plugin store, key "releve"; issue #33) ———
+// The engine gives quotas only after the session's 1st response: a new session would have none. The mod keeps the
+// last live reading (`takeReading` shape, plus `compte` when the app gives it) and returns it as a minimum: within a
+// window, the % only rises until its reset. Only windows not yet reset; nothing if the reading comes from another
+// account, is dated in the future (clock set back) or is unreadable. No age limit: the age is displayed.
 export function keptQuotas(r, now, account) {
   if (!r || typeof r !== 'object') return [];
   const ts = Date.parse(String(r.ts ?? ''));
@@ -62,12 +62,12 @@ export function keptQuotas(r, now, account) {
   });
 }
 
-// Session chaude mais silencieuse (issue #35) : ses quotas vifs datent de sa dernière réponse (`at`), alors qu'une
-// autre session a pu garder un relevé plus récent du même compte. Fenêtre par fenêtre, ce relevé remplace la valeur vive
-// s'il est strictement plus récent et que sa fenêtre court encore (mêmes contrôles que keptQuotas). Il est exact à son
-// heure : pas de « ≥ », seulement l'heure de lecture (`readAt`), qui donne l'âge. Les autres quotas restent vifs.
-// Sans `at` (quotas repris au démarrage, datés de la dernière réponse de la session, heure inconnue) : tout relevé valide
-// l'emporte, la valeur vive n'a pas d'âge. Jamais un relevé d'une fenêtre plus ancienne (remise avant celle de la vive).
+// Warm but silent session (issue #35): its live quotas date from its last response (`at`), while another session may
+// have kept a newer reading of the same account. Window by window, that reading replaces the live value if strictly
+// newer and its window still runs (same checks as keptQuotas). It is exact at its time: no "≥", only the read time
+// (`readAt`), which gives the age. Other quotas stay live.
+// Without `at` (quotas taken at startup, dated from the session's last response, time unknown): any valid reading
+// wins, the live value has no age. Never a reading from an older window (reset before the live one's).
 export function freshQuotas(live, at, r, now, account) {
   const date = isNumber(at);
   const dated = date ? live.map((q) => ({ ...q, readAt: at })) : live;
@@ -77,10 +77,10 @@ export function freshQuotas(live, at, r, now, account) {
   return dated.map((q) => {
     const n = newer.get(q.kind);
     const liveEnd = Date.parse(String(q.resetsAt ?? ''));
-    // Deux fenêtres d'un même type sont espacées d'au moins 5 h : 1 h de marge absorbe un écart de lecture.
+    // Two windows of the same kind are at least 5 h apart: a 1 h margin absorbs a reading gap.
     if (!n || Date.parse(n.resetsAt) < liveEnd - H) return q;
-    // Même fenêtre : le % ne fait que monter, un relevé plus bas n'est pas plus frais (vive sans heure, relevé d'avant).
-    // Remise vive inconnue : rien ne dit que c'est la même fenêtre, le relevé (plus récent) l'emporte.
+    // Same window: the % only rises, a lower reading is not fresher (live without time, earlier reading).
+    // Live reset unknown: nothing says it is the same window, the (newer) reading wins.
     const same = isNumber(liveEnd) && !(Date.parse(n.resetsAt) > liveEnd + H);
     return same && n.percentUsed < q.percentUsed ? q : n;
   });

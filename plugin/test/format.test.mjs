@@ -4,7 +4,7 @@ import { readConfig } from '../core/config.mjs';
 import { deadline, clockTime, formatCost, pct } from '../core/format.mjs';
 import { FR, EN } from './helpers.mjs';
 
-test('formats selon la langue et l’horloge', () => {
+test('formats by language and clock', () => {
   assert.equal(pct(34), '34');
   assert.equal(pct(33.6), '34');
   assert.equal(pct(0.5, FR), '0,5');

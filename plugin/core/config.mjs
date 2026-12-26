@@ -1,10 +1,10 @@
-// Réglages du plugin et commandes de /sonar. Rien n'y est propre à un abonnement ou à une personne : seuils, langue,
-// segments et branches viennent de la config.
+// Plugin settings and /sonar commands. Nothing here is specific to a plan or a person: thresholds, language,
+// segments and branches come from the config.
 
 const ALIAS = { bandeau: 'banner', masquer: 'hide', afficher: 'show' };
-// Pas de contexte : Claude Code l'affiche déjà (comme le % des 5 h). « context » dans l'option est ignoré.
+// No context: Claude Code already shows it (like the 5 h %). "context" in the option is ignored.
 export const SEGMENTS = ['quotas', 'cache', 'repo', 'cost'];
-// `depot` et `cout` : noms internes jusqu'à la 0.12.0, acceptés dans l'option.
+// `depot` and `cout`: former internal names, still accepted in the option.
 const ALIAS_SEGMENTS = { quota: 'quotas', limits: 'quotas', git: 'repo', depot: 'repo', cout: 'cost' };
 
 export const DEFAULTS = {
@@ -15,21 +15,21 @@ export const DEFAULTS = {
   segments: SEGMENTS,
   branches: ['main', 'master'],
   banner: false,
-  // Journal des relevés de quota : null = désactivé, sinon l'option quotaLogPath telle quelle (vide = chemin par défaut).
+  // Quota reading log: null = disabled, otherwise the quotaLogPath option as is (empty = default path).
   log: null,
 };
 
 const toList = (v) => (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(',') : [])
   .map((x) => x.trim().toLowerCase()).filter(Boolean);
-// Défaut champ par champ, puis la paire doit rester cohérente (0 ≤ warn ≤ alert ≤ max), sinon défaut complet.
+// Default field by field, then the pair must stay consistent (0 ≤ warn ≤ alert ≤ max), else full default.
 const pair = (a, b, fallback, max = 100) => {
   const x = Number.isFinite(a) ? a : fallback.warn;
   const y = Number.isFinite(b) ? b : fallback.alert;
   return x >= 0 && y <= max && x <= y ? { warn: x, alert: y } : fallback;
 };
 
-// Langue POSIX (LC_ALL, LC_MESSAGES, puis LANG ; ex. « fr_FR.UTF-8 ») → « fr-FR » ; '' si rien, ou C / POSIX (pas de langue).
-// Sous Linux, Intl du moteur répond en-US quelle que soit LANG (mesuré le 05/11 sous Ubuntu) : voir hostLanguage.
+// POSIX locale (LC_ALL, LC_MESSAGES, then LANG; e.g. "fr_FR.UTF-8") → "fr-FR"; '' if none, or C / POSIX (no language).
+// On Linux the engine's Intl answers en-US whatever LANG is: see hostLanguage.
 export function systemLocale(lcAll, lcMessages, lang) {
   const v = [lcAll, lcMessages, lang].map((x) => String(x ?? '').trim()).find(Boolean) ?? '';
   const m = /^([a-z]{2,3})(?:_([a-z]{2}|\d{3}))?(?:[.@]|$)/i.exec(v);
@@ -37,17 +37,17 @@ export function systemLocale(lcAll, lcMessages, lang) {
   return m[2] ? `${m[1].toLowerCase()}-${m[2].toUpperCase()}` : m[1].toLowerCase();
 }
 
-// La langue retenue : celle d'Intl, sauf s'il ne répond rien ou seulement en-US (sa valeur par défaut, celle de Linux) ;
-// alors celle du système si elle est posée. Un Windows en français garde fr-FR même si un terminal a hérité de LANG.
+// The language kept: Intl's, unless it answers nothing or only en-US (its default, Linux's);
+// then the system's if set. A French Windows keeps fr-FR even if a terminal inherited LANG.
 export const hostLanguage = (intl, system) => (system && (!intl || /^en-us$/i.test(intl)) ? system : intl ?? '');
 
-// Options du plugin (userConfig) → config complète ; une valeur invalide reprend son défaut.
-// `hostLocale` : la langue de l'environnement (ex. « fr-FR »), utilisée quand language = auto.
+// Plugin options (userConfig) → full config; an invalid value falls back to its default.
+// `hostLocale`: the environment's language (e.g. "fr-FR"), used when language = auto.
 export function readConfig(options = {}, hostLocale = '') {
   const o = options ?? {};
   const auto = String(hostLocale).toLowerCase().startsWith('fr') ? 'fr' : 'en';
   const language = ['fr', 'en'].includes(o.language) ? o.language : auto;
-  // Horloge sur 12 h seulement là où c'est l'usage (anglais des États-Unis) ; 24 h partout ailleurs.
+  // 12 h clock only where that is the usage (US English); 24 h everywhere else.
   const clock = ['24h', '12h'].includes(o.clock) ? o.clock : language === 'en' && /^en-us/i.test(String(hostLocale)) ? '12h' : '24h';
   const segs = toList(o.segments).map((x) => ALIAS_SEGMENTS[x] ?? x).filter((x) => SEGMENTS.includes(x));
   const branches = o.protectedBranches === undefined ? DEFAULTS.branches : toList(o.protectedBranches);
@@ -58,13 +58,13 @@ export function readConfig(options = {}, hostLocale = '') {
     quota: pair(o.quotaWarn, o.quotaAlert, DEFAULTS.quota),
     segments: o.segments === undefined || segs.length === 0 ? SEGMENTS : segs,
     branches,
-    // Option `banner` (0.8.0). L'ancienne `placement` (d'avant la 0.8.0) n'est plus lue depuis la 0.9.0.
+    // Option `banner`. The old `placement` is no longer read.
     banner: o.banner === true,
     log: o.quotaLog === true ? String(o.quotaLogPath ?? '') : null,
   };
 }
 
-// Arguments de `/sonar` (français ou anglais) : « bandeau [on|off] », « ttl [5m|1h|auto] », masquer/afficher, ou rien (aide).
+// Arguments of `/sonar` (French or English): "bandeau [on|off]", "ttl [5m|1h|auto]", masquer/afficher, or nothing (help).
 export function parseCommand(args) {
   const words = String(args ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean).map((m) => ALIAS[m] ?? m);
   if (words.length === 0) return { help: true };

@@ -1,14 +1,14 @@
-// État et durée de vie du cache de la conversation.
+// State and lifetime of the conversation cache.
 import { H, isNumber } from './format.mjs';
 
 export const TTL = { '5m': 5 * 60_000, '1h': H };
 const TTL_MIN = TTL['5m'];
 const TTL_MAX = TTL['1h'];
 
-// Cache de la conversation principale d'après sa dernière requête { at, read, written, fresh, model }.
-// ttlMs inconnu (undefined) : chaud sûr pendant 5 min, incertain jusqu'à 1 h, froid ensuite.
-// Froid aussi si le modèle a changé depuis (un autre modèle n'a pas ce cache).
-// `approx` (heure seule, sans usage : fiche de Claude Desktop) : pas de taux ni de « rien ».
+// State of the main conversation cache, from its last request { at, read, written, fresh, model }.
+// Unknown ttlMs (undefined): safely warm for 5 min, uncertain up to 1 h, cold after.
+// Also cold if the model changed since (another model does not share this cache).
+// `approx` (time only, no usage: Claude Desktop card): no rate and no "none".
 export function cacheState(last, ttlMs, now, currentModel) {
   if (!last || !isNumber(last.at)) return undefined;
   const read = last.read ?? 0;
@@ -23,14 +23,14 @@ export function cacheState(last, ttlMs, now, currentModel) {
   return age < TTL_MAX ? { state: 'uncertain' } : { state: 'cold' };
 }
 
-// Durée de vie du cache déduite de deux requêtes successives du même modèle :
-// une lecture après plus de 6 min d'écart prouve 1 h ; une réécriture complète entre 6 et 60 min fait pencher pour 5 min.
+// Cache lifetime inferred from two successive requests of the same model:
+// a read after more than 6 min apart proves 1 h; a full rewrite between 6 and 60 min points to 5 min.
 export function inferTtl(before, after) {
-  // Une heure estimée (fiche de Claude Desktop) ne prouve rien.
+  // An estimated hour (Claude Desktop card) proves nothing.
   if (!before || !after || !isNumber(before.at) || !isNumber(after.at) || before.approx || after.approx) return undefined;
   if (before.model && after.model && before.model !== after.model) return undefined;
   const gap = after.at - before.at;
-  // Au-delà d'une heure, plus aucun cache ne tient : l'écart ne prouve rien.
+  // Past one hour no cache holds: the gap proves nothing.
   if (gap <= 6 * 60_000 || gap >= H) return undefined;
   if ((after.read ?? 0) > 0) return '1h';
   if ((after.written ?? 0) > 0 && (before.read ?? 0) + (before.written ?? 0) > 0) return '5m';

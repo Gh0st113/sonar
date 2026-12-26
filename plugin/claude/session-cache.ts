@@ -1,6 +1,6 @@
 /// <reference path="./mjs.d.ts" />
-// Journal de la session ouverte avant le mod (reprise, appli relancée) : sa dernière réponse, lue dans le journal
-// local ou dans la fiche de Claude Desktop, pour remplir le cache sans attendre le prochain message.
+// Log of the session opened before the mod (resume, app relaunched): its last answer, read in the local log or in the
+// Claude Desktop record, to fill the cache without waiting for the next message.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
@@ -8,20 +8,20 @@ import type { SonarResponse } from './types'
 import { MAX_SESSION_SIZE, findLastResponse, projectFolder, recordResponse } from './session-log.mjs'
 import { cfg, homeFolder, isTtlForced, orUndefined } from './state.ts'
 
-// Le scan du chargeur ne suit pas les imports : chaque fichier qui lit ou écrit un atom le déclare ici avec les mêmes
-// plugin et clé que register.tsx (l'état est partagé par plugin + clé).
+// The loader scan does not follow imports: each file that reads or writes an atom declares it here with the same
+// plugin and key as register.tsx (state is shared by plugin + key).
 const cache = atom({ plugin: 'sonar', key: 'cache' } as const, null as SonarResponse | null)
 const ttl = atom({ plugin: 'sonar', key: 'ttl' } as const, null as '5m' | '1h' | null)
 
-// Fin d'un gros journal lue par tail : sous les 4 Mio que $.process.run rend, et bien plus qu'une réponse.
+// End of a big log read by tail: under the 4 MiB that $.process.run returns, and well more than one answer.
 const TAIL_BYTES = 3 * 1024 * 1024
 
-// Session ouverte avant le mod (reprise, appli relancée) : turn.step n'a encore rien vu, le cache resterait vide jusqu'au
-// prochain message. On lit sa dernière réponse dans le journal local de la session (session-log.mjs, findLastResponse) :
-// <dossier de config>/projects/<dossier du projet>/<id de session>.jsonl : d'abord le dossier déduit du dossier courant
-// (projectFolder), sinon le premier dossier qui contient l'id (session ouverte ailleurs, nom d'une autre version).
-// Journal de plus de 4 Mio ($.fs.read ne lit pas au-delà) ou introuvable : l'heure seule, prise dans la fiche de
-// Claude Desktop (readRecord) ; sans fiche, vide jusqu'au prochain message. Erreurs : rien.
+// Session opened before the mod (resume, app relaunched): turn.step has seen nothing yet, the cache would stay empty
+// until the next message. We read its last answer in the session's local log (session-log.mjs, findLastResponse):
+// <config folder>/projects/<project folder>/<session id>.jsonl: first the folder deduced from the current folder
+// (projectFolder), otherwise the first folder that contains the id (session opened elsewhere, name of another version).
+// Log over 4 MiB ($.fs.read does not read beyond) or not found: the time alone, taken from the Claude Desktop record
+// (readRecord); without a record, empty until the next message. Errors: nothing.
 export async function restoreCache($: EngineInterface) {
   if (!cfg.segments.includes('cache') || (await read($, cache))) return
   const id = await $.session.id()
@@ -51,31 +51,31 @@ export async function restoreCache($: EngineInterface) {
   let r: ReturnType<typeof findLastResponse>
   let useRecord = false
   if (found && s!.size <= MAX_SESSION_SIZE) {
-    // Petit journal, lu en entier : sa réponse, ou rien (pas de repli sur la fiche, plus vague, sauf erreur I/O).
+    // Small log, read in full: its answer, or nothing (no fallback to the record, vaguer, except I/O error).
     try {
       r = findLastResponse(String(await $.fs.read(filePath)))
     } catch {
       useRecord = true
     }
   } else {
-    // Gros journal : sa fin par tail. Sans réponse lue (introuvable, Windows, fin sans réponse) : l'heure de la fiche.
+    // Big log: its end by tail. Without a read answer (not found, Windows, end without answer): the record's time.
     if (found) r = await readTail($, filePath)
     useRecord = !r
   }
   if (useRecord) {
     r = await readRecord($, id).then(response => (response ? { response, ttl: undefined } : undefined), () => undefined)
   }
-  // Un /clear ou une reprise pendant la lecture : la conversation n'est plus la même, on n'écrit rien.
+  // A /clear or a resume during the read: the conversation is no longer the same, we write nothing.
   if (!r || (await $.session.id()) !== id) return
-  // Une réponse arrivée pendant la lecture l'emporte : l'écriture ne remplit qu'un cache encore vide (update compare
-  // et réessaie, sans fenêtre entre le test et l'écriture).
+  // An answer that arrived during the read wins: the write only fills a still-empty cache (update compares and
+  // retries, with no window between the test and the write).
   await update($, cache, cur => cur ?? r.response)
   const lifetime = r.ttl
   if (lifetime && !(await isTtlForced($))) await update($, ttl, cur => cur ?? lifetime)
 }
 
-// Journal de plus de 4 Mio : sa fin par `tail -c` (Linux, macOS ; $.fs.read ne lit pas une partie de fichier, et
-// $.process.run rend jusqu'à 4 Mio). La première ligne, coupée, est illisible et ignorée. Sans tail (Windows) : rien.
+// Log over 4 MiB: its end by `tail -c` (Linux, macOS; $.fs.read does not read part of a file, and $.process.run
+// returns up to 4 MiB). The first line, cut, is unreadable and ignored. Without tail (Windows): nothing.
 async function readTail($: EngineInterface, filePath: string) {
   try {
     const p = await $.process.run(['tail', '-c', String(TAIL_BYTES), '--', filePath], { timeoutMs: 10_000 })
@@ -85,9 +85,9 @@ async function readTail($: EngineInterface, filePath: string) {
   }
 }
 
-// Journal de plus de 4 Mio ou introuvable : la fiche de la session chez Claude Desktop (session-log.mjs, recordResponse),
-// %LOCALAPPDATA%/Claude-Data/claude_*/claude-code-sessions/<compte>/<organisation>/<id de la session côté appli>.json,
-// chemin donné par les variables que l'appli passe au moteur. Windows seulement : sans ces variables, rien.
+// Log over 4 MiB or not found: the session's record at Claude Desktop (session-log.mjs, recordResponse),
+// %LOCALAPPDATA%/Claude-Data/claude_*/claude-code-sessions/<account>/<organization>/<app-side session id>.json,
+// path given by the variables the app passes to the engine. Windows only: without these variables, nothing.
 async function readRecord($: EngineInterface, id: string) {
   const local = await orUndefined(() => $.env.get('LOCALAPPDATA'))
   const parts = [
