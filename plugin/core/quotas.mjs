@@ -61,7 +61,7 @@ export function pace(q, now, cfg = DEFAULTS) {
 }
 
 /**
- * ——— Last kept reading (plugin store, key "releve"; issue #33) ———
+ * Windows of the last kept reading (plugin store, key "releve"; issue #33) that are still valid.
  * The engine gives quotas only after the session's 1st response: a new session would have none. The plugin keeps the
  * last live reading (`takeReading` shape, plus `compte` when the app gives it) and returns it as a minimum: within a
  * window, the % only rises until its reset. Only windows not yet reset; nothing if the reading comes from another

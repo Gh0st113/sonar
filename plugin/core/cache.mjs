@@ -9,7 +9,7 @@ const TTL_MAX = TTL['1h'];
 /**
  * State of the main conversation cache, from its last request { at, read, written, fresh, model }.
  * Unknown ttlMs: safely warm for 5 min, uncertain up to 1 h, cold after. Also cold if the model changed
- * (another model does not share this cache). `approx` (time only, no usage: Claude Desktop record): no rate.
+ * (another model does not share this cache). `approx` (time only, no usage: Claude Desktop record): no rate, and never 'none'.
  * @param {{ at: number, read?: number, written?: number, fresh?: number, model?: string, approx?: boolean } | undefined} last last request of the main conversation
  * @param {number | undefined} ttlMs known lifetime in ms, undefined if unknown
  * @param {number} now current time, in ms

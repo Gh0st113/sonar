@@ -13,8 +13,8 @@ import { readConfig } from '../../core/config.mjs';
 const STOP_MIN_AGE_MS = 5_000;
 
 /**
- * Records the session metadata of a lifecycle hook payload and starts a background quota measurement on
- * SessionStart and Stop. Fail-open: any error leaves the host unaffected.
+ * Records the session metadata of a lifecycle hook payload and, only when quotaLog is on, starts a background quota
+ * measurement on SessionStart and Stop. Fail-open: the entry point below swallows any error, the host is unaffected.
  * @param {Object} payload hook payload (conversationId, transcriptPath, cwd, workspacePaths, modelName, hookEventName)
  * @param {Object} [options] injectable options
  * @param {string} [options.dataDir] Sonar data folder

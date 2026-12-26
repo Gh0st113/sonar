@@ -171,7 +171,8 @@ export function keepReadings(groups, now, dataDir = getDataDir()) {
  * @param {object} rawConfig raw user config
  * @param {string} [dataDir] sonar data directory
  * @param {string} [homeDir] home directory
- * @returns {object | undefined} outcome ({ readings, logPath, written }), undefined when there are no readings
+ * @returns {object | undefined} outcome ({ readings, logPath, written }, or { readings } alone when the log is off),
+ * undefined when there are no readings
  */
 export function persistQuotaReadings(groups, now, rawConfig, dataDir = getDataDir(), homeDir = os.homedir()) {
   const readings = poolReadings(groups, now);

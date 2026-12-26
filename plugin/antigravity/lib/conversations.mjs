@@ -258,8 +258,8 @@ export function findTranscriptBySessionId(sessionId, homeDir = os.homedir()) {
 }
 
 /**
- * An iterator: no transcript is opened once there are enough.
- * @param {Iterator<object>} sessions session iterator
+ * Summaries of the latest sessions, as an iterator: no transcript is opened once there are enough.
+ * @param {object[]} sessions recorded sessions, newest first
  * @param {boolean} terminal true for terminal sessions, false for desktop ones
  * @param {number} max maximum number of sessions to return
  * @returns {Iterator<object>} iterator of session summaries

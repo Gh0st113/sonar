@@ -70,7 +70,8 @@ const MISS_TEXT = {
  * @param {number} now current time, in ms
  * @param {Object} [rawConfig] raw user configuration
  * @param {string} [locale] host locale, for language detection
- * @returns {Object} the structured view: cfg, texts, footer, gauges, lines and data
+ * @returns {Object} the structured view: settings (cfg, txt, bannerOn, hidden, ttlKey, ttlForced), items (activeGroup, footer,
+ * bannerGauges, allGauges, secondaryGroups), text lines (summaryText, stateLine, ttlLine, missLine) and data
  */
 export function buildSonarView(input, now, rawConfig = {}, locale = '') {
   const cfg = readConfig(rawConfig, locale);

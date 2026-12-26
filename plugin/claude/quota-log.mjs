@@ -1,4 +1,4 @@
-// Writing of the quota readings log by the Claude mod (Antigravity has its own, per model group).
+// Writing of the quota readings log by the Claude plugin (Antigravity has its own, per model group).
 import { LOG_WINDOWS, MAX_LOG_SIZE, readingKey } from '../core/quota-log.mjs';
 
 /**

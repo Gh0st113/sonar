@@ -126,7 +126,8 @@ export function loadUserConfig(dataDir = getDataDir()) {
  * @param {Object} patch settings to merge into the saved configuration
  * @param {string} [dataDir] Sonar data folder
  * @returns {Object} the saved configuration
- * @throws {Error} code EBUSY when the settings stay locked
+ * @throws {Error} code EBUSY when the settings stay locked, EOLDDATA when an old per-app file cannot be read during the
+ * takeover, or the file system's own error when the file cannot be written
  */
 export function saveUserConfig(patch, dataDir = getDataDir()) {
   const saved = withLock(dataDir, () => {

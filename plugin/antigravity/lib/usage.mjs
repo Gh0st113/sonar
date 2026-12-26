@@ -27,7 +27,7 @@ function normalizeWindowKind(windowOrId) {
 /**
  * A number, also written as text.
  * @param {*} x raw value
- * @returns {*} the numeric value when x was numeric text, x otherwise
+ * @returns {*} a non-blank text converted to a number (NaN when it is not one), x itself otherwise
  */
 const num = (x) => (typeof x === 'string' && x.trim() ? Number(x) : x);
 
@@ -265,6 +265,7 @@ function usageChildEnv() {
  */
 const isRecent = (at, now, maxAgeMs) => at <= Date.now() && now - at < maxAgeMs;
 /**
+ * Whether a measurement is at least as recent as a reference time; one dated in the future never is.
  * @param {number | undefined} at measurement time, in ms
  * @param {number} now reference time, in ms
  * @returns {boolean} true when the measurement was made at or after `now` and not in the future
