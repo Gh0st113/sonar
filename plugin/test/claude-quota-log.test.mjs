@@ -21,7 +21,7 @@ test('quota log: one line only when the % or the reset time changes', () => {
   assert.equal(appendReading('x', undefined), undefined);
 });
 
-test('quota log: archive when the append would exceed 3 Mio, never for an unchanged reading', () => {
+test('quota log: archive when the append would exceed 3 MiB, never for an unchanged reading', () => {
   const r = (p) => takeReading([q5(p, 2 * H)], T0);
   const lineOf = (p) => `${JSON.stringify(r(p))}\n`;
   assert.deepEqual(updateLog('', r(1)), { text: lineOf(1) });

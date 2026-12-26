@@ -108,7 +108,7 @@ test('fresh quotas: a more recent reading from the same account taken window by 
   // No measurement time (quotas carried over at startup): any valid reading wins; the remaining live one has no age.
   assert.deepEqual(seen(freshQuotas(live, undefined, fresh, T0, 'a')), [['five_hour', 75, T0 - H], ['seven_day', 30, T0 - H], ['spend_limit', 5, undefined]]);
   assert.deepEqual(freshQuotas(live, undefined, undefined, T0, 'a'), live);
-  // Same window but lower % (reading from before the takeover): the live one; next lower window: the reading.
+  // Same window but lower % (reading from before the resume): the live one; next window, even if lower: the reading.
   const lower = { ...takeReading([q5(30, 3 * H), q7(30, 3 * D)], T0 - H), compte: 'a' };
   assert.deepEqual(seen(freshQuotas(live, undefined, lower, T0, 'a')).map(x => x[1]), [40, 30, 5]);
   const following = { ...takeReading([q5(10, 8 * H)], T0 - H), compte: 'a' };

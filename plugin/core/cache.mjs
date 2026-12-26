@@ -8,7 +8,7 @@ const TTL_MAX = TTL['1h'];
 // State of the main conversation cache, from its last request { at, read, written, fresh, model }.
 // Unknown ttlMs (undefined): safely warm for 5 min, uncertain up to 1 h, cold after.
 // Also cold if the model changed since (another model does not share this cache).
-// `approx` (time only, no usage: Claude Desktop card): no rate and no "none".
+// `approx` (time only, no usage: Claude Desktop record): no rate and no "none".
 export function cacheState(last, ttlMs, now, currentModel) {
   if (!last || !isNumber(last.at)) return undefined;
   const read = last.read ?? 0;
@@ -26,7 +26,7 @@ export function cacheState(last, ttlMs, now, currentModel) {
 // Cache lifetime inferred from two successive requests of the same model:
 // a read after more than 6 min apart proves 1 h; a full rewrite between 6 and 60 min points to 5 min.
 export function inferTtl(before, after) {
-  // An estimated hour (Claude Desktop card) proves nothing.
+  // An estimated time (Claude Desktop record) proves nothing.
   if (!before || !after || !isNumber(before.at) || !isNumber(after.at) || before.approx || after.approx) return undefined;
   if (before.model && after.model && before.model !== after.model) return undefined;
   const gap = after.at - before.at;

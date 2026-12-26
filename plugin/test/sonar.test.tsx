@@ -3,7 +3,7 @@ import type { TestBody } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 type Engine = Parameters<TestBody>[0]
-// The engine stamps `origin` and `presentation` like a real command; the test does not need them.
+// The engine stamps `origin` and `presentation` on a real command; the test does not need them.
 const runSonar = async ($: Engine, args: string) => ((await $.command.run({ command: 'sonar', args } as never)) as { text?: string }).text ?? ''
 
 const H = 3_600_000
@@ -187,7 +187,7 @@ test('/sonar with no placed panel: one line per element, no context or old symbo
   expect(r).not.toMatch(SYMBOLS)
 })
 
-test('hot cache gauge: blood orange, blue over the last 20 % of its lifetime; cold, empty track', FR, async ($, on) => {
+test('warm cache gauge: blood orange, blue over the last 20 % of its lifetime; cold, empty track', FR, async ($, on) => {
   const clock = mockEngine(on)
   on('turn.step', async function* (_, e) {
     return {
@@ -210,13 +210,13 @@ test('hot cache gauge: blood orange, blue over the last 20 % of its lifetime; co
     return { text, theme, bar: rects(s?.source ?? '').slice(1) }
   }
   // Lifetime still unknown: at least 5 min. 3 min later, 40 % left: blood orange, « chaud » too
-  // (on terminal, « claude », the rust orange).
+  // (on terminal, « claude », the rusty orange).
   await clock.advance(3 * 60_000)
   expect(await bar()).toEqual({ text: '#d9480f', theme: 'claude', bar: [{ w: 40, fill: '#d9480f' }] })
   // 4 min 30: 10 % left, under the 20 % threshold: blue, « bientôt froid » (on terminal, « suggestion »).
   await clock.advance(90_000)
   expect(await bar()).toEqual({ text: '#5b8def', theme: 'suggestion', bar: [{ w: 10, fill: '#5b8def' }] })
-  // Beyond that, the cache is no longer hot: no colored bar, « froid » keeps the theme color.
+  // Beyond that, the cache is no longer warm: no colored bar, « froid » keeps the theme color.
   await clock.advance(H)
   expect(await bar()).toEqual({ text: 'warning', theme: 'warning', bar: [] })
 })
@@ -235,7 +235,7 @@ test('cache: the main-thread answer counts, a sub-agent one does not; cold after
   await startSession($)
   for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', messageCount: 3 })) { /* nothing */ }
   for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'claude-haiku-5-5', messageCount: 1, agentId: 'a1' })) { /* nothing */ }
-  // Hot cache: 🔥 before the cost; the detail (lifetime still unknown: « au moins ») in /sonar.
+  // Warm cache: 🔥 before the cost; the detail (lifetime still unknown: « au moins ») in /sonar.
   expect(await footer($, 'desktop')).toBe('🔥 1,23 $')
   expect(await runSonar($, '')).toMatch(/Cache chaud \(92 % relu, au moins jusqu'à \d\d:\d\d\)/)
   await clock.advance(H + 60_000)
@@ -267,7 +267,7 @@ test('cache: the main-thread answer counts, a sub-agent one does not; cold after
   expect(await footer($, 'desktop')).toBe('❄️ 1,23 $')
 })
 
-// Local journal of a session, as Claude Code writes it: one JSON line per event.
+// Local log of a session, as Claude Code writes it: one JSON line per event.
 const SESSION = 'c0ffee00-1111-2222-3333-444455556666'
 const PROJECTS = 'C:/Users/moi/.claude/projects'
 const responseJsonl = (a: number) => [
@@ -278,7 +278,7 @@ const responseJsonl = (a: number) => [
   }),
 ].join('\n') + '\n'
 
-// The projects folder: one subfolder per project, the session journal in one of them.
+// The projects folder: one subfolder per project, the session log in one of them.
 function projects(on: On, rawFiles: Record<string, string>, rawSizes: Record<string, number> = {}, cwd?: string) {
   // On Windows the engine makes « /home/moi/… » absolute on the current drive (« C:\home\moi\… »): the Linux test
   // failed on Windows. Paths are therefore compared without a drive letter, on both sides.
@@ -316,7 +316,7 @@ function projects(on: On, rawFiles: Record<string, string>, rawSizes: Record<str
   return seen
 }
 
-test('session opened before the mod: the cache state comes from its journal, without waiting for a message', FR, async ($, on) => {
+test('session opened before the plugin: the cache state comes from its log, without waiting for a message', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, { USERPROFILE: 'C:\\Users\\moi' })
   projects(on, {
@@ -325,14 +325,14 @@ test('session opened before the mod: the cache state comes from its journal, wit
   })
   await startSession($)
   await waitFor()
-  // An answer from 10 min ago that wrote for 1 h: hot, lifetime deduced from the journal.
+  // An answer from 10 min ago that wrote for 1 h: warm, lifetime deduced from the log.
   const r = await runSonar($, '')
   expect(r).toMatch(/Cache chaud \(90 % relu, jusqu'à \d\d:\d\d\)/)
   expect(r).toContain('durée du cache 1h')
   expect(await footer($, 'desktop')).toBe('🔥 1,23 $')
 })
 
-test('session opened before the mod: the folder deduced from the current folder, without scanning projects/', FR, async ($, on) => {
+test('session opened before the plugin: the folder deduced from the current folder, without scanning projects/', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, { USERPROFILE: 'C:\\Users\\moi' })
   const seen = projects(on, { [`${PROJECTS}/C--Code-projet-a/${SESSION}.jsonl`]: responseJsonl(T0 - 10 * 60_000) }, {}, 'C:\\Code\\projet-a')
@@ -342,7 +342,7 @@ test('session opened before the mod: the folder deduced from the current folder,
   expect(seen.list).toBe(0)
 })
 
-test('session opened before the mod: journal over 4 Mio not read, nothing breaks', FR, async ($, on) => {
+test('session opened before the plugin: log over 4 MiB not read, nothing breaks', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, { USERPROFILE: 'C:\\Users\\moi' })
   const f = `${PROJECTS}/C--Code-projet-a/${SESSION}.jsonl`
@@ -353,7 +353,7 @@ test('session opened before the mod: journal over 4 Mio not read, nothing breaks
   expect(await footer($, 'desktop')).toBe('1,23 $')
 })
 
-test('journal over 4 Mio, Linux / macOS: its end read by tail, full state (rate and lifetime)', FR, async ($, on) => {
+test('log over 4 MiB, Linux / macOS: its end read by tail, full state (rate and lifetime)', FR, async ($, on) => {
   // tail cuts mid-line: the first, unreadable, is ignored.
   mockEngine(on, { git: 'no-repo', tail: `"tronquée","usage":{}}\n${responseJsonl(T0 - 10 * 60_000)}` })
   mock.env(on, { HOME: '/home/moi' })
@@ -372,7 +372,7 @@ const APP_ENV = { USERPROFILE: 'C:\\Users\\moi', LOCALAPPDATA: 'C:\\Users\\moi\\
 const RECORD_PATH = 'C:/Users/moi/AppData/Local/Claude-Data/claude_x1/claude-code-sessions/compte-1/org-1/local_abc.json'
 const record = (cli: string, t: number) => JSON.stringify({ sessionId: 'local_abc', cliSessionId: cli, model: 'opus', completedTurns: 2, lastActivityAt: t })
 
-test('journal over 4 Mio: the time comes from the Claude Desktop record (cold after 1 h, no rate)', FR, async ($, on) => {
+test('log over 4 MiB: the time comes from the Claude Desktop record (cold after 1 h, no rate)', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, APP_ENV)
   const f = `${PROJECTS}/C--Code-projet-a/${SESSION}.jsonl`
@@ -382,8 +382,8 @@ test('journal over 4 Mio: the time comes from the Claude Desktop record (cold af
   expect(await footer($, 'desktop')).toBe('❄️ 1,23 $')
 })
 
-// Without the app's variables (the « plus de 4 Mio » test above): nothing, as before.
-test('Claude Desktop record only (journal not found), 10 min ago: uncertain, no rate', FR, async ($, on) => {
+// Without the app's variables (the "log over 4 MiB not read" test above): nothing, as before.
+test('Claude Desktop record only (log not found), 10 min ago: uncertain, no rate', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, APP_ENV)
   projects(on, { [`${PROJECTS}/C--autre/x.jsonl`]: '', [RECORD_PATH]: record(SESSION, T0 - 10 * 60_000) })
@@ -393,7 +393,7 @@ test('Claude Desktop record only (journal not found), 10 min ago: uncertain, no 
   expect(await runSonar($, '')).not.toMatch(/relu/)
 })
 
-test('journal over 4 Mio whose end holds no answer: fallback to the Claude Desktop record', FR, async ($, on) => {
+test('log over 4 MiB whose end holds no answer: fallback to the Claude Desktop record', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo', tail: '{"type":"user"}\n' })
   mock.env(on, APP_ENV)
   const f = `${PROJECTS}/C--Code-projet-a/${SESSION}.jsonl`
@@ -403,9 +403,9 @@ test('journal over 4 Mio whose end holds no answer: fallback to the Claude Deskt
   expect(await footer($, 'desktop')).toBe('❔ 1,23 $')
 })
 
-// The record fallback only holds for a journal too big or not found: a small journal read in full, with no answer,
+// The record fallback only holds for a log too big or not found: a small log read in full, with no answer,
 // says there is still nothing (the record, vaguer, does not contradict it).
-test('small journal with no answer: no fallback to the Claude Desktop record', FR, async ($, on) => {
+test('small log with no answer: no fallback to the Claude Desktop record', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, APP_ENV)
   const f = `${PROJECTS}/C--Code-projet-a/${SESSION}.jsonl`
@@ -546,7 +546,7 @@ test('pied, indice, ligne: no longer /sonar choices (help shown); help line and 
 })
 
 // The location saved by older versions is no longer read.
-test('old « bandeau » location from before 0.8.0: no longer read, footer only', FR, async ($, on) => {
+test('old « bandeau » location: no longer read, footer only', FR, async ($, on) => {
   mockEngine(on, { store: { emplacement: 'bandeau' } })
   await startSession($)
   const ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
@@ -795,7 +795,7 @@ test('options: English, chosen segments (« context » ignored), banner active v
   expect(await runSonar($, 'banner')).toBe('Banner shown: limits and cache above the prompt, the rest in the footer.')
 })
 
-test('old placement = banner option: no longer read (0.9.0), footer only', { options: { ...FR.options, placement: 'banner' } }, async ($, on) => {
+test('old placement = banner option: no longer read, footer only', { options: { ...FR.options, placement: 'banner' } }, async ($, on) => {
   mockEngine(on)
   await startSession($)
   const ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
@@ -830,7 +830,7 @@ test('outside a subscription: neither quotas nor cost known, the footer stays em
 
 // The disk under the mod: a path → text dictionary. The engine makes paths absolute (backslashes on Windows).
 // Off Windows (cloud session), « C:/Users/moi/… » is not absolute: the engine puts it under the current folder
-// (« /…/C:/Users/moi/… »), which used to fail the journal test. The key starts over from the drive letter.
+// (« /…/C:/Users/moi/… »), which used to fail the quota log test. The key starts over from the drive letter.
 const key = (x: string) => {
   const s = x.replace(/\\/g, '/')
   return /[A-Za-z]:\/.*$/.exec(s)?.[0] ?? s
@@ -854,7 +854,7 @@ const LOG_PATH = 'C:/Users/moi/.claude/sonar/quota-log.jsonl'
 const lines = (f: Record<string, string>, p = LOG_PATH) => (f[p] ?? '').split('\n').filter(Boolean).map(l => JSON.parse(l))
 const waitFor = () => new Promise(r => setTimeout(r, 20))
 
-test('quota journal: disabled by default, nothing is written', FR, async ($, on) => {
+test('quota log: disabled by default, nothing is written', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, { USERPROFILE: 'C:\\Users\\moi' })
   const { files: f } = mockDisk(on)
@@ -864,7 +864,7 @@ test('quota journal: disabled by default, nothing is written', FR, async ($, on)
   expect(await runSonar($, '')).not.toContain('Relevés')
 })
 
-test('quota journal: one line per change, default path, named in /sonar', { options: { ...FR.options, quotaLog: true } }, async ($, on) => {
+test('quota log: one line per change, default path, named in /sonar', { options: { ...FR.options, quotaLog: true } }, async ($, on) => {
   const clock = mockEngine(on, { git: 'no-repo' })
   mock.env(on, { USERPROFILE: 'C:\\Users\\moi' })
   const { files: f } = mockDisk(on)
@@ -887,7 +887,7 @@ test('quota journal: one line per change, default path, named in /sonar', { opti
   expect(await runSonar($, '')).toContain(`Relevés de quota : ${LOG_PATH}`)
 })
 
-test('quota journal: chosen path, a line already written by another session is not duplicated, failing disk without effect', { options: { ...FR.options, quotaLog: true, quotaLogPath: 'D:/releves/q.jsonl' } }, async ($, on) => {
+test('quota log: chosen path, a line already written by another session is not duplicated, failing disk without effect', { options: { ...FR.options, quotaLog: true, quotaLogPath: 'D:/releves/q.jsonl' } }, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   const existing = `{"ts":"x","five_hour":{"pct":23,"resets_at":"${iso(T0 + 2 * H).replace('.000Z', 'Z')}"},"seven_day":{"pct":41,"resets_at":"${iso(T0 + 72 * H).replace('.000Z', 'Z')}"}}\n`
   const d = mockDisk(on, { 'D:/releves/q.jsonl': existing })
@@ -1035,7 +1035,7 @@ test('banner in English: toast in English', { options: { language: 'en', clock: 
   expect(toasts).toEqual(['Banner removed. /sonar banner to bring it back.'])
 })
 
-// Silent hot session (issue #35): another session writes a newer reading in the shared store.
+// Silent warm session (issue #35): another session writes a newer reading in the shared store.
 test('silent session: the newer reading from another session replaces its live value, without « ≥ », with its age', FR, async ($, on) => {
   // Shared store visible to the test: what another session writes there, the session reads it at the next drawing.
   const clock = mockEngine(on, { git: 'no-repo', ownStore: true })
@@ -1079,7 +1079,7 @@ test('kept reading: same figures 90 min later, the age restarts from the last re
   expect(r).not.toContain('il y a')
 })
 
-test('robustness: synthetic answer ignored, I/O error of the small journal fallen back to the record, store refused in /sonar, session.end/start clean up', FR, async ($, on) => {
+test('robustness: synthetic answer ignored, I/O error of the small log fallen back to the record, store refused in /sonar, session.end/start clean up', FR, async ($, on) => {
   const clock = mockEngine(on, { git: 'no-repo', ownStore: true })
   let storeFailing = false
   const store: Record<string, unknown> = {}
@@ -1133,7 +1133,7 @@ test('robustness: synthetic answer ignored, I/O error of the small journal falle
         : { input_tokens: 4, output_tokens: 1, cache_read_input_tokens: 90, cache_creation_input_tokens: 10, model: 'claude-opus-5-5' },
     }
   })
-  // Unreadable small journal (EACCES) + CLAUDE_CONFIG_DIR refused → fallback to USERPROFILE and to the record (❔).
+  // Unreadable small log (EACCES) + CLAUDE_CONFIG_DIR refused → fallback to USERPROFILE and to the record (❔).
   await startSession($)
   await waitFor()
   expect(await footer($, 'desktop')).toBe('❔ 1,23 $')
@@ -1148,7 +1148,7 @@ test('robustness: synthetic answer ignored, I/O error of the small journal falle
   expect(await state($)).toBe('Sonar : pied, durée du cache 1h.')
   await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
   expect(await state($)).toBe('Sonar : pied, durée du cache inconnue.')
-  // Re-entry into session.start: cache, mask and non-forced ttl are reset.
+  // Re-entry into session.start: cache, hidden state and non-forced ttl are reset.
   await runTurn($, 't4')
   await runSonar($, 'masquer')
   expect(await footer($, 'desktop')).toBe('')

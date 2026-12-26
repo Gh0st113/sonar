@@ -27,7 +27,7 @@ test('cache with unknown TTL: warm 5 min (at least), uncertain until 1 h, cold a
   assert.equal(cacheState(d, undefined, T0 + H).state, 'cold');
 });
 
-test('cache from the Claude Desktop card (hour only): never "none", no rate', () => {
+test('cache from the Claude Desktop record (time only): never "none", no rate', () => {
   const d = { at: T0, read: 0, written: 0, fresh: 0, approx: true };
   const c = cacheState(d, undefined, T0 + 60_000, 'claude-opus-5-5');
   assert.equal(c.state, 'warm');

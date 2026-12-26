@@ -7,7 +7,7 @@
 // and thresholds, language, segments and protected branches are plugin options. Pure logic (tested): ../core/.
 //
 // Neighbor files: state.ts (settings, texts, account, small reads), session-cache.ts (log of the session opened
-// before the mod), draw.tsx (what is displayed and the drawings).
+// before the plugin), draw.tsx (what is displayed and the drawings).
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Hook, Register, SessionRateLimit, StreamHook, Timer } from 'claude-code'
 

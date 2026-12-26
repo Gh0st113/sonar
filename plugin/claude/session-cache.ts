@@ -1,5 +1,5 @@
 /// <reference path="./mjs.d.ts" />
-// Log of the session opened before the mod (resume, app relaunched): its last answer, read in the local log or in the
+// Log of the session opened before the plugin (resume, app relaunched): its last answer, read in the local log or in the
 // Claude Desktop record, to fill the cache without waiting for the next message.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
@@ -16,7 +16,7 @@ const ttl = atom({ plugin: 'sonar', key: 'ttl' } as const, null as '5m' | '1h' |
 // End of a big log read by tail: under the 4 MiB that $.process.run returns, and well more than one answer.
 const TAIL_BYTES = 3 * 1024 * 1024
 
-// Session opened before the mod (resume, app relaunched): turn.step has seen nothing yet, the cache would stay empty
+// Session opened before the plugin (resume, app relaunched): turn.step has seen nothing yet, the cache would stay empty
 // until the next message. We read its last answer in the session's local log (session-log.mjs, findLastResponse):
 // <config folder>/projects/<project folder>/<session id>.jsonl: first the folder deduced from the current folder
 // (projectFolder), otherwise the first folder that contains the id (session opened elsewhere, name of another version).

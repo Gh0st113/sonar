@@ -5,7 +5,7 @@ import { isNumber } from '../core/format.mjs';
 // replaced by "-" (C:\Code\projet-a → C--Code-projet-a; /home/moi/sonar → -home-moi-sonar).
 export const projectFolder = (cwd) => (typeof cwd === 'string' && cwd ? cwd.replace(/[^A-Za-z0-9]/g, '-') : undefined);
 
-// ——— Cache of a session opened before the mod (resume, app relaunched): the session's local log ———
+// ——— Cache of a session opened before the plugin (resume, app relaunched): the session's local log ———
 // Claude Code writes each session in ~/.claude/projects/<folder>/<session id>.jsonl, one JSON line per event. We read
 // from the end the last answer of the main thread (`assistant`, outside subagents) and its usage: the same
 // { at, read, written, fresh, model } that turn.step gives. No call to the model.
@@ -33,7 +33,7 @@ export function findLastResponse(text) {
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i];
     if (r === undefined) {
-      // Rough sort before JSON.parse: most lines are not answers.
+      // Rough filter before JSON.parse: most lines are not answers.
       if (l.includes('"compact_boundary"') && parseLine(l)?.subtype === 'compact_boundary') return undefined;
       if (!l.includes('"type":"assistant"')) continue;
       const o = parseLine(l);
@@ -80,9 +80,10 @@ export function findLastResponse(text) {
 }
 
 // Log too big or not found: the record Claude Desktop keeps for the session (a few KB, JSON) gives `lastActivityAt`,
-// the time of the last activity (in ms; opening a session does not change it). Neither usage nor cache lifetime:
-// `approx` answer, the send estimated as above (SEND_MARGIN_MS). The record's model is not taken back: it can be an
-// alias ("opus"), which would make believe another model. Record of another session, absent or future time: nothing.
+// the time of the last activity (in ms; within seconds of the last answer's end for most sessions; opening a session
+// does not change it). Neither usage nor cache lifetime: `approx` answer, the send estimated as above
+// (SEND_MARGIN_MS). The record's model is not taken back: it can be an alias ("opus"), which would make believe
+// another model. Record of another session, absent or future time: nothing.
 export function recordResponse(text, id, now) {
   let o;
   try {
