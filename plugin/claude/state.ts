@@ -7,41 +7,59 @@ import type { EngineInterface, Register } from 'claude-code'
 import { readConfig } from '../core/config.mjs'
 import { textsFor } from '../core/texts.mjs'
 
-// `cfg` (settings) and `txt` (texts in their language) are reread by register, then by session.start if the system
-// language differs from Intl's (configure).
+/** Settings, reread by register then by session.start if the system language differs from Intl's (configure). */
 export let cfg = readConfig()
+/** Texts in their language, reread together with `cfg`. */
 export let txt = textsFor(cfg.language)
 
-// Settings and texts, in the given language (Intl, or the system's on terminal): `cfg` and `txt` together.
+/**
+ * Settings and texts, in the given language (Intl, or the system's on terminal): `cfg` and `txt` together.
+ * @param options plugin options given to register
+ * @param locale host locale (Intl, or the system's on terminal)
+ */
 export function configure(options: Parameters<Register>[1], locale: string) {
   cfg = readConfig(options, locale)
   txt = textsFor(cfg.language)
 }
 
-// A read that must break nothing, whether the engine throws right away or through the promise: undefined.
-// Function declarations, not arrow consts: the loader scan follows $ through an import only in a function declaration,
-// which a bundle of the module keeps as is.
+/**
+ * A read that must break nothing, whether the engine throws right away or through the promise: undefined.
+ * Function declaration, not an arrow const: the loader scan follows $ through an import only in a function
+ * declaration, which a bundle of the module keeps as is.
+ * @param f the read to attempt
+ * @returns the read's value, undefined on any error
+ */
 export function orUndefined<T>(f: () => Promise<T>): Promise<T | undefined> {
   return Promise.resolve().then(f).catch(() => undefined)
 }
 
-// Cache lifetime forced by "/sonar ttl 5m|1h" (kept in the store): no deduction replaces it.
+/**
+ * Cache lifetime forced by "/sonar ttl 5m|1h" (kept in the store): no deduction replaces it.
+ * @param $ engine interface
+ * @returns true if a lifetime is forced
+ */
 export async function isTtlForced($: EngineInterface) {
   return (await orUndefined(() => $.store.get('ttl'))) !== undefined
 }
 
-// Home folder: USERPROFILE on Windows, HOME elsewhere.
+/**
+ * Home folder: USERPROFILE on Windows, HOME elsewhere.
+ * @param $ engine interface
+ * @returns the home folder path, undefined if neither variable is set
+ */
 export async function homeFolder($: EngineInterface) {
   return (await orUndefined(() => $.env.get('USERPROFILE'))) || (await orUndefined(() => $.env.get('HOME')))
 }
 
-// Last reading kept in the store (cold session, issue #33). This key, 'bandeau' and the `compte` field stay in
-// French: they are already recorded at users'.
+/** Last reading kept in the store (cold session, issue #33). This key, 'bandeau' and the `compte` field stay in French: already recorded at users'. */
 export const KEPT_KEY = 'releve'
 
-// Session account (given by the desktop app, never shown): it signs the kept reading (KEPT_KEY).
-// Written by session.start (setAccount), read by keepReading and currentData: hence its home here.
+/** Session account (given by the desktop app, never shown): signs the kept reading (KEPT_KEY), written by session.start (setAccount), read by keepReading and currentData. */
 export let account: string | undefined
+/**
+ * Sets the session account.
+ * @param id account id, undefined to clear it
+ */
 export function setAccount(id: string | undefined) {
   account = id
 }

@@ -18,38 +18,50 @@ const cache = atom({ plugin: 'sonar', key: 'cache' } as const, null as SonarResp
 const repoState = atom({ plugin: 'sonar', key: 'repo' } as const, null as SonarRepo | null)
 const model = atom({ plugin: 'sonar', key: 'model' } as const, null as string | null)
 const ttl = atom({ plugin: 'sonar', key: 'ttl' } as const, null as '5m' | '1h' | null)
-// Banner chosen by /sonar (null: the plugin option decides).
+/** Banner chosen by /sonar (null: the plugin option decides). */
 const bannerChoice = atom({ plugin: 'sonar', key: 'banner' } as const, null as boolean | null)
 const hidden = atom({ plugin: 'sonar', key: 'hidden' } as const, false)
 
-// What view.mjs returns for the footer (footerItems) and the detail (gauges).
-// `kept`: quota taken from the last kept reading (cold session), drawn pale.
+/**
+ * What view.mjs returns for the footer (footerItems) and the detail (gauges).
+ * `kept`: quota taken from the last kept reading (cold session), drawn pale.
+ */
 type Item = { key: string; label: string; value: string; detail?: string; level: 'ok' | 'warn' | 'alert'; part?: number; elapsed?: number; kept?: boolean }
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
 
-// Colors. Three tables, from the most concrete to the most abstract:
-// - `PALETTE` (gauge.mjs): the gauge hexes (desktop, VS Code), one color per gauge for the bar and the value;
-// - `GAUGE_THEME`: on the terminal, with no guaranteed hex, the theme key closest to each shade (`claude`, a rusty
-//   orange, for the blood orange);
-// - `LEVEL_THEME`: outside colored gauges (footer, branch, cold cache), the theme key of an out-of-norm level.
+/**
+ * Colors. Three tables, from the most concrete to the most abstract:
+ * - `PALETTE` (gauge.mjs): the gauge hexes (desktop, VS Code), one color per gauge for the bar and the value;
+ * - `GAUGE_THEME`: on the terminal, with no guaranteed hex, the theme key closest to each shade (`claude`, a rusty
+ *   orange, for the blood orange);
+ * - `LEVEL_THEME`: outside colored gauges (footer, branch, cold cache), the theme key of an out-of-norm level.
+ */
 const GAUGE_THEME: Record<string, string> = {
   [PALETTE.time]: 'suggestion', [PALETTE.spare]: 'success', [PALETTE.ahead]: 'warning', [PALETTE.alert]: 'error', [PALETTE.cache]: 'claude',
 }
 const LEVEL_THEME = { warn: 'warning', alert: 'error' } as const
-// Svg is drawn as an image: no theme colors, a grey readable on light and dark backgrounds.
+/** Svg is drawn as an image: no theme colors, a grey readable on light and dark backgrounds. */
 const GREY = '#888'
-// Drawing of a gauge (gaugeSvg): wide and without viewBox, its rectangles in %.
+/** Drawing of a gauge (gaugeSvg): wide and without viewBox, its rectangles in %. */
 const GAUGE = { width: 2000, height: 8 }
 
 // ——— What is displayed ———
 
-// The /sonar choice (kept in the store) wins over the plugin option.
+/**
+ * The /sonar choice (kept in the store) wins over the plugin option.
+ * @param $ engine interface
+ * @returns whether the banner is shown
+ */
 export async function isBannerOn($: EngineInterface): Promise<boolean> {
   return (await read($, bannerChoice)) ?? cfg.banner
 }
 
-// What sonar knows right now (`d`), for view.mjs: `currentFooter` takes the minimum from it (the footer; without the
-// cache when the banner shows it), `currentGauges` the full detail. Each drawing asks only for what it shows.
+/**
+ * What sonar knows right now (`d`), for view.mjs: `currentFooter` takes the minimum from it (the footer; without the
+ * cache when the banner shows it), `currentGauges` the full detail. Each drawing asks only for what it shows.
+ * @param $ engine interface
+ * @returns the data `d` and the current time `now`
+ */
 async function currentData($: EngineInterface) {
   const m = await read($, usage)
   const lifetime = await read($, ttl)
@@ -68,10 +80,21 @@ async function currentData($: EngineInterface) {
   }
   return { d, now }
 }
+/**
+ * Footer items of the current data: without the cache when the banner shows it, without the repo when asked.
+ * @param $ engine interface
+ * @param withoutRepo exclude the repo item
+ * @returns the footer items
+ */
 export async function currentFooter($: EngineInterface, withoutRepo: boolean): Promise<Item[]> {
   const { d, now } = await currentData($)
   return footerItems(d, now, cfg, { withoutCache: await isBannerOn($), withoutRepo })
 }
+/**
+ * Detail gauge items of the current data.
+ * @param $ engine interface
+ * @returns the gauge items
+ */
 export async function currentGauges($: EngineInterface): Promise<Item[]> {
   const { d, now } = await currentData($)
   return gauges(d, now, cfg)
@@ -79,13 +102,19 @@ export async function currentGauges($: EngineInterface): Promise<Item[]> {
 
 // ——— Drawings: text line, gauge, banner ———
 
-// One line: pale small label, crisp value with aligned digits (colored only when out of norm), pale detail.
-// A single parent Text: side-by-side Texts in a Box shared the width and, in a narrow window, each wrapped within its
-// column. No dimColor on the parent: children would inherit it.
-// `sep`: on the desktop, text is drawn as HTML and consecutive spaces collapse into one: separate with an em space,
-// which does not collapse.
-// Value of a gauge: the color of its bar (`gaugeColor`), as hex where the gauge is drawn, otherwise (terminal) the
-// closest theme key; the other elements (footer, branch, cold cache) keep the theme colors.
+/**
+ * One line: pale small label, crisp value with aligned digits (colored only when out of norm), pale detail.
+ * A single parent Text: side-by-side Texts in a Box shared the width and, in a narrow window, each wrapped within
+ * its column. No dimColor on the parent: children would inherit it. `sep`: on the desktop, text is drawn as HTML
+ * and consecutive spaces collapse into one: separate with an em space, which does not collapse. Value of a gauge:
+ * the color of its bar (`gaugeColor`), as hex where the gauge is drawn, otherwise (terminal) the closest theme key;
+ * the other elements (footer, branch, cold cache) keep the theme colors.
+ * @param u resolved UI kit
+ * @param els items to draw, in order
+ * @param sep separator between two items
+ * @param hex gauge value colors as hex, instead of the closest theme key
+ * @returns the line element
+ */
 export function phrase(u: Ui, els: Item[], sep = SEP, hex = false) {
   const { Text } = u
   const colorOf = (el: Item) => {
@@ -107,9 +136,13 @@ export function phrase(u: Ui, els: Item[], sep = SEP, hex = false) {
   )
 }
 
-// Gauge: the track, and over it the bars of gauge.mjs (lengths and colors); a kept reading is half-tinted.
-// Width: the drawing is wide (`width` px) and without viewBox, its rectangles in %; without `width`, the app bounds it
-// to its column's place, and the % are computed on the drawn width (round corners not distorted).
+/**
+ * Gauge: the track, and over it the bars of gauge.mjs (lengths and colors); a kept reading is half-tinted.
+ * Width: the drawing is wide (`width` px) and without viewBox, its rectangles in %; without `width`, the app bounds
+ * it to its column's place, and the % are computed on the drawn width (round corners not distorted).
+ * @param el gauge item
+ * @returns the gauge as an SVG string
+ */
 function gaugeSvg(el: Item) {
   const { width: W, height: H } = GAUGE
   const rect = (w: number, fill: string, extra = '') => `<rect y="1" width="${w}%" height="${H - 2}" rx="3" fill="${fill}"${extra}/>`
@@ -117,14 +150,27 @@ function gaugeSvg(el: Item) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${el.kept ? `<g opacity="0.5">${drawing}</g>` : drawing}</svg>`
 }
 
-// Svg where the surface draws it: never on the terminal (the kit leaves the key there, the app draws nothing).
+/**
+ * Svg where the surface draws it: never on the terminal (the kit leaves the key there, the app draws nothing).
+ * @param u resolved UI kit
+ * @param surface surface name
+ * @returns the Svg component, undefined where the surface does not draw it
+ */
 export const svgOf = (u: Ui, surface: string) => (surface !== 'terminal' && 'Svg' in u ? u.Svg : undefined)
 
-// An element of the banner or the panel: its line, and below it its gauge where Svg exists (not on the terminal).
-// `column` (banner): each element starts at a bit less than a third of the row and grows to fill it; under `minWidth`,
-// the row wraps. The bar sits at the bottom of its column: a two-line text does not shift it (the columns of a row
-// have the same height, `stretch`). In the panel, the gauge takes its width.
+/** Banner column layout, used by block when column is true: a bit less than a third of the row, growing to fill it. */
 const COLUMN = { width: '30%', flexGrow: 1, minWidth: 24, justifyContent: 'space-between' } as const
+/**
+ * An element of the banner or the panel: its line, and below it its gauge where Svg exists (not on the terminal).
+ * `column` (banner): each element starts at a bit less than a third of the row and grows to fill it; under `minWidth`,
+ * the row wraps. The bar sits at the bottom of its column: a two-line text does not shift it (the columns of a row
+ * have the same height, `stretch`). In the panel, the gauge takes its width.
+ * @param u resolved UI kit
+ * @param el item to draw
+ * @param Svg Svg component where the surface draws gauges, undefined otherwise
+ * @param column lay out as a banner column (COLUMN)
+ * @returns the block element
+ */
 export function block(u: Ui, el: Item, Svg: ReturnType<typeof svgOf>, column = false) {
   const { Box } = u
   return (
@@ -135,16 +181,26 @@ export function block(u: Ui, el: Item, Svg: ReturnType<typeof svgOf>, column = f
   )
 }
 
-// Banner removed, by "/sonar bandeau off" or its cross: choice kept in the store, for the next sessions.
-// The store first: if it refuses, nothing changes on screen (no closed banner that would come back next session).
+/**
+ * Banner removed, by "/sonar bandeau off" or its cross: choice kept in the store, for the next sessions.
+ * The store first: if it refuses, nothing changes on screen (no closed banner that would come back next session).
+ * @param $ engine interface
+ * @param on whether the banner is shown
+ * @returns nothing; persists the choice and updates the atoms
+ */
 export async function setBanner($: EngineInterface, on: boolean) {
   await $.store.set('bandeau', on)
   await update($, bannerChoice, () => on)
   await update($, hidden, () => false)
 }
 
-// Banner: the gauges side by side (they wrap if space runs out); on the terminal, one text line.
-// Branch and cost are not in it: the footer or the app shows them.
+/**
+ * Banner: the gauges side by side (they wrap if space runs out); on the terminal, one text line.
+ * Branch and cost are not in it: the footer or the app shows them.
+ * @param $ engine interface
+ * @param e render input (surface, UI kit)
+ * @returns the banner element, undefined when there is nothing to show
+ */
 export async function drawBanner($: EngineInterface, e: RenderInput) {
   const js = (await currentGauges($)).filter(el => !FOOTER_KEYS.includes(el.key))
   if (js.length === 0) return undefined

@@ -1,14 +1,21 @@
 // State and lifetime of the conversation cache.
 import { H, isNumber } from './format.mjs';
 
+/** Known cache lifetimes, in ms. */
 export const TTL = { '5m': 5 * 60_000, '1h': H };
 const TTL_MIN = TTL['5m'];
 const TTL_MAX = TTL['1h'];
 
-// State of the main conversation cache, from its last request { at, read, written, fresh, model }.
-// Unknown ttlMs (undefined): safely warm for 5 min, uncertain up to 1 h, cold after.
-// Also cold if the model changed since (another model does not share this cache).
-// `approx` (time only, no usage: Claude Desktop record): no rate and no "none".
+/**
+ * State of the main conversation cache, from its last request { at, read, written, fresh, model }.
+ * Unknown ttlMs: safely warm for 5 min, uncertain up to 1 h, cold after. Also cold if the model changed
+ * (another model does not share this cache). `approx` (time only, no usage: Claude Desktop record): no rate.
+ * @param {{ at: number, read?: number, written?: number, fresh?: number, model?: string, approx?: boolean } | undefined} last last request of the main conversation
+ * @param {number | undefined} ttlMs known lifetime in ms, undefined if unknown
+ * @param {number} now current time, in ms
+ * @param {string | undefined} currentModel model of the current request
+ * @returns {{ state: string, expiresAt?: number, hitRate?: number, atLeast?: boolean, otherModel?: boolean } | undefined} state, undefined without a usable last request
+ */
 export function cacheState(last, ttlMs, now, currentModel) {
   if (!last || !isNumber(last.at)) return undefined;
   const read = last.read ?? 0;
@@ -23,8 +30,13 @@ export function cacheState(last, ttlMs, now, currentModel) {
   return age < TTL_MAX ? { state: 'uncertain' } : { state: 'cold' };
 }
 
-// Cache lifetime inferred from two successive requests of the same model:
-// a read after more than 6 min apart proves 1 h; a full rewrite between 6 and 60 min points to 5 min.
+/**
+ * Cache lifetime inferred from two successive requests of the same model: a read more than 6 min apart
+ * proves 1 h; a full rewrite between 6 and 60 min points to 5 min.
+ * @param {{ at: number, read?: number, written?: number, model?: string, approx?: boolean } | undefined} before earlier request
+ * @param {{ at: number, read?: number, written?: number, model?: string, approx?: boolean } | undefined} after later request
+ * @returns {'5m' | '1h' | undefined} deduced lifetime, undefined when nothing can be deduced
+ */
 export function inferTtl(before, after) {
   // An estimated time (Claude Desktop record) proves nothing.
   if (!before || !after || !isNumber(before.at) || !isNumber(after.at) || before.approx || after.approx) return undefined;

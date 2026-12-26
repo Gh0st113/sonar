@@ -61,4 +61,9 @@ const TEXTS = {
     log: (c) => `Usage limit log: ${c ?? 'home folder not found, nothing logged'}`,
   },
 };
+/**
+ * All displayed texts of a language, English if unknown.
+ * @param {string} language "fr" or "en"
+ * @returns {object} the texts of the language
+ */
 export const textsFor = (language) => TEXTS[language] ?? TEXTS.en;

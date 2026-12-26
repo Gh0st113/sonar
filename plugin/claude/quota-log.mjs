@@ -1,7 +1,11 @@
 // Writing of the quota readings log by the Claude mod (Antigravity has its own, per model group).
 import { LOG_WINDOWS, MAX_LOG_SIZE, readingKey } from '../core/quota-log.mjs';
 
-// Last readable reading of a log (JSONL text); a damaged line at the end of the file is ignored.
+/**
+ * Last readable reading of a log (JSONL text); a damaged line at the end of the file is ignored.
+ * @param {string | undefined} text log text (JSONL)
+ * @returns {{ ts: string, five_hour?: object, seven_day?: object } | undefined} last reading, undefined if none
+ */
 export function lastReading(text) {
   const lines = String(text ?? '').split(/\r?\n/);
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -14,15 +18,25 @@ export function lastReading(text) {
   return undefined;
 }
 
-// New log text with `r` appended, or undefined if nothing changed since its last line.
+/**
+ * New log text with `r` appended, or undefined if nothing changed since its last line.
+ * @param {string | undefined} text current log text
+ * @param {object | undefined} r reading to append
+ * @returns {string | undefined} new log text, undefined if nothing changed
+ */
 export function appendReading(text, r) {
   if (!r || readingKey(lastReading(text)) === readingKey(r)) return undefined;
   const t = String(text ?? '');
   return `${t}${t && !t.endsWith('\n') ? '\n' : ''}${JSON.stringify(r)}\n`;
 }
 
-// What to write: undefined if nothing changed; otherwise the new text, and `archive` (the old text) when the append
-// would take the log beyond MAX_LOG_SIZE: the log then restarts from the single new line.
+/**
+ * What to write: undefined if nothing changed; otherwise the new text, and `archive` (the old text) when the append
+ * would take the log beyond MAX_LOG_SIZE: the log then restarts from the single new line.
+ * @param {string | undefined} text current log text
+ * @param {object | undefined} r reading to append
+ * @returns {{ text: string, archive?: string } | undefined} what to write, undefined if nothing changed
+ */
 export function updateLog(text, r) {
   const t = String(text ?? '');
   const newText = appendReading(t, r);

@@ -10,12 +10,17 @@ import { APPS, MAX_SESSIONS, appendSessionIndex, mergeSessions } from './convers
 // This variable, read by Windows when a program is started, turns that off (no effect elsewhere).
 process.env.NoDefaultCurrentDirectoryInExePath = '1';
 
-// One folder for Antigravity Desktop and the `agy` CLI: settings, sessions, caches and logs. Up to 0.10.0 each app had its
-// own (`plugin_data`), so one did not see the other's settings.
+/**
+ * One folder for Antigravity Desktop and the `agy` CLI: settings, sessions, caches and logs. Up to 0.10.0 each app had its
+ * own (`plugin_data`), so one did not see the other's settings.
+ * @returns {string} the shared Sonar data folder
+ */
 const SHARED_DIR = () => path.join(os.homedir(), '.gemini', 'sonar');
 
-// Independent caches live in their own small files so concurrent writers (hook, refresh, MCP server, statusLine)
-// do not overwrite each other's read-modify-write. state.json keeps cachedReadings and lastCliCost.
+/**
+ * Independent caches live in their own small files so concurrent writers (hook, refresh, MCP server, statusLine)
+ * do not overwrite each other's read-modify-write. state.json keeps cachedReadings and lastCliCost.
+ */
 export const USAGE_FILE = 'usage-cache.json';
 
 function resolveDataDirArg(argv = process.argv) {
@@ -27,8 +32,11 @@ function resolveDataDirArg(argv = process.argv) {
   return undefined;
 }
 
-// SONAR_DATA_DIR or --data-dir replace the shared folder (tests). A relative path, an unexpanded ${PLUGIN_DATA} or an app's
-// own plugin_data folder is ignored: it would split the data again.
+/**
+ * SONAR_DATA_DIR or --data-dir replace the shared folder (tests). A relative path, an unexpanded ${PLUGIN_DATA} or an app's
+ * own plugin_data folder is ignored: it would split the data again.
+ * @returns {string} the Sonar data folder in use
+ */
 export function getDataDir() {
   const chosen = resolveDataDirArg() || process.env.SONAR_DATA_DIR;
   if (chosen && path.isAbsolute(chosen) && !/[\\/]plugin_data([\\/]|$)/.test(chosen)) return chosen;
@@ -36,9 +44,11 @@ export function getDataDir() {
   return SHARED_DIR();
 }
 
-// Once, while the shared folder has no config.json: takes over what 0.10.0 kept per app. Settings are merged from the
-// oldest file to the newest, so a small CLI file does not erase the Desktop ones. The old folders are left as they are.
-// If it fails, this process sees default settings and the next one tries again.
+/**
+ * Once, while the shared folder has no config.json: takes over what 0.10.0 kept per app. Settings are merged from the
+ * oldest file to the newest, so a small CLI file does not erase the Desktop ones. The old folders are left as they are.
+ * If it fails, this process sees default settings and the next one tries again.
+ */
 function adoptOldData() {
   const dir = SHARED_DIR();
   const config = path.join(dir, 'config.json');
@@ -65,7 +75,12 @@ function takeOver(dir, config) {
   writeJsonFile(config, settings);
 }
 
-// Missing or damaged: undefined. A file that is there but cannot be read right now throws: its content is not lost.
+/**
+ * Missing or damaged: undefined. A file that is there but cannot be read right now throws: its content is not lost.
+ * @param {string} file path of the old JSON file
+ * @param {function} isValid predicate the parsed value must satisfy
+ * @returns {*} the parsed value, undefined when missing or damaged
+ */
 function readOldJson(file, isValid) {
   let text;
   try {
@@ -82,6 +97,10 @@ function readOldJson(file, isValid) {
   }
 }
 
+/**
+ * Host locale from the Intl API and the system locale environment variables.
+ * @returns {string} the host locale, '' when none can be determined
+ */
 export function detectHostLocale() {
   let intl = '';
   try {
@@ -91,12 +110,24 @@ export function detectHostLocale() {
   return hostLanguage(intl, sys);
 }
 
+/**
+ * User settings from config.json.
+ * @param {string} [dataDir] Sonar data folder
+ * @returns {Object} the raw configuration, {} when missing or not an object
+ */
 export function loadUserConfig(dataDir = getDataDir()) {
   const file = path.join(dataDir, 'config.json');
   const raw = readJsonFile(file, {});
   return raw && typeof raw === 'object' ? raw : {};
 }
 
+/**
+ * Merges a patch into config.json under the lock; undefined and null values delete their key.
+ * @param {Object} patch settings to merge into the saved configuration
+ * @param {string} [dataDir] Sonar data folder
+ * @returns {Object} the saved configuration
+ * @throws {Error} code EBUSY when the settings stay locked
+ */
 export function saveUserConfig(patch, dataDir = getDataDir()) {
   const saved = withLock(dataDir, () => {
     // A first setting saved before the takeover would hide the old ones for good.
@@ -115,6 +146,12 @@ export function saveUserConfig(patch, dataDir = getDataDir()) {
   return saved;
 }
 
+/**
+ * State file content; unsound usage measurements are dropped so every reader keeps working.
+ * @param {string} [dataDir] Sonar data folder
+ * @param {string} [name] state file name
+ * @returns {Object} the parsed state, {} when missing or damaged
+ */
 export function loadState(dataDir = getDataDir(), name = 'state.json') {
   const file = path.join(dataDir, name);
   const raw = readJsonFile(file, {});
@@ -125,6 +162,12 @@ export function loadState(dataDir = getDataDir(), name = 'state.json') {
   return raw;
 }
 
+/**
+ * Writes a state file under the lock, merging a patch object or applying an updater function; disk errors are ignored.
+ * @param {Object | function} updater patch object, or function mapping the current state to the next one
+ * @param {string} [dataDir] Sonar data folder
+ * @param {string} [name] state file name
+ */
 export function saveState(updater, dataDir = getDataDir(), name = 'state.json') {
   withLock(dataDir, () => {
     const cur = loadState(dataDir, name);

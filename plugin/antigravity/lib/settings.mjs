@@ -3,9 +3,14 @@
 
 const typeOf = (v) => (v === null ? 'null' : typeof v);
 
-// Where sonar may append quota readings: '' (default path), `~/…` or an absolute path, ending in .jsonl.
-// Relative paths would land in whatever repository the CLI status line runs in; `//host/…` opens a network connection.
-// On Windows `/q.jsonl` depends on the current drive, and a second `:` names a hidden stream of another file.
+/**
+ * Where sonar may append quota readings: '' (default path), `~/…` or an absolute path, ending in .jsonl.
+ * Relative paths would land in whatever repository the CLI status line runs in; `//host/…` opens a network connection.
+ * On Windows `/q.jsonl` depends on the current drive, and a second `:` names a hidden stream of another file.
+ * @param {*} value candidate quota log path
+ * @param {string} [platform] platform to validate against, defaults to process.platform
+ * @returns {boolean} true when sonar may append to this path
+ */
 export function isSafeLogPath(value, platform = process.platform) {
   const s = String(value ?? '').trim();
   if (!s) return true;
@@ -14,8 +19,13 @@ export function isSafeLogPath(value, platform = process.platform) {
   return /^(~|[a-z]:)[\\/][^:]*$/i.test(s);
 }
 
-// Applies a tool's declared inputSchema, which MCP hosts do not enforce: { values } with only the declared keys, or
-// { bad } naming the first refused argument. null counts as absent unless the schema accepts it.
+/**
+ * Applies a tool's declared inputSchema, which MCP hosts do not enforce: { values } with only the declared keys, or
+ * { bad } naming the first refused argument. null counts as absent unless the schema accepts it.
+ * @param {{ properties: Object }} schema declared inputSchema of the tool
+ * @param {*} args arguments received from the MCP host
+ * @returns {{ values: Object } | { bad: string }} the declared values, or the name of the first refused argument
+ */
 export function checkArguments(schema, args) {
   if (args === undefined || args === null) return { values: {} };
   if (typeof args !== 'object' || Array.isArray(args)) return { bad: 'arguments' };

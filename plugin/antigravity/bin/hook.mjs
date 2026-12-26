@@ -12,6 +12,16 @@ import { readConfig } from '../../core/config.mjs';
 // The end of a turn is what the log needs most: only a measurement made at the same moment replaces it.
 const STOP_MIN_AGE_MS = 5_000;
 
+/**
+ * Records the session metadata of a lifecycle hook payload and starts a background quota measurement on
+ * SessionStart and Stop. Fail-open: any error leaves the host unaffected.
+ * @param {Object} payload hook payload (conversationId, transcriptPath, cwd, workspacePaths, modelName, hookEventName)
+ * @param {Object} [options] injectable options
+ * @param {string} [options.dataDir] Sonar data folder
+ * @param {number} [options.now] current time, in ms
+ * @param {function} [options.measure] background measurement starter
+ * @returns {Object} always {}, the hook answer
+ */
 export function processHookPayload(payload, {
   dataDir = getDataDir(), now = Date.now(), measure = measureInBackground,
 } = {}) {

@@ -2,13 +2,23 @@
 import { TTL, inferTtl } from '../../core/cache.mjs';
 import { H, isNumber } from '../../core/format.mjs';
 
-// Gemini's implicit cache has no fixed lifetime: on 252 real logs, a turn still read it back 3 times in 4 after 6 to 20 min,
-// 1 time in 2 after 1 to 3 h, and in none of the 3 later cases.
+/**
+ * True when the model is a Gemini one. Gemini's implicit cache has no fixed lifetime (on 252 real logs, a turn still
+ * read it back 3 times in 4 after 6 to 20 min, 1 time in 2 after 1 to 3 h, and in none of the 3 later cases), so
+ * inferAgyTtl never deduces one for it.
+ * @param {string | undefined} model model name
+ * @returns {boolean} true when the model is a Gemini one
+ */
 export const isGemini = (model) => /gemini/i.test(model ?? '');
 
-// Deduces prompt cache TTL across two Antigravity PLANNER_RESPONSE steps, never for Gemini.
-// Extends cache.mjs inferTtl() (Antigravity records no cache_creation_tokens): '5m' also when a complete cache miss
-// occurs between 6 min and 1 h after a cached turn.
+/**
+ * Deduces prompt cache TTL across two Antigravity PLANNER_RESPONSE steps, never for Gemini.
+ * Extends cache.mjs inferTtl() (Antigravity records no cache_creation_tokens): '5m' also when a complete cache miss
+ * occurs between 6 min and 1 h after a cached turn.
+ * @param {{ at: number, read?: number, written?: number, fresh?: number, model?: string, approx?: boolean } | undefined} prev earlier response
+ * @param {{ at: number, read?: number, written?: number, fresh?: number, model?: string, approx?: boolean } | undefined} next later response
+ * @returns {'5m' | '1h' | undefined} deduced lifetime, undefined when nothing can be deduced
+ */
 export function inferAgyTtl(prev, next) {
   if (isGemini(next?.model)) return undefined;
   const std = inferTtl(prev, next);
@@ -24,10 +34,15 @@ export function inferAgyTtl(prev, next) {
 // A cache miss: the previous prompt was at least this large and the next turn read back less than half of it.
 const MISS_MIN_PROMPT = 10_000;
 
-// Parses Antigravity `transcript.jsonl` into sonar cache state, session totals, model, inferred TTL, and the latest cache miss.
-// In Antigravity transcripts, each PLANNER_RESPONSE records:
-//   { type: "PLANNER_RESPONSE", created_at, model, input_tokens (uncached), cache_read_tokens, output_tokens }
-// `truncated`: the text is only the end of the transcript, so the totals are a minimum.
+/**
+ * Parses Antigravity `transcript.jsonl` into sonar cache state, session totals, model, inferred TTL, and the latest cache miss.
+ * In Antigravity transcripts, each PLANNER_RESPONSE records:
+ *   { type: "PLANNER_RESPONSE", created_at, model, input_tokens (uncached), cache_read_tokens, output_tokens }
+ * `truncated`: the text is only the end of the transcript, so the totals are a minimum.
+ * @param {string} text raw transcript text
+ * @param {boolean} [truncated] true when the text is only the end of the transcript, making the totals a minimum
+ * @returns {Object} { lastResponse, inferredTtl, reusedAfterMs, model, lastMiss, totals, totalsByModel }
+ */
 export function parseAgyTranscript(text, truncated = false) {
   const lines = String(text ?? '').split(/\r?\n/);
   const responses = [];

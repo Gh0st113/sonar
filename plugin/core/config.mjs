@@ -2,11 +2,12 @@
 // segments and branches come from the config.
 
 const ALIAS = { bandeau: 'banner', masquer: 'hide', afficher: 'show' };
-// No context: Claude Code already shows it (like the 5 h %). "context" in the option is ignored.
+/** Segments shown, in order. No "context": Claude Code already shows it (like the 5 h %), the option value is ignored. */
 export const SEGMENTS = ['quotas', 'cache', 'repo', 'cost'];
 // `depot` and `cout`: former internal names, still accepted in the option.
 const ALIAS_SEGMENTS = { quota: 'quotas', limits: 'quotas', git: 'repo', depot: 'repo', cout: 'cost' };
 
+/** Default configuration, used when an option is absent or invalid. */
 export const DEFAULTS = {
   language: 'en',
   clock: '24h',
@@ -21,15 +22,28 @@ export const DEFAULTS = {
 
 const toList = (v) => (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(',') : [])
   .map((x) => x.trim().toLowerCase()).filter(Boolean);
-// Default field by field, then the pair must stay consistent (0 ≤ warn ≤ alert ≤ max), else full default.
+/**
+ * Default field by field, then the pair must stay consistent (0 ≤ warn ≤ alert ≤ max), else full default.
+ * @param {number | undefined} a warn value
+ * @param {number | undefined} b alert value
+ * @param {{ warn: number, alert: number }} fallback default pair
+ * @param {number} [max] maximum allowed value
+ * @returns {{ warn: number, alert: number }} the validated pair
+ */
 const pair = (a, b, fallback, max = 100) => {
   const x = Number.isFinite(a) ? a : fallback.warn;
   const y = Number.isFinite(b) ? b : fallback.alert;
   return x >= 0 && y <= max && x <= y ? { warn: x, alert: y } : fallback;
 };
 
-// POSIX locale (LC_ALL, LC_MESSAGES, then LANG; e.g. "fr_FR.UTF-8") → "fr-FR"; '' if none, or C / POSIX (no language).
-// On Linux the engine's Intl answers en-US whatever LANG is: see hostLanguage.
+/**
+ * POSIX locale (LC_ALL, LC_MESSAGES, then LANG; e.g. "fr_FR.UTF-8") → "fr-FR"; '' if none, or C / POSIX (no language).
+ * On Linux the engine's Intl answers en-US whatever LANG is: see hostLanguage.
+ * @param {string | undefined} lcAll LC_ALL value
+ * @param {string | undefined} lcMessages LC_MESSAGES value
+ * @param {string | undefined} lang LANG value
+ * @returns {string} the locale ("fr-FR" style), '' if none
+ */
 export function systemLocale(lcAll, lcMessages, lang) {
   const v = [lcAll, lcMessages, lang].map((x) => String(x ?? '').trim()).find(Boolean) ?? '';
   const m = /^([a-z]{2,3})(?:_([a-z]{2}|\d{3}))?(?:[.@]|$)/i.exec(v);
@@ -37,12 +51,22 @@ export function systemLocale(lcAll, lcMessages, lang) {
   return m[2] ? `${m[1].toLowerCase()}-${m[2].toUpperCase()}` : m[1].toLowerCase();
 }
 
-// The language kept: Intl's, unless it answers nothing or only en-US (its default, Linux's);
-// then the system's if set. A French Windows keeps fr-FR even if a terminal inherited LANG.
+/**
+ * The language kept: Intl's, unless it answers nothing or only en-US (its default, Linux's), then the system's if set.
+ * A French Windows keeps fr-FR even if a terminal inherited LANG.
+ * @param {string} intl locale answered by Intl
+ * @param {string} system locale of the system
+ * @returns {string} the language to keep
+ */
 export const hostLanguage = (intl, system) => (system && (!intl || /^en-us$/i.test(intl)) ? system : intl ?? '');
 
-// Plugin options (userConfig) → full config; an invalid value falls back to its default.
-// `hostLocale`: the environment's language (e.g. "fr-FR"), used when language = auto.
+/**
+ * Plugin options (userConfig) → full config; an invalid value falls back to its default.
+ * `hostLocale`: the environment's language (e.g. "fr-FR"), used when language = auto.
+ * @param {object} [options] user plugin options (userConfig)
+ * @param {string} [hostLocale] environment's language, used when language = auto
+ * @returns {{ language: string, clock: string, pace: { warn: number, alert: number }, quota: { warn: number, alert: number }, segments: string[], branches: string[], banner: boolean, log: string | null }} full config
+ */
 export function readConfig(options = {}, hostLocale = '') {
   const o = options ?? {};
   const auto = String(hostLocale).toLowerCase().startsWith('fr') ? 'fr' : 'en';
@@ -64,7 +88,11 @@ export function readConfig(options = {}, hostLocale = '') {
   };
 }
 
-// Arguments of `/sonar` (French or English): "bandeau [on|off]", "ttl [5m|1h|auto]", masquer/afficher, or nothing (help).
+/**
+ * Arguments of `/sonar` (French or English): "bandeau [on|off]", "ttl [5m|1h|auto]", masquer/afficher, or nothing (help).
+ * @param {string | undefined} args raw command arguments
+ * @returns {{ help?: boolean, banner?: boolean, showTtl?: boolean, ttl?: string, hidden?: boolean, error?: string }} parsed command
+ */
 export function parseCommand(args) {
   const words = String(args ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean).map((m) => ALIAS[m] ?? m);
   if (words.length === 0) return { help: true };

@@ -2,6 +2,7 @@
  * value (live, or a more recent reading from another session) */
 export type SonarQuota = { kind: string; percentUsed: number; resetsAt?: string; keptAt?: number; readAt?: number }
 
+/** usage of the session: quotas, time (ms) of the measure, estimated cost in USD */
 export type SonarUsage = {
   quotas: SonarQuota[]
   /** time (ms) of the measure */
@@ -13,9 +14,11 @@ export type SonarUsage = {
 /** last answer of the main thread: time, cache tokens read / written / fresh, model */
 export type SonarResponse = { at: number; read: number; written: number; fresh: number; model?: string; approx?: boolean }
 
+/** git repo of the session: name, branch, detached flag, number of changed entries */
 export type SonarRepo = { name: string; branch?: string; detached?: boolean; changed: number }
 
 declare module 'claude-code' {
+  /** plugin state, shared by plugin + key (each file declares its own atoms) */
   interface PluginState {
     sonar: {
       usage: SonarUsage | null

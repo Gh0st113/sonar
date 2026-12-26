@@ -8,6 +8,11 @@ import { LOG_WINDOWS } from './quota-log.mjs';
 const WINDOW_MS = { five_hour: 5 * H, seven_day: 7 * 24 * H };
 const QUOTA_ORDER = ['five_hour', 'seven_day'];
 
+/**
+ * Quotas in display order (five_hour, seven_day, then the others), invalid entries dropped.
+ * @param {Array<object> | undefined} quotas raw quotas
+ * @returns {Array<object>} the sorted quotas
+ */
 export const sortedQuotas = (quotas) => [...(quotas ?? [])].filter((q) => q && typeof q.kind === 'string')
   .sort((a, b) => (QUOTA_ORDER.indexOf(a.kind) + 1 || 99) - (QUOTA_ORDER.indexOf(b.kind) + 1 || 99));
 
@@ -15,9 +20,15 @@ export const sortedQuotas = (quotas) => [...(quotas ?? [])].filter((q) => q && t
 // outright (1 h of 5 h, 1 day of 7 d).
 const GRACE = { five_hour: 0.2, seven_day: 1 / 7 };
 
-// Pace of a quota: compares usage to the elapsed share of the window.
-// undefined: unreadable quota. `wasReset`: the reset has passed, the new figure comes with the next response.
-// `part`: elapsed share of the window (0 to 1); `ahead`: usage points beyond the regular pace (grace included).
+/**
+ * Pace of a quota: compares usage to the elapsed share of the window.
+ * undefined: unreadable quota. `wasReset`: the reset has passed, the new figure comes with the next response.
+ * `part`: elapsed share of the window (0 to 1); `ahead`: usage points beyond the regular pace (grace included).
+ * @param {object | undefined} q quota ({ kind, percentUsed, resetsAt })
+ * @param {number} now current time, in ms
+ * @param {object} [cfg] config (pace and quota thresholds)
+ * @returns {object | undefined} the pace ({ kind, used, level, part?, expected?, ahead?, reset?, wasReset?, exhausted?, perDay?, left? }), undefined if unreadable
+ */
 export function pace(q, now, cfg = DEFAULTS) {
   if (!q || !isNumber(q.percentUsed)) return undefined;
   const duration = Object.hasOwn(WINDOW_MS, q.kind) ? WINDOW_MS[q.kind] : undefined;
@@ -45,11 +56,17 @@ export function pace(q, now, cfg = DEFAULTS) {
   return o;
 }
 
-// ——— Last kept reading (plugin store, key "releve"; issue #33) ———
-// The engine gives quotas only after the session's 1st response: a new session would have none. The mod keeps the
-// last live reading (`takeReading` shape, plus `compte` when the app gives it) and returns it as a minimum: within a
-// window, the % only rises until its reset. Only windows not yet reset; nothing if the reading comes from another
-// account, is dated in the future (clock set back) or is unreadable. No age limit: the age is displayed.
+/**
+ * ——— Last kept reading (plugin store, key "releve"; issue #33) ———
+ * The engine gives quotas only after the session's 1st response: a new session would have none. The mod keeps the
+ * last live reading (`takeReading` shape, plus `compte` when the app gives it) and returns it as a minimum: within a
+ * window, the % only rises until its reset. Only windows not yet reset; nothing if the reading comes from another
+ * account, is dated in the future (clock set back) or is unreadable. No age limit: the age is displayed.
+ * @param {object | undefined} r kept reading (`takeReading` shape, plus `compte`)
+ * @param {number} now current time, in ms
+ * @param {string | undefined} account current account
+ * @returns {Array<object>} the still-valid windows as quotas ({ kind, percentUsed, resetsAt, keptAt })
+ */
 export function keptQuotas(r, now, account) {
   if (!r || typeof r !== 'object') return [];
   const ts = Date.parse(String(r.ts ?? ''));
@@ -62,12 +79,20 @@ export function keptQuotas(r, now, account) {
   });
 }
 
-// Warm but silent session (issue #35): its live quotas date from its last response (`at`), while another session may
-// have kept a newer reading of the same account. Window by window, that reading replaces the live value if strictly
-// newer and its window still runs (same checks as keptQuotas). It is exact at its time: no "≥", only the read time
-// (`readAt`), which gives the age. Other quotas stay live.
-// Without `at` (quotas taken at startup, dated from the session's last response, time unknown): any valid reading
-// wins, the live value has no age. Never a reading from an older window (reset before the live one's).
+/**
+ * Warm but silent session (issue #35): its live quotas date from its last response (`at`), while another session may
+ * have kept a newer reading of the same account. Window by window, that reading replaces the live value if strictly
+ * newer and its window still runs (same checks as keptQuotas). It is exact at its time: no "≥", only the read time
+ * (`readAt`), which gives the age. Other quotas stay live.
+ * Without `at` (quotas taken at startup, dated from the session's last response, time unknown): any valid reading
+ * wins, the live value has no age. Never a reading from an older window (reset before the live one's).
+ * @param {Array<object>} live live quotas
+ * @param {number | undefined} at time of the live quotas, in ms, undefined if unknown
+ * @param {object | undefined} r kept reading
+ * @param {number} now current time, in ms
+ * @param {string | undefined} account current account
+ * @returns {Array<object>} the live quotas, window by window replaced by a strictly newer kept reading
+ */
 export function freshQuotas(live, at, r, now, account) {
   const date = isNumber(at);
   const dated = date ? live.map((q) => ({ ...q, readAt: at })) : live;

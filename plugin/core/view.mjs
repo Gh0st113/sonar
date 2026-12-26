@@ -6,27 +6,40 @@ import { shortBranch } from './git.mjs';
 import { sortedQuotas, pace } from './quotas.mjs';
 import { textsFor } from './texts.mjs';
 
-// The footer is always there; the banner (above the input) is added on demand. Banner active: it takes quotas and
-// cache, the footer keeps cost and branch (FOOTER_KEYS).
+/** Footer keys. The footer is always there; the banner (above the input) is added on demand and takes quotas and cache, the footer keeps cost and branch. */
 export const FOOTER_KEYS = ['repo', 'cost'];
 
-// Zero cost: unknown rather than free (session from before cost recording, reloaded at 0 by the engine;
-// new session before its first response): nothing is displayed.
+/**
+ * Zero cost: unknown rather than free (session from before cost recording, reloaded at 0 by the engine;
+ * new session before its first response): nothing is displayed.
+ * @param {*} x cost value
+ * @returns {boolean} true if the cost is known
+ */
 const isCostKnown = (x) => isNumber(x) && x > 0;
 
 const isProtected = (repo, cfg) => Boolean(repo?.branch && cfg.branches.includes(repo.branch.toLowerCase()));
 const quotaValue = (r, t, cfg) => (r.wasReset ? t.wasReset : r.exhausted ? t.exhausted : percentText(r.used, cfg));
 
-// Footer: short, in this order, separated by " · ":
-//   1. the cache icon stuck to the session cost: 🔥 warm, ❄️ cold (orange), ❔ uncertain (orange), then the
-//      amount (`🔥 2,40 $`); no icon if the cache state is unknown, no amount if the cost is;
-//      banner active (`withoutCache`): the cache is in the banner, the footer has only the amount;
-//   2. the branch, shortened (shortBranch): `⎇ master`; orange on a protected branch; nothing outside a repo,
-//      nor on the desktop (`withoutRepo`): the app already shows the branch there.
-// The limits (5 h, week) are never there: banner, panel and /sonar.
-// Each { key, label, value, level }; the label may be empty.
+/** Separator between footer items. */
 export const SEP_FOOTER = ' · ';
 const ICONS = { warm: '🔥', cold: '❄️', uncertain: '❔' };
+/**
+ * Footer: short, in this order, separated by " · ":
+ *   1. the cache icon stuck to the session cost: 🔥 warm, ❄️ cold (orange), ❔ uncertain (orange), then the
+ *      amount (`🔥 2,40 $`); no icon if the cache state is unknown, no amount if the cost is;
+ *      banner active (`withoutCache`): the cache is in the banner, the footer has only the amount;
+ *   2. the branch, shortened (shortBranch): `⎇ master`; orange on a protected branch; nothing outside a repo,
+ *      nor on the desktop (`withoutRepo`): the app already shows the branch there.
+ * The limits (5 h, week) are never there: banner, panel and /sonar.
+ * Each { key, label, value, level }; the label may be empty.
+ * @param {object} d display data ({ cache, ttlMs, model, cost, repo, quotas })
+ * @param {number} now current time, in ms
+ * @param {object} [cfg] config (language, segments, branches)
+ * @param {object} [opts] display options
+ * @param {boolean} [opts.withoutCache] the cache is in the banner, not the footer
+ * @param {boolean} [opts.withoutRepo] the app already shows the branch
+ * @returns {Array<{ key: string, label: string, value: string, level: string }>} the footer items
+ */
 export function footerItems(d, now, cfg = DEFAULTS, { withoutCache = false, withoutRepo = false } = {}) {
   const t = textsFor(cfg.language);
   const isShown = (k) => cfg.segments.includes(k);
@@ -46,8 +59,14 @@ export function footerItems(d, now, cfg = DEFAULTS, { withoutCache = false, with
   return e;
 }
 
-// Banner and panel: all the detail, each { key, label, value, detail, level, part?, elapsed? }.
-// `part` (0 to 1) fills the gauge; `elapsed` marks the elapsed share of the window (the regular pace). Without `part`, no gauge.
+/**
+ * Banner and panel: all the detail, each { key, label, value, detail, level, part?, elapsed? }.
+ * `part` (0 to 1) fills the gauge; `elapsed` marks the elapsed share of the window (the regular pace). Without `part`, no gauge.
+ * @param {object} d display data ({ cache, ttlMs, model, cost, repo, quotas })
+ * @param {number} now current time, in ms
+ * @param {object} [cfg] config (language, segments, branches, thresholds)
+ * @returns {Array<object>} the gauge items
+ */
 export function gauges(d, now, cfg = DEFAULTS) {
   const t = textsFor(cfg.language);
   const isShown = (k) => cfg.segments.includes(k);
@@ -56,10 +75,9 @@ export function gauges(d, now, cfg = DEFAULTS) {
     for (const q of sortedQuotas(d.quotas)) {
       const r = pace(q, now, cfg);
       if (!r) continue;
-      // Kept reading (keptQuotas): a minimum, "≥ 87 %", rounded down (87.6 → ≥ 87); "exhausted" stays a word.
-      // No %/d, no left, no time line (its green margin would be wrong); the level stays: at least X % or at least
-      // N points ahead are true alerts. Age from 1 h, rounded down (hours, then days): the kept reading's, or the
-      // read of an exact value (`readAt`, silent session; issue #35).
+      // Kept reading (keptQuotas): a minimum, "≥ 87 %", rounded down (87.6 → ≥ 87); "exhausted" stays a word. No %/d,
+      // no left, no time line (its green margin would be wrong); the level stays: at least X % or N points ahead are
+      // true alerts. Age from 1 h, rounded down (hours, then days): the kept reading's, or an exact read (`readAt`, issue #35).
       const kept = isNumber(q.keptAt);
       const readAt = kept ? q.keptAt : q.readAt;
       const roundDown = (x) => (x < 10 ? Math.floor(x * 10) / 10 : Math.floor(x));
@@ -99,9 +117,14 @@ export function gauges(d, now, cfg = DEFAULTS) {
   return j;
 }
 
-// Text fallback (terminal, status line, /sonar answer): "Week 41% (20%/d, resets Fri 12:00)".
-// An empty label (the cache icon in the footer) leaves no space before.
-// `SEP`: three spaces between two items (banner in the terminal, text line); the footer has its own (SEP_FOOTER).
+/** Three spaces between two items (banner in the terminal, text line); the footer has its own (SEP_FOOTER). */
 export const SEP = '   ';
 const text = (el) => `${el.label ? `${el.label} ` : ''}${el.value}${el.detail ? ` (${el.detail})` : ''}`;
+/**
+ * Text fallback (terminal, status line, /sonar answer): "Week 41% (20%/d, resets Fri 12:00)".
+ * An empty label (the cache icon in the footer) leaves no space before.
+ * @param {Array<{ label: string, value: string, detail?: string }>} els items to display
+ * @param {string} [sep] separator between items
+ * @returns {string} the items joined by sep
+ */
 export const toText = (els, sep = SEP) => els.map(text).join(sep);

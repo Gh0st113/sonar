@@ -1,16 +1,25 @@
 // Optional local session-cost estimation from per-model token totals. No I/O.
-// Lookup by a name that comes from outside (model, pool): never an inherited property such as `constructor`.
+/**
+ * Lookup by a name that comes from outside (model, pool): never an inherited property such as `constructor`.
+ * @param {object | undefined} obj object to look into
+ * @param {string} key own property name
+ * @returns {*} the property value, undefined when absent
+ */
 export const own = (obj, key) => (obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined);
 
-// Default list-price table ($ per 1M tokens) for optional local cost estimation when the host
-// does not report cost.total_usd directly. Unknown models are intentionally omitted (no guessing).
-// Exact versions only, after a provider (`models/`) and before a date or an effort at most (Antigravity slugs: `claude-opus-5-5-medium`): the next version, or
-// a variant such as `-tiered`, may have another price.
-// Rates read on 2026-12-22: platform.claude.com/docs/en/about-claude/pricing (cacheWrite = 5-minute write) and
-// aistudio.google.com/docs/pricing (Gemini 2.5: cloud.google.com/model-garden/pricing). Users can override via config.modelPricing.
+/**
+ * Exact versions only, after a provider (`models/`) and before a date or an effort at most (Antigravity slugs:
+ * `claude-opus-5-5-medium`): the next version, or a variant such as `-tiered`, may have another price.
+ * @param {string} name model name pattern to match
+ * @returns {RegExp} anchored, case-insensitive matcher
+ */
 const exact = (name) => new RegExp(`(?:^|[/.])${name}(?:[-_@ ]\\d{8})?(?:[-_ ]\\(?thinking\\)?)?(?:[-_ ]\\(?(?:minimal|low|medium|x?high|max)\\)?)?$`, 'i');
 const claude = (family, version) => exact(`claude[-_ ]?${family}[-_ ]?${version}`);
 const gemini = (name) => exact(`gemini[-_ ]?${name}`);
+// Default list-price table ($ per 1M tokens) for optional local cost estimation when the host does not report
+// cost.total_usd directly. Unknown models are intentionally omitted (no guessing).
+// Rates read on 2026-12-22: platform.claude.com/docs/en/about-claude/pricing (cacheWrite = 5-minute write) and
+// aistudio.google.com/docs/pricing (Gemini 2.5: cloud.google.com/model-garden/pricing). Users can override via config.modelPricing.
 const DEFAULT_PRICING = [
   { match: claude('opus', '5[-_.][56]'), input: 4, cacheRead: 0.2, cacheWrite: 5, output: 20 },
   { match: claude('opus', '(?:5|4[-_.][5-8])'), input: 5, cacheRead: 0.5, cacheWrite: 6.25, output: 25 },
@@ -29,9 +38,15 @@ const DEFAULT_PRICING = [
   { match: gemini('2[-_.]5[-_ ]pro'), input: 1.25, cacheRead: 0.125, output: 10 },
 ];
 
-// Estimates session USD cost from per-model token totals when a model matches pricing rules.
-// Returns undefined if no tokens matched any known rate (honest: never guesses unknown models). `partial`: a minimum,
-// because some model has no known rate or the totals already miss turns.
+/**
+ * Estimates session USD cost from per-model token totals when a model matches pricing rules.
+ * Returns undefined if no tokens matched any known rate (honest: never guesses unknown models). `partial`: a minimum,
+ * because some model has no known rate or the totals already miss turns.
+ * @param {object | undefined} totalsByModel per-model token totals ({ input, cacheRead, cacheWrite, output })
+ * @param {object} [customPricing] user-overridden rates per model name
+ * @param {boolean} [partial] true when the totals are already known to be incomplete
+ * @returns {{ usd: number, estimated: boolean, partial: boolean } | undefined} cost estimate, undefined when nothing matched
+ */
 export function estimateSessionCost(totalsByModel, customPricing = {}, partial = false) {
   if (!totalsByModel || typeof totalsByModel !== 'object') return undefined;
   let totalUsd = 0;

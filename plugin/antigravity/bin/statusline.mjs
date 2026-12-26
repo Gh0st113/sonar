@@ -19,6 +19,19 @@ import { parseAgyTranscript } from '../lib/transcript.mjs';
 import { measureInBackground, parseStatusLineQuota } from '../lib/usage.mjs';
 import { buildSonarView, selectActiveGroup } from '../lib/view.mjs';
 
+/**
+ * Renders sonar's ANSI status line from the `agy` statusLine stdin payload: parses its quota and cost figures, shares
+ * them with the panel, reads the transcript and git status, and starts a background measurement when quotaLog is on.
+ * @param {Object} payload statusLine stdin JSON (quota, cost, model, cwd, session_id, transcript_path)
+ * @param {Object} [options] injectable options
+ * @param {string} [options.dataDir] Sonar data folder
+ * @param {string} [options.homeDir] user home folder, for transcript lookup
+ * @param {number} [options.now] current time, in ms
+ * @param {boolean} [options.color] false to disable ANSI colors
+ * @param {boolean} [options.skipGit] true to skip the git status lookup
+ * @param {function} [options.measure] background measurement starter
+ * @returns {Promise<string>} the rendered status line
+ */
 export async function renderFromStatusLinePayload(payload, {
   dataDir = getDataDir(),
   homeDir = os.homedir(),

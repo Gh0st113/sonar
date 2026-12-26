@@ -16,6 +16,7 @@ import { parseAgyTranscript } from './transcript.mjs';
 import { fetchAgyUsage } from './usage.mjs';
 import { buildSonarView, detectModelGroup, formatTokensCompact, selectActiveGroup } from './view.mjs';
 
+/** JSON schema fragment for a 0-100 percentage, null allowed. */
 export const PERCENT = { type: ['number', 'null'], minimum: 0, maximum: 100 };
 
 function serializeGauge(el) {
@@ -32,6 +33,12 @@ function serializeGauge(el) {
   };
 }
 
+/**
+ * Structured snapshot sent to the panel and the model, from a live snapshot and an optional command message.
+ * @param {Object} snap live snapshot built by buildLiveSnapshot()
+ * @param {string | undefined} message command result message, if any
+ * @returns {Object} structured snapshot for the MCP App UI
+ */
 export function formatStructuredSnapshot(snap, message) {
   const { view } = snap;
   const oneOf = (list, v) => (list.includes(v) ? v : 'auto');
@@ -97,6 +104,12 @@ export function formatStructuredSnapshot(snap, message) {
   };
 }
 
+/**
+ * Plain-text summary of a snapshot for the model: command message, token totals, cache state and quota log lines.
+ * @param {Object} snap live snapshot built by buildLiveSnapshot()
+ * @param {string | undefined} commandMsg command result message pushed first, if any
+ * @returns {string} the summary lines joined by newlines
+ */
 export function buildTextSummary(snap, commandMsg) {
   const { view, session, quotaLog } = snap;
   const lines = [];
@@ -118,8 +131,13 @@ export function buildTextSummary(snap, commandMsg) {
   return lines.filter(Boolean).join('\n');
 }
 
-// The recorded workspace equal to `cwd`, else undefined. The model may name a folder, but `git status` runs the filter
-// programs set in a repository's own config: only folders the user opened in Antigravity (seen by the hooks) are used.
+/**
+ * The recorded workspace equal to `cwd`, else undefined. The model may name a folder, but `git status` runs the filter
+ * programs set in a repository's own config: only folders the user opened in Antigravity (seen by the hooks) are used.
+ * @param {string | undefined} cwd working folder to match
+ * @param {Array} sessions recorded sessions to search
+ * @returns {string | undefined} the matching recorded workspace folder
+ */
 function knownWorkspace(cwd, sessions) {
   if (!cwd) return undefined;
   const norm = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
@@ -128,7 +146,19 @@ function knownWorkspace(cwd, sessions) {
     .find((p) => typeof p === 'string' && p && norm(p) === wanted);
 }
 
-// Builds a full telemetry snapshot for the MCP App UI and /sonar command.
+/**
+ * Builds a full telemetry snapshot for the MCP App UI and /sonar command.
+ * @param {Object} [options] snapshot options
+ * @param {string} [options.conversationId] conversation to show, else the active one
+ * @param {string} [options.cwd] working folder, for git status
+ * @param {boolean} [options.panel] true when built for the panel
+ * @param {boolean} [options.forceRefresh] measure the quotas again now
+ * @param {boolean} [options.skipUsageFetch] reuse the cached measurement instead of running `agy usage`
+ * @param {string} [options.dataDir] Sonar data folder
+ * @param {string} [options.homeDir] user home folder, for transcript lookup
+ * @param {number} [options.now] current time, in ms
+ * @returns {Promise<Object>} the live telemetry snapshot
+ */
 export async function buildLiveSnapshot({
   conversationId,
   cwd,

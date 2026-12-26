@@ -13,15 +13,19 @@ import { cfg, homeFolder, isTtlForced, orUndefined } from './state.ts'
 const cache = atom({ plugin: 'sonar', key: 'cache' } as const, null as SonarResponse | null)
 const ttl = atom({ plugin: 'sonar', key: 'ttl' } as const, null as '5m' | '1h' | null)
 
-// End of a big log read by tail: under the 4 MiB that $.process.run returns, and well more than one answer.
+/** End of a big log read by tail: under the 4 MiB that $.process.run returns, and well more than one answer. */
 const TAIL_BYTES = 3 * 1024 * 1024
 
-// Session opened before the plugin (resume, app relaunched): turn.step has seen nothing yet, the cache would stay empty
-// until the next message. We read its last answer in the session's local log (session-log.mjs, findLastResponse):
-// <config folder>/projects/<project folder>/<session id>.jsonl: first the folder deduced from the current folder
-// (projectFolder), otherwise the first folder that contains the id (session opened elsewhere, name of another version).
-// Log over 4 MiB ($.fs.read does not read beyond) or not found: the time alone, taken from the Claude Desktop record
-// (readRecord); without a record, empty until the next message. Errors: nothing.
+/**
+ * Session opened before the plugin (resume, app relaunched): turn.step has seen nothing yet, the cache would stay
+ * empty until the next message. Reads its last answer in the session's local log (session-log.mjs, findLastResponse):
+ * <config folder>/projects/<project folder>/<session id>.jsonl, first the folder deduced from the current folder
+ * (projectFolder), otherwise the first folder that contains the id (session opened elsewhere, name of another
+ * version). Log over 4 MiB ($.fs.read does not read beyond) or not found: the time alone, taken from the Claude
+ * Desktop record (readRecord); without a record, empty until the next message. Errors: nothing.
+ * @param $ engine interface
+ * @returns nothing; fills the cache atom, and ttl when the answer wrote a lifetime
+ */
 export async function restoreCache($: EngineInterface) {
   if (!cfg.segments.includes('cache') || (await read($, cache))) return
   const id = await $.session.id()
@@ -74,8 +78,13 @@ export async function restoreCache($: EngineInterface) {
   if (lifetime && !(await isTtlForced($))) await update($, ttl, cur => cur ?? lifetime)
 }
 
-// Log over 4 MiB: its end by `tail -c` (Linux, macOS; $.fs.read does not read part of a file, and $.process.run
-// returns up to 4 MiB). The first line, cut, is unreadable and ignored. Without tail (Windows): nothing.
+/**
+ * Log over 4 MiB: its end by `tail -c` (Linux, macOS; $.fs.read does not read part of a file, and $.process.run
+ * returns up to 4 MiB). The first line, cut, is unreadable and ignored. Without tail (Windows): nothing.
+ * @param $ engine interface
+ * @param filePath log file path
+ * @returns the last answer found in the tail, undefined if none
+ */
 async function readTail($: EngineInterface, filePath: string) {
   try {
     const p = await $.process.run(['tail', '-c', String(TAIL_BYTES), '--', filePath], { timeoutMs: 10_000 })
@@ -85,9 +94,14 @@ async function readTail($: EngineInterface, filePath: string) {
   }
 }
 
-// Log over 4 MiB or not found: the session's record at Claude Desktop (session-log.mjs, recordResponse),
-// %LOCALAPPDATA%/Claude-Data/claude_*/claude-code-sessions/<account>/<organization>/<app-side session id>.json,
-// path given by the variables the app passes to the engine. Windows only: without these variables, nothing.
+/**
+ * Log over 4 MiB or not found: the session's record at Claude Desktop (session-log.mjs, recordResponse),
+ * %LOCALAPPDATA%/Claude-Data/claude_<id>/claude-code-sessions/<account>/<organization>/<app-side session id>.json,
+ * path given by the variables the app passes to the engine. Windows only: without these variables, nothing.
+ * @param $ engine interface
+ * @param id session id the record must match
+ * @returns the record's approximate answer, undefined if none
+ */
 async function readRecord($: EngineInterface, id: string) {
   const local = await orUndefined(() => $.env.get('LOCALAPPDATA'))
   const parts = [

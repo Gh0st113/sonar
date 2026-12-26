@@ -11,9 +11,21 @@ const GIT_FILE = 'git-cache.json';
 
 const memGitCache = new Map();
 
-// A date ahead of the clock (it was set back since) is never fresh: it would stay so until that time comes.
+/**
+ * A date ahead of the clock (it was set back since) is never fresh: it would stay so until that time comes.
+ * @param {{ at: number } | undefined} record cache record
+ * @param {number} now current time, in ms
+ * @returns {boolean} true when the record is younger than GIT_CACHE_MS
+ */
 const isFresh = (record, now) => record?.at <= now && now - record.at < GIT_CACHE_MS;
 
+/**
+ * Git status of a workspace (name, branch, detached, changed, root), from the memory cache, the disk cache
+ * or three git calls; failures outside a repo are cached too.
+ * @param {string | undefined} cwd working directory to inspect
+ * @param {{ useDiskCache?: boolean, dataDir?: string, now?: number, runExec?: Function }} [options] cache and execution options
+ * @returns {Promise<object | undefined>} repo info, undefined outside a git repository
+ */
 export async function getGitRepoInfo(cwd, { useDiskCache = false, dataDir = getDataDir(), now = Date.now(), runExec = execFileAsync } = {}) {
   if (!cwd) return undefined;
   const key = path.resolve(cwd);

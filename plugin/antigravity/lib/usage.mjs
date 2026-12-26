@@ -22,7 +22,11 @@ function normalizeWindowKind(windowOrId) {
   return s || 'unknown';
 }
 
-// A number, also written as text.
+/**
+ * A number, also written as text.
+ * @param {*} x raw value
+ * @returns {*} the numeric value when x was numeric text, x otherwise
+ */
 const num = (x) => (typeof x === 'string' && x.trim() ? Number(x) : x);
 
 function normalizeResetTime(raw) {
@@ -64,9 +68,14 @@ function normalizeBucket(bucket, fallbackId, fetchedAt = Date.now()) {
   };
 }
 
-// The pool a counter id names, the same for `agy usage` and the status line: `gemini-weekly` → `gemini`,
-// `gemini-image-5h` → `gemini-image`. A counter of another window (`gemini-daily`) only tells its family, and nothing when
-// `exact` is asked.
+/**
+ * The pool a counter id names, the same for `agy usage` and the status line: `gemini-weekly` → `gemini`,
+ * `gemini-image-5h` → `gemini-image`. A counter of another window (`gemini-daily`) only tells its family, and nothing when
+ * `exact` is asked.
+ * @param {string | undefined} id counter id
+ * @param {boolean} [exact] true to get a pool only when the id names one exactly
+ * @returns {string | undefined} the pool or family name, undefined when the id says nothing usable
+ */
 function poolOf(id, exact = false) {
   const s = String(id ?? '').trim().toLowerCase();
   const family = /^(gemini|3p)/.exec(s)?.[1];
@@ -88,8 +97,12 @@ function inferGroupId(name, buckets) {
   return slug(n) || 'other';
 }
 
-// Gives each group its own id. When two share one, the group whose 5h or weekly counter names it keeps it, then the first
-// by name: never the order of the answer, which would swap two series in the log.
+/**
+ * Gives each group its own id. When two share one, the group whose 5h or weekly counter names it keeps it, then the first
+ * by name: never the order of the answer, which would swap two series in the log.
+ * @param {Array} groups parsed groups, mutated in place
+ * @returns {Array} the same groups, with unique ids
+ */
 function separateIds(groups) {
   const named = (g) => (g.quotas.some((q) => poolOf(q.id, true) === g.id) ? 0 : 1);
   const taken = new Set();
@@ -101,7 +114,12 @@ function separateIds(groups) {
   return groups;
 }
 
-// Parses output of `agy usage --json` (full wrapper or inner `data` object).
+/**
+ * Parses output of `agy usage --json` (full wrapper or inner `data` object).
+ * @param {string | Object} raw raw JSON text or already-parsed object
+ * @param {number} [fetchedAt] measurement time, in ms
+ * @returns {{ groups: Array, fetchedAt: number } | undefined} the parsed usage, undefined when unreadable
+ */
 export function parseAgyUsage(raw, fetchedAt = Date.now()) {
   let obj = raw;
   if (typeof raw === 'string') {
@@ -135,9 +153,17 @@ export function parseAgyUsage(raw, fetchedAt = Date.now()) {
   return { groups: separateIds(groups), fetchedAt };
 }
 
-// A figure measured at `at` ([used, reset time]), given the one before it. In the same window, one that only dipped (see
-// DIP) gives way to it; a larger drop is a reset. The reset time moves by a minute now and then, and one of the two
-// counters may leave it out: the window is then the one the other names, if still open.
+/**
+ * A figure measured at `at` ([used, reset time]), given the one before it. In the same window, one that only dipped (see
+ * DIP) gives way to it; a larger drop is a reset. The reset time moves by a minute now and then, and one of the two
+ * counters may leave it out: the window is then the one the other names, if still open.
+ * @param {number} used percent used by the new measurement
+ * @param {string | undefined} resetsAt reset time of the new measurement
+ * @param {number} oldUsed percent used by the previous measurement
+ * @param {string | undefined} oldResetsAt reset time of the previous measurement
+ * @param {number} at time of the new measurement, in ms
+ * @returns {[number, string | undefined]} the [used, resetsAt] pair to display
+ */
 export function steady(used, resetsAt, oldUsed, oldResetsAt, at) {
   const [end, oldEnd] = [Date.parse(resetsAt ?? ''), Date.parse(oldResetsAt ?? '')];
   const same = resetsAt && oldResetsAt ? Math.abs(end - oldEnd) < H : end > at || oldEnd > at;
@@ -145,7 +171,12 @@ export function steady(used, resetsAt, oldUsed, oldResetsAt, at) {
   return used <= oldUsed ? [oldUsed, oldResetsAt ?? resetsAt] : [used, resetsAt ?? oldResetsAt];
 }
 
-// `next` with each figure that only dipped put back to the one measured before, for a steady display.
+/**
+ * `next` with each figure that only dipped put back to the one measured before, for a steady display.
+ * @param {{ groups: Array, fetchedAt: number }} next new measurement
+ * @param {{ groups: Array } | undefined} prev previous measurement
+ * @returns {{ groups: Array, fetchedAt: number }} the settled measurement
+ */
 export function settleUsage(next, prev) {
   const before = Array.isArray(prev?.groups) ? prev.groups : [];
   const settle = (q, old) => {
@@ -163,8 +194,13 @@ export function settleUsage(next, prev) {
   };
 }
 
-// Parses `quota` map from `agy` CLI statusLine stdin JSON:
-// { "gemini-weekly": { remaining_fraction: 0.93, reset_time: "..." }, "gemini-5h": { ... } }
+/**
+ * Parses `quota` map from `agy` CLI statusLine stdin JSON:
+ * { "gemini-weekly": { remaining_fraction: 0.93, reset_time: "..." }, "gemini-5h": { ... } }
+ * @param {Object} quotaObj the quota map keyed by counter id
+ * @param {number} [fetchedAt] measurement time, in ms
+ * @returns {{ groups: Array, fetchedAt: number } | undefined} the parsed usage, undefined when empty or invalid
+ */
 export function parseStatusLineQuota(quotaObj, fetchedAt = Date.now()) {
   if (!quotaObj || typeof quotaObj !== 'object' || Array.isArray(quotaObj)) return undefined;
   const byGroup = new Map();
@@ -204,8 +240,11 @@ let inFlightUsage = null;
 
 const DISABLE_AUTO_UPDATE_ENV = 'AGY_CLI_DISABLE_AUTO_UPDATE';
 
-// Avoid waking agy's detached auto-updater every 15 min (which flashes Windows Terminal on Windows
-// despite windowsHide: true). Filter case-insensitively so Windows env objects never hold duplicate keys.
+/**
+ * Avoid waking agy's detached auto-updater every 15 min (which flashes Windows Terminal on Windows
+ * despite windowsHide: true). Filter case-insensitively so Windows env objects never hold duplicate keys.
+ * @returns {Object} the environment for the `agy usage` child process
+ */
 function usageChildEnv() {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
@@ -215,10 +254,31 @@ function usageChildEnv() {
   return env;
 }
 
-// Dates ahead of the clock (it was set back since) are never recent, nor newer than a measurement made now.
+/**
+ * Dates ahead of the clock (it was set back since) are never recent, nor newer than a measurement made now.
+ * @param {number | undefined} at measurement time, in ms
+ * @param {number} now current time, in ms
+ * @param {number} maxAgeMs maximum age to still count as recent, in ms
+ * @returns {boolean} true when the measurement is recent
+ */
 const isRecent = (at, now, maxAgeMs) => at <= Date.now() && now - at < maxAgeMs;
+/**
+ * @param {number | undefined} at measurement time, in ms
+ * @param {number} now reference time, in ms
+ * @returns {boolean} true when the measurement was made at or after `now` and not in the future
+ */
 export const isSince = (at, now) => at >= now && at <= Date.now();
 
+/**
+ * Measures the quotas by running `agy usage --json`, with caching, failure backoff and in-flight deduplication.
+ * @param {Object} [options] fetch options
+ * @param {boolean} [options.force] ignore the cached measurement and any recent failure
+ * @param {number} [options.maxAgeMs] maximum age of a cached measurement, in ms
+ * @param {string} [options.dataDir] Sonar data folder
+ * @param {number} [options.now] current time, in ms
+ * @param {function} [options.runExec] executable runner, injectable for tests
+ * @returns {Promise<Object>} the usage measurement, with fromCache and possibly error set
+ */
 export async function fetchAgyUsage({
   force = false, maxAgeMs = USAGE_CACHE_MS, dataDir = getDataDir(), now = Date.now(), runExec = execFileAsync,
 } = {}) {
@@ -266,8 +326,14 @@ export async function fetchAgyUsage({
   return inFlightUsage;
 }
 
-// Starts a measurement of every pool in the background, unless one was made or tried less than `minAgeMs` ago. The attempt
-// is written down first, under the lock: one process starts it, and a failing `agy` is not started again at once.
+/**
+ * Starts a measurement of every pool in the background, unless one was made or tried less than `minAgeMs` ago. The attempt
+ * is written down first, under the lock: one process starts it, and a failing `agy` is not started again at once.
+ * @param {string} dataDir Sonar data folder
+ * @param {number} now current time, in ms
+ * @param {number} [minAgeMs] minimum age since the last measurement or attempt, in ms
+ * @param {function} [start] process starter, injectable for tests
+ */
 export function measureInBackground(dataDir, now, minAgeMs = USAGE_CACHE_MS, start = spawn) {
   try {
     const due = withLock(dataDir, () => {

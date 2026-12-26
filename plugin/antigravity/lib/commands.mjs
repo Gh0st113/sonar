@@ -5,7 +5,11 @@ import { readQuotaLogText, resolveAgyQuotaLogPath } from './quota-log.mjs';
 import { detectHostLocale, loadUserConfig, saveUserConfig } from './store.mjs';
 import { agyTexts } from './view.mjs';
 
-// Extended /sonar command parser: supports 100% of Claude sonar EN/FR commands plus Antigravity extras.
+/**
+ * Extended /sonar command parser: supports 100% of Claude sonar EN/FR commands plus Antigravity extras.
+ * @param {string | undefined} args raw command arguments
+ * @returns {object} parsed command, with an error key when unknown
+ */
 export function parseAgyCommand(args) {
   const raw = String(args ?? '').trim();
   const base = parseCommand(raw);
@@ -47,6 +51,12 @@ const AGY_HELP = {
   ].join('\n'),
 };
 
+/**
+ * Localized refusal message for a rejected settings value, with an extra hint for quotaLogPath.
+ * @param {string} name settings key that was refused
+ * @param {string} dataDir sonar data directory, to read the language
+ * @returns {string} refusal message in the configured language
+ */
 export function refusal(name, dataDir) {
   const fr = readConfig(loadUserConfig(dataDir), detectHostLocale()).language === 'fr';
   const hint = name === 'quotaLogPath' ? (fr
@@ -55,6 +65,13 @@ export function refusal(name, dataDir) {
   return fr ? `Valeur refusée pour ${name}${hint}. Rien n'est changé.` : `Invalid value for ${name}${hint}. Nothing was changed.`;
 }
 
+/**
+ * Parses and applies a /sonar command: saves settings changes and builds the reply message.
+ * @param {string | undefined} argsStr raw command line, leading /sonar stripped
+ * @param {string} dataDir sonar data directory
+ * @param {string} [homeDir] home directory, for quota log path resolution
+ * @returns {{ forceRefresh: boolean, message?: string | Function }} outcome; message may be a function of the refreshed data
+ */
 export function applyCommand(argsStr, dataDir, homeDir = os.homedir()) {
   const raw = String(argsStr ?? '').trim().replace(/^\/sonar(\s+|$)/i, '');
   if (!raw) return { forceRefresh: false };

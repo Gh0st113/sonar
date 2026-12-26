@@ -1,24 +1,32 @@
 // Local log of a Claude Code session, and its record at Claude Desktop.
 import { isNumber } from '../core/format.mjs';
 
-// Name of the folder Claude Code gives a project under projects/: its path, each character outside [A-Za-z0-9]
-// replaced by "-" (C:\Code\projet-a → C--Code-projet-a; /home/moi/sonar → -home-moi-sonar).
+/**
+ * Name of the folder Claude Code gives a project under projects/: its path, each character outside [A-Za-z0-9]
+ * replaced by "-" (C:\Code\projet-a → C--Code-projet-a; /home/moi/sonar → -home-moi-sonar).
+ * @param {string | undefined} cwd current working directory
+ * @returns {string | undefined} folder name, undefined without a usable path
+ */
 export const projectFolder = (cwd) => (typeof cwd === 'string' && cwd ? cwd.replace(/[^A-Za-z0-9]/g, '-') : undefined);
 
 // ——— Cache of a session opened before the plugin (resume, app relaunched): the session's local log ———
-// Claude Code writes each session in ~/.claude/projects/<folder>/<session id>.jsonl, one JSON line per event. We read
-// from the end the last answer of the main thread (`assistant`, outside subagents) and its usage: the same
-// { at, read, written, fresh, model } that turn.step gives. No call to the model.
-// A more recent compaction (`compact_boundary`): the old cache is no longer useful, nothing.
-// `at`: the cache runs from the request's SEND. Its `api-request` line (linked by `requestRef`) gives the time;
-// without it, the 1st line of the answer (the app writes one block per line, tool results interleave) minus
-// SEND_MARGIN_MS: the answer arrives a few seconds to a minute after the send.
-// `ttl`: the lifetime the answer wrote, if it wrote one ("ephemeral_1h" or 5 min).
-// $.fs reads at most 4 MiB at once: beyond, the mod does not read (MAX_SESSION_SIZE).
+/** $.fs reads at most 4 MiB at once: beyond, the mod does not read. */
 export const MAX_SESSION_SIZE = 4 * 1024 * 1024;
+/** Send-to-answer margin in ms, subtracted from the answer's start when the send time is unknown. */
 export const SEND_MARGIN_MS = 60_000;
-// After the answer, we go back up at most this many lines to find its request.
+/** After the answer, we go back up at most this many lines to find its request. */
 const REQUEST_LOOKBACK = 2000;
+/**
+ * Last answer of the main thread (`assistant`, outside subagents) of a session log, read from the end with its
+ * usage: the same { at, read, written, fresh, model } that turn.step gives. Claude Code writes each session in
+ * ~/.claude/projects/<folder>/<session id>.jsonl, one JSON line per event; no call to the model. A more recent
+ * compaction (`compact_boundary`): the old cache is no longer useful, nothing. `at` runs from the request's SEND:
+ * its `api-request` line (linked by `requestRef`) gives the time; without it, the 1st line of the answer (the app
+ * writes one block per line, tool results interleave) minus SEND_MARGIN_MS, the answer arriving a few seconds to a
+ * minute after the send. `ttl`: the lifetime the answer wrote, if it wrote one ("ephemeral_1h" or 5 min).
+ * @param {string | undefined} text log text (JSONL)
+ * @returns {{ response: { at: number, read: number, written: number, fresh: number, model?: string }, ttl?: '5m' | '1h' } | undefined} the answer and its cache lifetime, undefined if none
+ */
 export function findLastResponse(text) {
   const lines = String(text ?? '').split(/\r?\n/);
   const parseLine = (l) => {
@@ -79,11 +87,17 @@ export function findLastResponse(text) {
   return ttl ? { response, ttl } : { response };
 }
 
-// Log too big or not found: the record Claude Desktop keeps for the session (a few KB, JSON) gives `lastActivityAt`,
-// the time of the last activity (in ms; within seconds of the last answer's end for most sessions; opening a session
-// does not change it). Neither usage nor cache lifetime: `approx` answer, the send estimated as above
-// (SEND_MARGIN_MS). The record's model is not taken back: it can be an alias ("opus"), which would make believe
-// another model. Record of another session, absent or future time: nothing.
+/**
+ * Log too big or not found: the record Claude Desktop keeps for the session (a few KB, JSON) gives `lastActivityAt`,
+ * the time of the last activity in ms (within seconds of the last answer's end for most sessions; opening a session
+ * does not change it). Neither usage nor cache lifetime: `approx` answer, the send estimated as above
+ * (SEND_MARGIN_MS). The record's model is not taken back: it can be an alias ("opus"), which would make believe
+ * another model. Record of another session, absent or future time: nothing.
+ * @param {string} text record text (JSON)
+ * @param {string} id session id the record must match
+ * @param {number} now current time, in ms
+ * @returns {{ at: number, read: number, written: number, fresh: number, approx: boolean } | undefined} approximate answer, undefined if none
+ */
 export function recordResponse(text, id, now) {
   let o;
   try {

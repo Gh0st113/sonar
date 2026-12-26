@@ -66,9 +66,13 @@ function hostLocale(): string {
   }
 }
 
-// Partial data tolerated (gateway, host that omits a field).
-// Context is not kept: Claude Code already shows it.
-// `at`: time of the measure (a silent session compares it to the kept reading, issue #35).
+/**
+ * Partial data tolerated (gateway, host that omits a field). Context is not kept: Claude Code already shows it.
+ * `at`: time of the measure (a silent session compares it to the kept reading, issue #35).
+ * @param u raw usage from the engine (rateLimits, cost)
+ * @param at time of the measure, in ms
+ * @returns the usage kept in the `usage` atom
+ */
 const toUsage = (u: { rateLimits?: SessionRateLimit[]; cost?: { usd: number } }, at?: number): SonarUsage => ({
   quotas: (u.rateLimits ?? []).map(q => ({ kind: q.kind, percentUsed: q.percentUsed, resetsAt: q.resetsAt })),
   cost: u.cost?.usd,
@@ -82,11 +86,15 @@ async function resolveLog($: EngineInterface): Promise<string | undefined> {
   return logFilePath
 }
 
-// Quota reading (quotaLog option): one line appended to the log when a % or a reset time changes.
-// Never awaited by the display; errors swallowed. The file is reread just before writing: two open sessions that see
-// the same change write it only once (except writes in the same millisecond, no lock possible).
-// `r`: the reading of the measure (session.measure computes it once to log and keep).
 type Reading = NonNullable<ReturnType<typeof takeReading>>
+/**
+ * Quota reading (quotaLog option): one line appended to the log when a % or a reset time changes.
+ * Never awaited by the display; errors swallowed. The file is reread just before writing: two open sessions that
+ * see the same change write it only once (except writes in the same millisecond, no lock possible).
+ * @param $ engine interface
+ * @param r reading of the measure (session.measure computes it once to log and keep)
+ * @param now time of the measure, in ms
+ */
 function logReading($: EngineInterface, r: Reading, now: number) {
   if (cfg.log === null) return
   // The reading's time is that of the measure (`now`), not when the queue reaches the write.
@@ -102,12 +110,16 @@ function logReading($: EngineInterface, r: Reading, now: number) {
   }).catch(() => undefined)
 }
 
-// The live reading is kept in the store (for everyone, log or not): a new session will take it out as a minimum while
-// the engine has nothing (quotas.mjs, keptQuotas). The live value always overwrites it, even lower. Several sessions:
-// the last write wins, without a lock (at worst a slightly older reading, shown with its age).
-// Rewritten at each measure, same figures: the shown age is that of the last read, not of the last change.
-// A session that does not know its account (terminal) does not overwrite a reading that carries one: it could be from
-// another account, and the "other account" protection would be skipped.
+/**
+ * The live reading is kept in the store (for everyone, log or not): a new session takes it out as a minimum while
+ * the engine has nothing (quotas.mjs, keptQuotas). The live value always overwrites it, even lower; several
+ * sessions: the last write wins, without a lock (at worst a slightly older reading, shown with its age).
+ * Rewritten at each measure, same figures: the shown age is that of the last read, not of the last change.
+ * A session that does not know its account (terminal) does not overwrite a reading that carries one: it could be
+ * from another account, and the "other account" protection would be skipped.
+ * @param $ engine interface
+ * @param r reading of the measure
+ */
 function keepReading($: EngineInterface, r: Reading) {
   void (async () => {
     if (!account) {
@@ -120,7 +132,10 @@ function keepReading($: EngineInterface, r: Reading) {
 
 // ——— Git and timer ———
 
-// Git run outside the drawing, at most every 5 s; on failure the last value stays.
+/**
+ * Git run outside the drawing, at most every 5 s; on failure the last value stays.
+ * @param $ engine interface
+ */
 async function refreshRepo($: EngineInterface) {
   if (!cfg.segments.includes('repo')) return
   const now = await $.clock.now()
@@ -143,7 +158,11 @@ async function refreshRepo($: EngineInterface) {
   }
 }
 
-// Git in background: useless while the session shows only on the desktop, panel closed (the branch is not in the footer there).
+/**
+ * Git in background: useless while the session shows only on the desktop, panel closed (the branch is not in the
+ * footer there).
+ * @param $ engine interface
+ */
 async function maintainRepo($: EngineInterface) {
   const unneeded = await orUndefined(async () =>
     (await $.session.surfaces()).every(s => s === 'desktop') && !(await $.ui.panes()).some(p => p.id === PANE))
@@ -164,7 +183,11 @@ function startTimer($: EngineInterface) {
 
 // ——— /sonar notes ———
 
-// Under the detail (panel or /sonar answer): banner or not, cache lifetime, readings file.
+/**
+ * Under the detail (panel or /sonar answer): banner or not, cache lifetime, readings file.
+ * @param $ engine interface
+ * @returns the notes text
+ */
 async function notes($: EngineInterface) {
   const state = txt.state(await isBannerOn($), (await read($, ttl)) ?? undefined, await isTtlForced($))
   return cfg.log === null ? state : `${state}\n${txt.log(await resolveLog($).catch(() => undefined))}`
@@ -232,7 +255,13 @@ async function onSessionStart(
   return r
 }
 
-// Each request of the main thread: what it read / wrote in the cache. Subagents have their own cache.
+/**
+ * Each request of the main thread: what it read / wrote in the cache. Subagents have their own cache.
+ * @param $ engine interface
+ * @param e turn step event
+ * @param next next handler in the chain
+ * @returns the model's response
+ */
 async function* onTurnStep($: Parameters<TurnHook>[0], e: Parameters<TurnHook>[1], next: Parameters<TurnHook>[2]) {
   // Nothing before `next` may fail: it is the model's request that passes here.
   const start = await $.clock.now().catch(() => undefined)
@@ -304,6 +333,12 @@ async function onCommandRun($: Parameters<RunHook>[0], e: Parameters<RunHook>[1]
 
 // ——— Engine events ———
 
+/**
+ * Plugin entry point: settings and texts, then the engine event handlers (session, measure, turn, model switch,
+ * compaction, /sonar command, drawings).
+ * @param on registers an engine event handler
+ * @param options plugin options given by the host
+ */
 export const register: Register = (on, options) => {
   configure(options, hostLocale())
 
