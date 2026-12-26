@@ -2,7 +2,7 @@
 
 /** One color per gauge, for the bar and the value. Only copy in the code: the Antigravity panel page and the terminal colors derive from it. */
 export const PALETTE = { time: '#5b8def', spare: '#3fa66b', ahead: '#e0913a', alert: '#e5484d', cache: '#d9480f' };
-// Remaining share of the lifetime below which a warm cache turns blue ("soon cold").
+/** Remaining share of the lifetime below which a warm cache turns blue ("soon cold"). */
 const COOLING_SHARE = 0.2;
 
 /**
@@ -31,11 +31,7 @@ export function gaugeColor(el) {
  * @returns {Array<[number, string]>} [width %, color] of each bar, bottom to top, without the track: each app draws them in its Svg
  */
 export function bars(el) {
-  /**
-   * A share (0 to 1) as a percentage of the width, clamped and rounded to the tenth.
-   * @param {number} x share, 0 to 1
-   * @returns {number} the width percentage
-   */
+  // A share (0 to 1) as a percentage of the width, clamped and rounded to the tenth.
   const widthPct = (x) => Math.round(1000 * Math.min(1, Math.max(0, x))) / 10;
   const c = gaugeColor(el);
   if (!c) return [];

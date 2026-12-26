@@ -3,8 +3,10 @@ import { DEFAULTS } from './config.mjs';
 import { H, isNumber } from './format.mjs';
 import { LOG_WINDOWS } from './quota-log.mjs';
 
-// Known windows: their duration allows computing the pace. Another quota (e.g. a gateway's `spend_limit`)
-// is still shown, with absolute thresholds only.
+/**
+ * Known windows: their duration allows computing the pace. Another quota (e.g. a gateway's `spend_limit`)
+ * is still shown, with absolute thresholds only.
+ */
 const WINDOW_MS = { five_hour: 5 * H, seven_day: 7 * 24 * H };
 const QUOTA_ORDER = ['five_hour', 'seven_day'];
 
@@ -16,8 +18,10 @@ const QUOTA_ORDER = ['five_hour', 'seven_day'];
 export const sortedQuotas = (quotas) => [...(quotas ?? [])].filter((q) => q && typeof q.kind === 'string')
   .sort((a, b) => (QUOTA_ORDER.indexOf(a.kind) + 1 || 99) - (QUOTA_ORDER.indexOf(b.kind) + 1 || 99));
 
-// At the start of a window, the slightest usage looks "ahead": a minimal share of the window is granted
-// outright (1 h of 5 h, 1 day of 7 d).
+/**
+ * At the start of a window, the slightest usage looks "ahead": a minimal share of the window is granted
+ * outright (1 h of 5 h, 1 day of 7 d).
+ */
 const GRACE = { five_hour: 0.2, seven_day: 1 / 7 };
 
 /**

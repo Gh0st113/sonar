@@ -11,8 +11,10 @@ import { freshQuotas, keptQuotas } from '../core/quotas.mjs'
 import { FOOTER_KEYS, SEP, footerItems, gauges } from '../core/view.mjs'
 import { KEPT_KEY, account, cfg, orUndefined, txt } from './state.ts'
 
-// The loader scan does not follow imports: each file that reads or writes an atom declares it with the same
-// plugin and key as register.tsx (state is shared by plugin + key).
+/**
+ * The loader scan does not follow imports: each file that reads or writes an atom declares it with the same
+ * plugin and key as register.tsx (state is shared by plugin + key).
+ */
 const usage = atom({ plugin: 'sonar', key: 'usage' } as const, null as SonarUsage | null)
 const cache = atom({ plugin: 'sonar', key: 'cache' } as const, null as SonarResponse | null)
 const repoState = atom({ plugin: 'sonar', key: 'repo' } as const, null as SonarRepo | null)

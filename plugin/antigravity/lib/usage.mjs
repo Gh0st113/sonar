@@ -11,8 +11,10 @@ import { USAGE_FILE, getDataDir, loadState, saveState } from './store.mjs';
 const USAGE_TIMEOUT_MS = 10_000;
 const USAGE_CACHE_MS = 60_000;
 
-// While a quota is in use, `agy usage` answers from two counters in turn, the second one lower by up to 0.95 point
-// (367 dips measured over 4 days). A smaller figure within this margin is that, not a drop.
+/**
+ * While a quota is in use, `agy usage` answers from two counters in turn, the second one lower by up to 0.95 point
+ * (367 dips measured over 4 days). A smaller figure within this margin is that, not a drop.
+ */
 const DIP = 2;
 
 function normalizeWindowKind(windowOrId) {

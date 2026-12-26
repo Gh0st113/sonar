@@ -4,7 +4,7 @@
 const ALIAS = { bandeau: 'banner', masquer: 'hide', afficher: 'show' };
 /** Segments shown, in order. No "context": Claude Code already shows it (like the 5 h %), the option value is ignored. */
 export const SEGMENTS = ['quotas', 'cache', 'repo', 'cost'];
-// `depot` and `cout`: former internal names, still accepted in the option.
+/** `depot` and `cout`: former internal names, still accepted in the option. */
 const ALIAS_SEGMENTS = { quota: 'quotas', limits: 'quotas', git: 'repo', depot: 'repo', cout: 'cost' };
 
 /** Default configuration, used when an option is absent or invalid. */

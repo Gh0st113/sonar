@@ -8,8 +8,10 @@ import type { SonarResponse } from './types'
 import { MAX_SESSION_SIZE, findLastResponse, projectFolder, recordResponse } from './session-log.mjs'
 import { cfg, homeFolder, isTtlForced, orUndefined } from './state.ts'
 
-// The loader scan does not follow imports: each file that reads or writes an atom declares it here with the same
-// plugin and key as register.tsx (state is shared by plugin + key).
+/**
+ * The loader scan does not follow imports: each file that reads or writes an atom declares it here with the same
+ * plugin and key as register.tsx (state is shared by plugin + key).
+ */
 const cache = atom({ plugin: 'sonar', key: 'cache' } as const, null as SonarResponse | null)
 const ttl = atom({ plugin: 'sonar', key: 'ttl' } as const, null as '5m' | '1h' | null)
 

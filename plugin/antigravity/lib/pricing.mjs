@@ -16,10 +16,12 @@ export const own = (obj, key) => (obj && typeof obj === 'object' && Object.hasOw
 const exact = (name) => new RegExp(`(?:^|[/.])${name}(?:[-_@ ]\\d{8})?(?:[-_ ]\\(?thinking\\)?)?(?:[-_ ]\\(?(?:minimal|low|medium|x?high|max)\\)?)?$`, 'i');
 const claude = (family, version) => exact(`claude[-_ ]?${family}[-_ ]?${version}`);
 const gemini = (name) => exact(`gemini[-_ ]?${name}`);
-// Default list-price table ($ per 1M tokens) for optional local cost estimation when the host does not report
-// cost.total_usd directly. Unknown models are intentionally omitted (no guessing).
-// Rates read on 2026-12-22: platform.claude.com/docs/en/about-claude/pricing (cacheWrite = 5-minute write) and
-// aistudio.google.com/docs/pricing (Gemini 2.5: cloud.google.com/model-garden/pricing). Users can override via config.modelPricing.
+/**
+ * Default list-price table ($ per 1M tokens) for optional local cost estimation when the host does not report
+ * cost.total_usd directly. Unknown models are intentionally omitted (no guessing).
+ * Rates read on 2026-12-22: platform.claude.com/docs/en/about-claude/pricing (cacheWrite = 5-minute write) and
+ * aistudio.google.com/docs/pricing (Gemini 2.5: cloud.google.com/model-garden/pricing). Users can override via config.modelPricing.
+ */
 const DEFAULT_PRICING = [
   { match: claude('opus', '5[-_.][56]'), input: 4, cacheRead: 0.2, cacheWrite: 5, output: 20 },
   { match: claude('opus', '(?:5|4[-_.][5-8])'), input: 5, cacheRead: 0.5, cacheWrite: 6.25, output: 25 },

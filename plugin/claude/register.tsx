@@ -36,7 +36,7 @@ const cache = atom({ plugin: 'sonar', key: 'cache' } as const, null as SonarResp
 const repoState = atom({ plugin: 'sonar', key: 'repo' } as const, null as SonarRepo | null)
 const model = atom({ plugin: 'sonar', key: 'model' } as const, null as string | null)
 const ttl = atom({ plugin: 'sonar', key: 'ttl' } as const, null as '5m' | '1h' | null)
-// Banner chosen by /sonar (null: the plugin option decides).
+/** Banner chosen by /sonar (null: the plugin option decides). */
 const bannerChoice = atom({ plugin: 'sonar', key: 'banner' } as const, null as boolean | null)
 const hidden = atom({ plugin: 'sonar', key: 'hidden' } as const, false)
 const tick = atom({ plugin: 'sonar', key: 'tick' } as const, 0)

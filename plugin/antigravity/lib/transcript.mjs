@@ -31,7 +31,7 @@ export function inferAgyTtl(prev, next) {
   return undefined;
 }
 
-// A cache miss: the previous prompt was at least this large and the next turn read back less than half of it.
+/** A cache miss: the previous prompt was at least this large and the next turn read back less than half of it. */
 const MISS_MIN_PROMPT = 10_000;
 
 /**

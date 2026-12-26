@@ -9,7 +9,7 @@ import { detectHostLocale, getDataDir, loadUserConfig } from '../lib/store.mjs';
 import { measureInBackground } from '../lib/usage.mjs';
 import { readConfig } from '../../core/config.mjs';
 
-// The end of a turn is what the log needs most: only a measurement made at the same moment replaces it.
+/** The end of a turn is what the log needs most: only a measurement made at the same moment replaces it. */
 const STOP_MIN_AGE_MS = 5_000;
 
 /**

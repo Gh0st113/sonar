@@ -22,7 +22,7 @@ import { detectHostLocale, getDataDir, loadUserConfig, saveUserConfig } from '..
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.resolve(__dirname, '../ui');
 const APP_URI = 'ui://sonar/app.html';
-// A label only: a manifest that cannot be read does not stop the panel.
+/** A label only: a manifest that cannot be read does not stop the panel. */
 const version = String(readJsonFile(path.join(__dirname, '../../.antigravity-plugin/plugin.json'), {})?.version ?? '0');
 const SERVER_INFO = { name: 'sonar', version };
 const DEFAULT_PROTOCOL = '2025-03-26';
