@@ -19,7 +19,7 @@ export function configure(options: Parameters<Register>[1], locale: string) {
 }
 
 // Une lecture qui ne doit rien casser, que le moteur lève l'erreur tout de suite ou par la promesse : undefined.
-// Déclarations de fonctions, pas de const fléchées : le scan du chargeur ne suit $ past un import que dans une
+// Déclarations de fonctions, pas de const fléchées : le scan du chargeur ne suit $ à travers un import que dans une
 // déclaration de fonction, qu'un bundle du module garde telle quelle.
 export function orUndefined<T>(f: () => Promise<T>): Promise<T | undefined> {
   return Promise.resolve().then(f).catch(() => undefined)

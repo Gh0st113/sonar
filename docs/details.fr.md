@@ -170,7 +170,9 @@ les tendances et les coûts.
 
 ## Fonctionnement
 
-Un plugin Claude Code en **TypeScript/JSX** (`plugin/claude/register.tsx`), chargé tel quel par le moteur : ni npm, ni build.
+Un plugin Claude Code en **TypeScript/JSX** (`plugin/claude/` : `register.tsx` pour les événements du moteur, `state.ts`
+pour les réglages, les textes et le compte de la session, `session-cache.ts` pour le journal de session lu au démarrage,
+`draw.tsx` pour l'affichage), chargé tel quel par le moteur : ni npm, ni build.
 
 - **Données** : le mod s'abonne aux événements du moteur — `session.measure` (quotas, coût) et `turn.step` (usage du
   cache de chaque requête) — et garde les derniers chiffres dans des `atom()`.
