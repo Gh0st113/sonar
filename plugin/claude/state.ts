@@ -1,5 +1,5 @@
 /// <reference path="./mjs.d.ts" />
-// Shared state of the "sonar" mod: current settings and texts, and the small reads that must break nothing.
+// Shared state of the "sonar" plugin: current settings and texts, and the small reads that must break nothing.
 // Atoms stay in the files that read or write them: the loader scan does not follow imports, each file declares its
 // own with the same plugin and key (state is shared by plugin + key).
 import type { EngineInterface, Register } from 'claude-code'

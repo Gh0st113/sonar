@@ -1,5 +1,5 @@
 /// <reference path="./mjs.d.ts" />
-// What the "sonar" mod draws: what is displayed (footer, gauges), text lines, SVG gauges and the banner.
+// What the "sonar" plugin draws: what is displayed (footer, gauges), text lines, SVG gauges and the banner.
 // Pure logic (tested): ../core/. Settings, texts and account: state.ts.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderInput } from 'claude-code'

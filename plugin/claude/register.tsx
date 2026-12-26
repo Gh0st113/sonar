@@ -1,5 +1,5 @@
 /// <reference path="./mjs.d.ts" />
-// "sonar" mod: the terminal status line, for the Code tab of Claude Desktop.
+// "sonar" plugin: the terminal status line, for the Code tab of Claude Desktop.
 // Adds no token: it reads the figures the engine already has (session.measure, turn.step) and local git.
 // Does not repeat what Claude Code already shows (context, 5h %): the footer keeps only the essential,
 // the banner (option) and the /sonar panel show the detail as gauges.

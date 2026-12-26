@@ -34,7 +34,7 @@ test('data folder: Desktop and CLI share ~/.gemini/sonar whatever the host passe
   });
 });
 
-test('data folder: what 0.10.0 kept per app is taken over once, by processes starting together', async () => {
+test('data folder: what the old per-app folders kept is taken over once, by processes starting together', async () => {
   await withTempDir(async (home) => {
     const shared = path.join(home, '.gemini', 'sonar');
     const old = (app, files, at) => {

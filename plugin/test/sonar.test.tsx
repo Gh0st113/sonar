@@ -37,12 +37,12 @@ const PANE = {
   props: { title: 'Sonar', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
 } as const
 
-// The engine under the mod: what the test answers to its calls, and each component's default drawing.
+// The engine under the plugin: what the test answers to its calls, and each component's default drawing.
 // `pane`: what $.ui.open answers (placed or not).
 // `tail`: what `tail -c` answers (Linux, macOS); absent, tail is not found (Windows). `argvTail`: its last call.
 // `surfaces`: where the session shows (desktop and terminal by default). `gitRuns`: number of `git status`. `openPanes`: what $.ui.panes answers.
 // `gitSlow`: git answers after 20 ms. `gitBroken`: git fails mid-test.
-// `store`: what the mod's store already holds (a choice from an older version). `statusCalls`: calls to $.ui.status.
+// `store`: what the plugin's store already holds (a choice from an older version). `statusCalls`: calls to $.ui.status.
 let argvTail: string[] = []
 let statusCalls = 0
 let gitRuns = 0
@@ -58,7 +58,7 @@ function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo';
   openPanes = []
   gitBroken = false
   on('session.surfaces', () => {
-    if (opts.surfaces === 'failing') throw new Error('inconnu de ce moteur')
+    if (opts.surfaces === 'failing') throw new Error('unknown to this engine')
     return { value: opts.surfaces ?? ['terminal', 'desktop'] }
   })
   on('ui.panes' as never, (() => ({ value: openPanes })) as never)
@@ -70,12 +70,12 @@ function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo';
   on('process.run', async (_, e) => {
     if (e.argv[0] === 'tail') {
       argvTail = [...e.argv]
-      if (opts.tail === undefined) throw new Error('tail introuvable')
+      if (opts.tail === undefined) throw new Error('tail not found')
       return { value: { exitCode: 0, stdout: opts.tail, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     gitRuns++
     if (opts.gitSlow) await new Promise(r => setTimeout(r, 20))
-    if (opts.git === 'failing' || gitBroken) throw new Error('git introuvable')
+    if (opts.git === 'failing' || gitBroken) throw new Error('git not found')
     const head = opts.git === 'main' ? '## main...origin/main' : '## feat/x...origin/feat/x'
     return { value: { exitCode: 0, stdout: `${head}\n M a.js\n?? b.js\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -94,12 +94,12 @@ function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo';
     const { Text } = $.ui.resolve(e)
     if (e.component === 'SessionMode') return <Text>{(e.props as { modes: string[] }).modes.join(' & ') || '(rien)'}</Text>
     if (e.component === 'PromptHint') return <Text>{(e.props as { hint: string }).hint}</Text>
-    return <Text>(moteur)</Text>
+    return <Text>(engine)</Text>
   })
   return clock
 }
 
-// The mod's store as the test sees it (with `ownStore`): what the mod writes, and what another session would put there.
+// The plugin's store as the test sees it (with `ownStore`): what the plugin writes, and what another session would put there.
 function visibleStore(on: On, initial: Record<string, unknown> = {}) {
   const store: Record<string, unknown> = { ...initial }
   on('store.get' as never, ((_: unknown, e: { key: string }) => ({ value: store[e.key] })) as never)
@@ -286,7 +286,7 @@ function projects(on: On, rawFiles: Record<string, string>, rawSizes: Record<str
   const withoutDrive = <T,>(o: Record<string, T>) => {
     const r = Object.fromEntries(Object.entries(o).map(([k, v]) => [p(k), v]))
     // Two paths differing only by drive (C:/x, D:/x) would collide: refused rather than overwritten.
-    if (Object.keys(r).length !== Object.keys(o).length) throw new Error('projets() : deux chemins ne diffèrent que par le lecteur')
+    if (Object.keys(r).length !== Object.keys(o).length) throw new Error('projects(): two paths differ only by the drive letter')
     return r
   }
   const files = withoutDrive(rawFiles)
@@ -294,7 +294,7 @@ function projects(on: On, rawFiles: Record<string, string>, rawSizes: Record<str
   const seen = { list: 0 }
   on('session.id', () => ({ value: SESSION }))
   on('session.cwd', () => {
-    if (cwd === undefined) throw new Error('inconnu')
+    if (cwd === undefined) throw new Error('unknown')
     return { value: cwd }
   })
   on('fs.list', (_, e) => {
@@ -518,7 +518,7 @@ test('/sonar bandeau: quotas as gauges on desktop, one line on terminal, the foo
   // Banner removed: the zone returns to the engine, the footer stays; « bandeau » during a hiding shows everything again.
   await runSonar($, 'bandeau off')
   const removed = await $.ui.mount({ ...BANNER, surface: 'desktop' })
-  expect((await removed.find({ type: 'Text' }))?.text).toBe('(moteur)')
+  expect((await removed.find({ type: 'Text' }))?.text).toBe('(engine)')
   await removed.unmount()
   expect(await footer($, 'desktop')).toBe('1,23 $')
   await runSonar($, 'masquer')
@@ -550,7 +550,7 @@ test('old « bandeau » location: no longer read, footer only', FR, async ($, on
   mockEngine(on, { store: { emplacement: 'bandeau' } })
   await startSession($)
   const ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text' }))?.text).toBe('(moteur)')
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('(engine)')
   await ui.unmount()
   expect(await runSonar($, '')).toContain('Sonar : pied, ')
 })
@@ -580,23 +580,23 @@ test('banner: nothing from sonar until it is activated (no image, no frame), oth
     await ui.unmount()
     return { svgs: svgs.length, text }
   }
-  // By default (footer only): the banner is the engine's, as is (« (moteur) » here, the 🐋 whale line
+  // By default (footer only): the banner is the engine's, as is (« (engine) » here, the 🐋 whale line
   // in real life). An invisible image for the Windows extension used to stay there and leave an empty frame.
-  expect(await view()).toEqual({ svgs: 0, text: '(moteur)' })
+  expect(await view()).toEqual({ svgs: 0, text: '(engine)' })
   // Banner shown: the gauges, then the other mods; sonar hidden: the engine alone.
   await runSonar($, 'bandeau')
   const shown = await view()
   expect(shown.text).toMatch(/^Limite 5 h/)
   expect(shown.svgs).toBeGreaterThan(0)
   await runSonar($, 'masquer')
-  expect(await view()).toEqual({ svgs: 0, text: '(moteur)' })
+  expect(await view()).toEqual({ svgs: 0, text: '(engine)' })
   // Hidden, the footer carries nothing from sonar either: a native mode, the engine's drawing.
   expect(await footer($, 'desktop', ['focus'])).toBe('focus')
   // Terminal: no drawn gauge; sonar's banner also keeps the other mods.
   await runSonar($, 'afficher')
   const terminal = await $.ui.mount({ ...BANNER, surface: 'terminal' })
   expect(await terminal.find({ type: 'Svg' } as never)).toBeUndefined()
-  expect((await terminal.find({ type: 'Text', text: /moteur/ }))?.text).toBe('(moteur)')
+  expect((await terminal.find({ type: 'Text', text: /engine/ }))?.text).toBe('(engine)')
   await terminal.unmount()
 })
 
@@ -799,7 +799,7 @@ test('old placement = banner option: no longer read, footer only', { options: { 
   mockEngine(on)
   await startSession($)
   const ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text' }))?.text).toBe('(moteur)')
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('(engine)')
   await ui.unmount()
 })
 
@@ -828,7 +828,7 @@ test('outside a subscription: neither quotas nor cost known, the footer stays em
   expect(await runSonar($, '')).toMatch(/^Pas encore de mesure[^\n]*\nSonar : pied/)
 })
 
-// The disk under the mod: a path → text dictionary. The engine makes paths absolute (backslashes on Windows).
+// The disk under the plugin: a path → text dictionary. The engine makes paths absolute (backslashes on Windows).
 // Off Windows (cloud session), « C:/Users/moi/… » is not absolute: the engine puts it under the current folder
 // (« /…/C:/Users/moi/… »), which used to fail the quota log test. The key starts over from the drive letter.
 const key = (x: string) => {
@@ -1009,7 +1009,7 @@ test('banner: the desktop cross closes it like « bandeau off », says so in a t
   await desktop.unmount()
   // Closed: the zone returns to the engine, the footer stays, a toast says how to reopen it, the choice is in the store.
   const closed = await $.ui.mount({ ...BANNER, surface: 'desktop' })
-  expect((await closed.find({ type: 'Text' }))?.text).toBe('(moteur)')
+  expect((await closed.find({ type: 'Text' }))?.text).toBe('(engine)')
   await closed.unmount()
   expect(await footer($, 'desktop')).toBe('1,23 $')
   expect(toasts).toEqual(['Bandeau retiré. /sonar bandeau pour le rouvrir.'])

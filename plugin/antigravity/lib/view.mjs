@@ -35,7 +35,7 @@ export function selectActiveGroup(groups, modelName) {
   return groups.find((g) => g.id === target) ?? (groups.some((g) => /^(gemini|3p)(-|$)/.test(g.id)) ? undefined : groups[0]);
 }
 
-/** Words for the "last cache miss" line (kept here: the Claude Desktop mod has no such line). */
+/** Words for the "last cache miss" line (kept here: the Claude Desktop plugin has no such line). */
 const REUSED_TEXT = { en: (n) => `already reused after ${n} min`, fr: (n) => `déjà relu après ${n} min` };
 /** In place of the texts.mjs texts that name Claude's footer: here the banner is in the CLI status line. */
 const AGY_TEXT = {

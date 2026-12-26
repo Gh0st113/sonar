@@ -94,7 +94,7 @@ function lastOfPools(lines, now, enough = () => false) {
 }
 
 /**
- * Like the Claude mod's updateLog(), per pool: a reading is appended when one of its windows changed since that
+ * Like the Claude plugin's updateLog(), per pool: a reading is appended when one of its windows changed since that
  * pool's last figure (more than a dip), or, marked `presence`, when nothing changed for PRESENCE_MS. One measured
  * before the pool's last line, or dated in the future, is dropped. Past MAX_LOG_SIZE the old text goes to `archive`
  * and the log restarts with the last figures of every pool, so each keeps a baseline. undefined when there is

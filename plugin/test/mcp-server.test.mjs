@@ -275,7 +275,7 @@ test('text sent to the model with every request: short, and the skill header nam
   const seen = TOOLS.filter((t) => !t._meta.ui.visibility).map(({ _meta, ...sheet }) => sheet);
   assert.deepEqual(seen.map((t) => t.name), ['sonar_open']);
   const [, header, body] = fs.readFileSync(path.join(REPO_ROOT, 'plugin/antigravity/skills/sonar/SKILL.md'), 'utf8').replaceAll('\r', '').split('---\n');
-  assert.ok(JSON.stringify(seen[0]).length + header.length <= 750, 'it was 1,216 characters in 0.10.1');
+  assert.ok(JSON.stringify(seen[0]).length + header.length <= 750, 'it was 1,216 characters in an older version');
   for (const topic of ['banner', 'cache lifetime', 'language', 'clock', 'quota log']) assert.ok(header.replace(/\s+/g, ' ').includes(topic), topic);
   // The commands themselves are in the body.
   for (const command of ['banner', 'banner off', 'ttl`', 'ttl 5m', 'hide', 'show', 'lang en|fr|auto', 'clock 12h|24h|auto', 'log on|off', 'refresh']) assert.ok(body.includes(`/sonar ${command}`), command);

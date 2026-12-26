@@ -10,7 +10,7 @@ import { isNumber } from '../core/format.mjs';
 export const projectFolder = (cwd) => (typeof cwd === 'string' && cwd ? cwd.replace(/[^A-Za-z0-9]/g, '-') : undefined);
 
 // ——— Cache of a session opened before the plugin (resume, app relaunched): the session's local log ———
-/** $.fs reads at most 4 MiB at once: beyond, the mod does not read. */
+/** $.fs reads at most 4 MiB at once: beyond, the plugin does not read. */
 export const MAX_SESSION_SIZE = 4 * 1024 * 1024;
 /** Send-to-answer margin in ms, subtracted from the answer's start when the send time is unknown. */
 export const SEND_MARGIN_MS = 60_000;

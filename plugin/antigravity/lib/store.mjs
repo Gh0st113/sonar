@@ -1,4 +1,4 @@
-// Antigravity data folder, 0.10.0 takeover, user settings and state persistence.
+// Antigravity data folder, takeover of the old per-app data, user settings and state persistence.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,8 +11,8 @@ import { APPS, MAX_SESSIONS, appendSessionIndex, mergeSessions } from './convers
 process.env.NoDefaultCurrentDirectoryInExePath = '1';
 
 /**
- * One folder for Antigravity Desktop and the `agy` CLI: settings, sessions, caches and logs. Up to 0.10.0 each app had its
- * own (`plugin_data`), so one did not see the other's settings.
+ * One folder for Antigravity Desktop and the `agy` CLI: settings, sessions, caches and logs. Each app originally had
+ * its own (`plugin_data`), so one did not see the other's settings.
  * @returns {string} the shared Sonar data folder
  */
 const SHARED_DIR = () => path.join(os.homedir(), '.gemini', 'sonar');
@@ -45,7 +45,7 @@ export function getDataDir() {
 }
 
 /**
- * Once, while the shared folder has no config.json: takes over what 0.10.0 kept per app. Settings are merged from the
+ * Once, while the shared folder has no config.json: takes over what the old per-app folders kept. Settings are merged from the
  * oldest file to the newest, so a small CLI file does not erase the Desktop ones. The old folders are left as they are.
  * If it fails, this process sees default settings and the next one tries again.
  */
@@ -65,7 +65,7 @@ function takeOver(dir, config) {
   const settings = olds.map((d) => path.join(d, 'config.json'))
     .map((file) => ({ file, at: fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0 })).sort((a, b) => a.at - b.at)
     .reduce((all, { file }) => ({ ...all, ...readOldJson(file, (v) => v && !Array.isArray(v)) }), {});
-  // One entry per conversation, the newest. The shared folder may already hold some: 0.10.0 sometimes wrote there.
+  // One entry per conversation, the newest. The shared folder may already hold some: an older version sometimes wrote there.
   const sessions = mergeSessions([dir, ...olds].map((d) => readOldJson(path.join(d, 'sessions.json'), Array.isArray)));
   if (sessions.length) writeJsonFile(path.join(dir, 'sessions.json'), sessions.toReversed().slice(0, MAX_SESSIONS));
   // The CLI did not see `quotaLog: true`: its conversations are missing from the index.

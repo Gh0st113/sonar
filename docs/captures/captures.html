@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- Captures reconstituées du README, fidèles au dessin du mod (draw.tsx : gaugeSvg, GAUGE_THEME, COLUMN).
-     Une vue par ancre : #bandeau-fr, #pied-en, #barres-fr, #panneau-en… Mode d'emploi : docs/details.fr.md, « Captures ». -->
+<!-- Captures reconstituted from the README, faithful to the plugin's drawing (draw.tsx: gaugeSvg, GAUGE_THEME, COLUMN).
+     One view per anchor: #bandeau-fr, #pied-en, #barres-fr, #panneau-en… Usage: docs/details.fr.md, « Captures ». -->
 <html><head><meta charset="utf-8"><title>Captures sonar</title>
 <style>
 html,body{margin:0;background:#1f1e1d;font-family:"Segoe UI",system-ui,sans-serif;color:#c3c2b7;font-size:13px}
@@ -22,7 +22,7 @@ svg{display:block;width:100%;height:8px}
 </style></head><body><div class="cadre" id="vue"></div>
 <script>
 const C = { temps:'#5b8def', marge:'#3fa66b', avance:'#e0913a', alerte:'#e5484d', cache:'#d9480f' }
-// Comme svgJauge : la couleur jusqu'au plus avancé de l'usage et du temps, le bleu jusqu'au moins avancé.
+// Like gaugeSvg: the color up to the further of usage and time, the blue up to the nearer one.
 function barre(usage, temps, couleur) {
   const r = (w, f) => `<rect y="1" width="${w}%" height="6" rx="3" fill="${f}"/>`
   const fond = '<rect y="1" width="100%" height="6" rx="3" fill="#888" fill-opacity="0.25"/>'
@@ -45,7 +45,7 @@ const T = {
 }
 const [nom, langue] = (location.hash.slice(1) || 'bandeau-fr').split('-')
 const t = T[langue] ?? T.fr
-// Le micro au bout de la saisie et, au pied, sonar devant le modèle, l'effort et le mode : comme l'appli (capture du 28/11).
+// The mic at the end of the input and, in the footer, sonar before the model, effort and mode: like the app (capture of 28/11).
 const micro = '<svg class="micro" viewBox="0 0 24 24" fill="none" stroke="#c3c2b7" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>'
 const saisie = `<div class="saisie"><span class="plus">+</span>${t.saisie}${micro}</div>`
 const natifs = `<span class="dim">Opus 5.5 · ${t.effort}</span><span class="dim">Auto</span>`

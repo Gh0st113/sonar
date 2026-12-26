@@ -16,7 +16,7 @@ const TERMINAL = 'antigravity-cli';
 const DESKTOP = APPS.filter((app) => app !== TERMINAL);
 
 /**
- * Merge the sessions read during the 0.10.0 takeover, oldest first; store limits only the file it writes.
+ * Merge the sessions read when the old per-app folders are taken over, oldest first; store limits only the file it writes.
  * @param {Array<Array<object> | undefined>} groups session lists to merge
  * @returns {object[]} sessions deduplicated by conversationId or transcriptPath, oldest first
  */

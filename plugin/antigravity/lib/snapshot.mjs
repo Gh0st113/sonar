@@ -261,7 +261,7 @@ export async function buildLiveSnapshot({
     usage: {
       fetchedAt: usage?.fetchedAt,
       fromCache: Boolean(usage?.fromCache),
-      // 0.10.0 stored the full command line, with the user's folder.
+      // An older version stored the full command line, with the user's folder.
       error: usageError && !/^agy /.test(usageError) ? 'agy usage failed' : usageError,
     },
     quotaLog: { ...history, path: short(history.path) },

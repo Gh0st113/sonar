@@ -459,7 +459,7 @@ function say(text) {
 }
 
 function accept(result, change) {
-  // A result saved up to 0.12.0 has French field names, `palette.temps` among them: it would draw empty rows.
+  // A result saved by an older version has French field names, `palette.temps` among them: it would draw empty rows.
   if (!result?.structuredContent?.palette?.time || change < shownChange) return;
   shownChange = change;
   state = result.structuredContent;

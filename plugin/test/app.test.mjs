@@ -444,7 +444,7 @@ test('panel page: a refresh asked for is never lost, a message can be read, an o
     assert.deepEqual([p.calls().length, /OLD/.test(p.html())], [1, false]);
     await p.answer(p.last(), p.snap());
 
-    // Saved by 0.12.0, with its French field names: not drawn, the panel waits for the refresh.
+    // Saved by an older version, with its French field names: not drawn, the panel waits for the refresh.
     const french = (now, lang) => ({ structuredContent: {
       now, lang, palette: { temps: '#5b8def', marge: '#3fa66b' }, footer: [],
       gauges: [{ cle: 'cache', etiquette: 'Cache', valeur: 'warm', detail: '', niveau: 'ok', part: 0.5, color: '#d9480f' }],
