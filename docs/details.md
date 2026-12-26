@@ -218,7 +218,7 @@ installed, download the repository at its last state ([commit `c86aecb`](https:/
 
 The images in `docs/` are reconstructed renders, not screenshots: `docs/captures/captures.html` redraws the banner,
 the footer, the states of a bar and the pane with the mod's own colours and proportions (`gaugeSvg` in
-`plugin/claude/register.tsx`). One view per anchor (`#bandeau-fr`, `#pied-en`, `#barres-fr`, `#panneau-en`…),
+`plugin/claude/draw.tsx`). One view per anchor (`#bandeau-fr`, `#pied-en`, `#barres-fr`, `#panneau-en`…),
 captured by headless Edge, for example:
 
 ```powershell

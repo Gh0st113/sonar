@@ -221,7 +221,7 @@ elle était installée, téléchargez le dépôt à son dernier état ([commit `
 
 Les images de `docs/` sont des rendus reconstitués, pas des captures d'écran : `docs/captures/captures.html` redessine
 le bandeau, le pied, les états d'une barre et le panneau avec les mêmes couleurs et proportions que le mod
-(`gaugeSvg` dans `plugin/claude/register.tsx`). Une vue par ancre (`#bandeau-fr`, `#pied-en`, `#barres-fr`,
+(`gaugeSvg` dans `plugin/claude/draw.tsx`). Une vue par ancre (`#bandeau-fr`, `#pied-en`, `#barres-fr`,
 `#panneau-en`…), capturée par Edge sans fenêtre, par exemple :
 
 ```powershell
