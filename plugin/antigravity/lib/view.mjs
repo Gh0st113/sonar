@@ -10,6 +10,11 @@ import { isGemini } from './transcript.mjs';
 
 const GEMINI_COLD_MS = 3 * H;
 
+/**
+ * Model family pool: '3p' for Claude/GPT models, 'gemini' for anything else or unnamed.
+ * @param {string | undefined} modelName model name
+ * @returns {'gemini' | '3p'} the pool id
+ */
 export function detectModelGroup(modelName) {
   const s = String(modelName ?? '').trim();
   if (!s) return 'gemini';
@@ -17,17 +22,22 @@ export function detectModelGroup(modelName) {
   return 'gemini';
 }
 
-// The model's own pool, or a generic one from a host that names no family at all. Never another pool beside or instead of
-// the family's: its figures would pass for the model's.
+/**
+ * The model's own pool, or a generic one from a host that names no family at all. Never another pool beside or instead of
+ * the family's: its figures would pass for the model's.
+ * @param {Array} groups usage groups to choose from
+ * @param {string | undefined} modelName model name
+ * @returns {Object | undefined} the active group, undefined when no group may stand for the model
+ */
 export function selectActiveGroup(groups, modelName) {
   if (!Array.isArray(groups) || groups.length === 0) return undefined;
   const target = detectModelGroup(modelName);
   return groups.find((g) => g.id === target) ?? (groups.some((g) => /^(gemini|3p)(-|$)/.test(g.id)) ? undefined : groups[0]);
 }
 
-// Words for the "last cache miss" line (kept here: the Claude Desktop mod has no such line).
+/** Words for the "last cache miss" line (kept here: the Claude Desktop plugin has no such line). */
 const REUSED_TEXT = { en: (n) => `already reused after ${n} min`, fr: (n) => `déjà relu après ${n} min` };
-// In place of the texts.mjs texts that name Claude's footer: here the banner is in the CLI status line.
+/** In place of the texts.mjs texts that name Claude's footer: here the banner is in the CLI status line. */
 const AGY_TEXT = {
   en: {
     state: (banner, ttl, forced) => `CLI banner ${banner ? 'on' : 'off'}, cache lifetime ${ttl ?? 'unknown'}${forced ? ' (forced)' : ''}.`,
@@ -42,13 +52,27 @@ const AGY_TEXT = {
     ttlGemini: (reused) => `Durée du cache : pas de durée fixe pour Gemini${reused && ` (${reused})`}. /sonar ttl 5m | 1h pour la forcer.`,
   },
 };
+/**
+ * Texts for a language: the core texts plus the Antigravity-specific ones (AGY_TEXT).
+ * @param {string} lang 'en' or 'fr'
+ * @returns {Object} the text functions and strings for that language
+ */
 export const agyTexts = (lang) => ({ ...textsFor(lang), ...AGY_TEXT[lang] });
 const MISS_TEXT = {
   en: { label: 'last cache miss', compact: 'compaction', model: 'model switch', ttl: 'cache expired', unexplained: 'unexplained', paid: 'uncached' },
   fr: { label: 'dernier défaut de cache', compact: 'compaction', model: 'changement de modèle', ttl: 'cache expiré', unexplained: 'inexpliqué', paid: 'hors cache' },
 };
 
-// Builds sonar's structured display model for a snapshot using core/ directly.
+/**
+ * Builds sonar's structured display model for a snapshot using core/ directly.
+ * @param {Object} input raw snapshot inputs (groups, quotasFetchedAt, cachedReadings, cache, inferredTtl, reusedAfterMs,
+ * lastMiss, ttlForced, model, repo, costUsd, costPartial, bannerOverride, hidden)
+ * @param {number} now current time, in ms
+ * @param {Object} [rawConfig] raw user configuration
+ * @param {string} [locale] host locale, for language detection
+ * @returns {Object} the structured view: settings (cfg, txt, bannerOn, hidden, ttlKey, ttlForced), items (activeGroup, footer,
+ * bannerGauges, allGauges, secondaryGroups), text lines (summaryText, stateLine, ttlLine, missLine) and data
+ */
 export function buildSonarView(input, now, rawConfig = {}, locale = '') {
   const cfg = readConfig(rawConfig, locale);
   const txt = agyTexts(cfg.language);
@@ -138,6 +162,11 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
   };
 }
 
+/**
+ * Formats a token count compactly: 1.2M, 1.2k, or the rounded number.
+ * @param {number} n token count
+ * @returns {string} the compact form, '0' for invalid or negative input
+ */
 export function formatTokensCompact(n) {
   if (!isNumber(n) || n < 0) return '0';
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;

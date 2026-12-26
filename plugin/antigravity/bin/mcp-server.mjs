@@ -22,13 +22,15 @@ import { detectHostLocale, getDataDir, loadUserConfig, saveUserConfig } from '..
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.resolve(__dirname, '../ui');
 const APP_URI = 'ui://sonar/app.html';
-// A label only: a manifest that cannot be read does not stop the panel.
+/** A label only: a manifest that cannot be read does not stop the panel. */
 const version = String(readJsonFile(path.join(__dirname, '../../.antigravity-plugin/plugin.json'), {})?.version ?? '0');
 const SERVER_INFO = { name: 'sonar', version };
 const DEFAULT_PROTOCOL = '2025-03-26';
 
-// The model reads the texts of `sonar_open` with every request: keep them short. SKILL.md, read only when it is needed,
-// lists the commands, and an unknown one is answered with that list.
+/**
+ * The model reads the texts of `sonar_open` with every request: keep them short. SKILL.md, read only when it is needed,
+ * lists the commands, and an unknown one is answered with that list.
+ */
 export const TOOLS = [
   {
     name: 'sonar_open',
@@ -101,6 +103,7 @@ export const TOOLS = [
   },
 ];
 
+/** The single UI resource: the Sonar dashboard page. */
 export const RESOURCES = [
   {
     uri: APP_URI,
@@ -111,8 +114,11 @@ export const RESOURCES = [
   },
 ];
 
-// One self-contained page built from the plain sources on each read: Antigravity's `default-src 'none'` CSP
-// allows no external script or style, and reading the sources each time needs no build step.
+/**
+ * One self-contained page built from the plain sources on each read: Antigravity's `default-src 'none'` CSP
+ * allows no external script or style, and reading the sources each time needs no build step.
+ * @returns {string} the HTML page sent for resources/read
+ */
 function readUiHtml() {
   const palette = Object.entries(PALETTE).map(([name, hex]) => `--${name}: ${hex};`).join(' ');
   const css = `:root { ${palette} }\n${fs.readFileSync(path.join(UI_DIR, 'styles.css'), 'utf8')}`;
@@ -208,7 +214,15 @@ async function sonarSetConfig(id, args, { dataDir, homeDir, skipUsageFetch }) {
   };
 }
 
-// homeDir: where transcripts are looked up; tests pass a temp dir so they never read real conversations.
+/**
+ * Dispatches one JSON-RPC message (initialize, ping, tools/list, resources/*, tools/call) and returns the reply.
+ * @param {Object} msg parsed JSON-RPC message
+ * @param {Object} [options] server options
+ * @param {string} [options.dataDir] Sonar data folder
+ * @param {string} [options.homeDir] where transcripts are looked up; tests pass a temp dir so they never read real conversations
+ * @param {boolean} [options.skipUsageFetch] reuse the cached measurement instead of running `agy usage`
+ * @returns {Promise<Object | null>} the JSON-RPC reply, null for notifications
+ */
 export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, skipUsageFetch = false } = {}) {
   if (!msg || typeof msg !== 'object') return null;
   const { id, method, params } = msg;

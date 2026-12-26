@@ -7,13 +7,19 @@ import { readJsonFile, readTextFile, withLock, writeJsonFile } from './io.mjs';
 const MAX_FULL_TRANSCRIPT = 16 * 1024 * 1024;
 const TAIL_BYTES = 3 * 1024 * 1024;
 const HEAD_BYTES = 256 * 1024;
+/** Most recent sessions kept in sessions.json. */
 export const MAX_SESSIONS = 50;
 
+/** Antigravity app names holding transcripts under ~/.gemini. */
 export const APPS = ['antigravity', 'antigravity-cli', 'antigravity-ide'];
 const TERMINAL = 'antigravity-cli';
 const DESKTOP = APPS.filter((app) => app !== TERMINAL);
 
-// Merge the sessions read during the 0.10.0 takeover, oldest first; store limits only the file it writes.
+/**
+ * Merge the sessions read when the old per-app folders are taken over, oldest first; store limits only the file it writes.
+ * @param {Array<Array<object> | undefined>} groups session lists to merge
+ * @returns {object[]} sessions deduplicated by conversationId or transcriptPath, oldest first
+ */
 export function mergeSessions(groups) {
   return [...groups.flatMap((sessions) => sessions ?? [])
     .filter((s) => s && (s.conversationId || s.transcriptPath) && Math.abs(s.updatedAt) <= 8.64e15) // the last date JavaScript knows
@@ -21,12 +27,22 @@ export function mergeSessions(groups) {
     .reduce((byId, s) => { const id = s.conversationId || s.transcriptPath; byId.delete(id); return byId.set(id, s); }, new Map()).values()];
 }
 
+/**
+ * Reads the stored session list.
+ * @param {string} dataDir sonar data directory
+ * @returns {object[]} sessions from sessions.json, [] when absent or not an array
+ */
 export function loadSessions(dataDir) {
   const file = path.join(dataDir, 'sessions.json');
   const raw = readJsonFile(file, []);
   return Array.isArray(raw) ? raw : [];
 }
 
+/**
+ * Merges one session into sessions.json under the lock, capped at MAX_SESSIONS.
+ * @param {object | undefined} entry session fields; ignored without conversationId or transcriptPath
+ * @param {string} dataDir sonar data directory
+ */
 export function recordSession(entry, dataDir) {
   if (!entry || (!entry.conversationId && !entry.transcriptPath)) return;
   const id = entry.conversationId || entry.transcriptPath;
@@ -43,9 +59,15 @@ export function recordSession(entry, dataDir) {
 
 const appOf = (transcriptPath) => /[\\/]\.gemini[\\/]([^\\/]+)[\\/]brain[\\/]/.exec(transcriptPath ?? '')?.[1];
 
-// Append-only `~/.gemini/sonar/sessions-index.jsonl` for conso-tokens project attribution (conversationId -> cwd):
-// { ts, source: 'antigravity', app?, conversationId, cwd, transcriptPath? }. Metadata only, never conversation content.
-// A line is added only when that conversation's cwd or transcript differs from its last line. Returns true if written.
+/**
+ * Append-only `~/.gemini/sonar/sessions-index.jsonl` for conso-tokens project attribution (conversationId -> cwd):
+ * { ts, source: 'antigravity', app?, conversationId, cwd, transcriptPath? }. Metadata only, never conversation content.
+ * A line is added only when that conversation's cwd or transcript differs from its last line.
+ * @param {{ conversationId?: string, cwd?: string, transcriptPath?: string } | undefined} entry index fields
+ * @param {string} dataDir sonar data directory
+ * @param {number} [now] current time, in ms
+ * @returns {boolean} true when a line was written
+ */
 export function appendSessionIndex(entry, dataDir, now = Date.now()) {
   if (!entry?.conversationId || !entry.cwd) return false;
   const file = path.join(dataDir, 'sessions-index.jsonl');
@@ -84,7 +106,11 @@ export function appendSessionIndex(entry, dataDir, now = Date.now()) {
   }) ?? false;
 }
 
-// Cross-platform transcript reader: reads full file up to 16 MiB, else last 3 MiB (dropping truncated first line).
+/**
+ * Cross-platform transcript reader: reads full file up to 16 MiB, else last 3 MiB (dropping truncated first line).
+ * @param {string | undefined} filePath transcript path
+ * @returns {{ text: string, truncated: boolean, mtimeMs: number } | undefined} text and metadata, undefined when unreadable
+ */
 export function readTranscriptFile(filePath) {
   if (!filePath) return undefined;
   try {
@@ -112,7 +138,11 @@ export function readTranscriptFile(filePath) {
   }
 }
 
-// A sub-agent has its own transcript: it starts with a system message and holds none from the user.
+/**
+ * A sub-agent has its own transcript: it starts with a system message and holds none from the user.
+ * @param {string} transcriptPath transcript file to inspect
+ * @returns {boolean} true when the transcript belongs to a sub-agent
+ */
 function isSubAgent(transcriptPath) {
   let fd;
   try {
@@ -127,7 +157,12 @@ function isSubAgent(transcriptPath) {
   }
 }
 
-// The conversation written last in these apps, sub-agents left out.
+/**
+ * The conversation written last in these apps, sub-agents left out.
+ * @param {string} [homeDir] home directory
+ * @param {string[]} [apps] app names to scan
+ * @returns {{ conversationId: string, transcriptPath: string, mtimeMs: number } | undefined} latest transcript, undefined when none
+ */
 function discoverLatestTranscript(homeDir = os.homedir(), apps = APPS) {
   const candidates = [];
   for (const root of apps.map((app) => path.join(homeDir, '.gemini', app, 'brain'))) {
@@ -152,8 +187,12 @@ function discoverLatestTranscript(homeDir = os.homedir(), apps = APPS) {
   return candidates.find((c) => !isSubAgent(c.transcriptPath));
 }
 
-// The conversation looked at last in Antigravity Desktop, which notes that date for each one, without the archived ones.
-// Undocumented file, so its absence is normal. It also holds the conversation's title: quoted text is dropped unread.
+/**
+ * The conversation looked at last in Antigravity Desktop, which notes that date for each one, without the archived ones.
+ * Undocumented file, so its absence is normal. It also holds the conversation's title: quoted text is dropped unread.
+ * @param {string} homeDir home directory
+ * @returns {{ conversationId: string, transcriptPath: string, mtimeMs: number } | undefined} last viewed conversation, undefined when none
+ */
 function lastViewedConversation(homeDir) {
   const viewed = [];
   for (const dir of DESKTOP.map((app) => path.join(homeDir, '.gemini', app, 'annotations'))) {
@@ -184,7 +223,13 @@ function lastViewedConversation(homeDir) {
   return undefined;
 }
 
-// The panel lives in Desktop and follows it. /sonar can also be typed in a terminal: the one in the folder it names, else the latest.
+/**
+ * The panel lives in Desktop and follows it. /sonar can also be typed in a terminal: the one in the folder it names, else the latest.
+ * @param {string} homeDir home directory
+ * @param {boolean} panel true when the panel is open in Desktop
+ * @param {Function} isInFolder predicate: does this conversation belong to the current folder
+ * @returns {{ conversationId: string, transcriptPath: string, mtimeMs: number } | undefined} the active conversation
+ */
 export function activeConversation(homeDir, panel, isInFolder) {
   const desktop = lastViewedConversation(homeDir) ?? discoverLatestTranscript(homeDir, DESKTOP);
   if (desktop && panel) return desktop;
@@ -194,7 +239,12 @@ export function activeConversation(homeDir, panel, isInFolder) {
   return desktop && !(terminal?.mtimeMs > desktop.mtimeMs) ? desktop : terminal;
 }
 
-// Finds a specific conversation's transcript across known Antigravity app directories.
+/**
+ * Finds a specific conversation's transcript across known Antigravity app directories.
+ * @param {string | undefined} sessionId conversation id
+ * @param {string} [homeDir] home directory
+ * @returns {string | undefined} transcript path, undefined when not found
+ */
 export function findTranscriptBySessionId(sessionId, homeDir = os.homedir()) {
   if (!sessionId || !/^[\w-]+$/.test(sessionId)) return undefined;
   const bases = ['antigravity-cli', 'antigravity', 'antigravity-ide'];
@@ -207,7 +257,13 @@ export function findTranscriptBySessionId(sessionId, homeDir = os.homedir()) {
   return undefined;
 }
 
-// An iterator: no transcript is opened once there are enough.
+/**
+ * Summaries of the latest sessions, as an iterator: no transcript is opened once there are enough.
+ * @param {object[]} sessions recorded sessions, newest first
+ * @param {boolean} terminal true for terminal sessions, false for desktop ones
+ * @param {number} max maximum number of sessions to return
+ * @returns {Iterator<object>} iterator of session summaries
+ */
 export function recentSessions(sessions, terminal, max) {
   return sessions.values()
     .filter((s) => (appOf(s.transcriptPath) === TERMINAL) === terminal && !isSubAgent(s.transcriptPath)).take(max)

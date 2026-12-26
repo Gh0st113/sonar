@@ -1,13 +1,22 @@
-// Dépôt et branche, d'après les sorties de git.
+// Repo and branch, from git output.
 
-// Nom court d'un dépôt : la fin de l'URL du remote, sinon le dernier dossier de la racine.
+/**
+ * Short name of a repo: the end of the remote URL, else the last folder of the root.
+ * @param {string | undefined} remote remote URL
+ * @param {string | undefined} root repo root path
+ * @returns {string | undefined} the short name, undefined if none
+ */
 export function repoNameOf(remote, root) {
   const source = (remote || root || '').replace(/[\\/]+$/, '').replace(/\.git$/i, '');
   const m = /([^/\\:]+)$/.exec(source);
   return m ? m[1] : undefined;
 }
 
-// Sortie de `git status --porcelain=v1 --branch` : branche (ou tête détachée) et nombre de fichiers touchés.
+/**
+ * Output of `git status --porcelain=v1 --branch`: branch (or detached head) and number of touched files.
+ * @param {string} output raw `git status` output
+ * @returns {{ branch?: string, detached?: boolean, changed: number } | undefined} parsed status, undefined if not a string
+ */
 export function parseGitStatus(output) {
   if (typeof output !== 'string') return undefined;
   const lines = output.split(/\r?\n/).filter(Boolean);
@@ -17,9 +26,14 @@ export function parseGitStatus(output) {
   return { branch, changed: lines.length };
 }
 
-// Nom de branche pour le pied : le dernier segment après « / », sans suffixe d'empreinte (« -79d924 » : au moins
-// 6 caractères hexadécimaux dont un chiffre, pour garder « new-facade »), 20 caractères
-// au plus, « … » compris : fix/cache-reprise-fiche → cache-reprise-fiche (entier).
+/**
+ * Branch name for the footer: the last segment after "/", without a fingerprint suffix ("-79d924": at least
+ * 6 hex chars including a digit, to keep "new-facade"), 20 chars at most, "…" included:
+ * fix/cache-reprise-fiche → cache-reprise-fiche (whole).
+ * @param {string | undefined} branch full branch name
+ * @param {number} [max] maximum length, "…" included
+ * @returns {string | undefined} the shortened name, undefined if not a usable string
+ */
 export function shortBranch(branch, max = 20) {
   if (typeof branch !== 'string' || !branch) return undefined;
   const end = branch.split('/').filter(Boolean).pop() ?? branch;

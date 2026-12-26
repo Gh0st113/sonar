@@ -1,34 +1,37 @@
-/** `keptAt` : heure (ms) d'un relevé gardé ressorti en session froide (un minimum) ; `readAt` : heure de lecture d'une
- * valeur exacte (vive, ou relevé plus récent d'une autre session) */
+/** `keptAt`: time (ms) of a kept reading taken out in a cold session (a minimum); `readAt`: read time of an exact
+ * value (live, or a more recent reading from another session) */
 export type SonarQuota = { kind: string; percentUsed: number; resetsAt?: string; keptAt?: number; readAt?: number }
 
+/** usage of the session: quotas, time (ms) of the measure, estimated cost in USD */
 export type SonarUsage = {
   quotas: SonarQuota[]
-  /** heure (ms) de la mesure */
+  /** time (ms) of the measure */
   at?: number
-  /** coût estimé de la session en USD (prix catalogue) */
+  /** estimated cost of the session in USD (catalog price) */
   cost?: number
 }
 
-/** dernière réponse du fil principal : heure, jetons lus / écrits / neufs du cache, modèle */
+/** last answer of the main thread: time, cache tokens read / written / fresh, model */
 export type SonarResponse = { at: number; read: number; written: number; fresh: number; model?: string; approx?: boolean }
 
+/** git repo of the session: name, branch, detached flag, number of changed entries */
 export type SonarRepo = { name: string; branch?: string; detached?: boolean; changed: number }
 
 declare module 'claude-code' {
+  /** plugin state, shared by plugin + key (each file declares its own atoms) */
   interface PluginState {
     sonar: {
       usage: SonarUsage | null
       cache: SonarResponse | null
       repo: SonarRepo | null
-      /** modèle en cours d'après le dernier changement de modèle */
+      /** current model according to the last model change */
       model: string | null
-      /** durée de vie du cache, déduite ou forcée */
+      /** cache lifetime, deduced or forced */
       ttl: '5m' | '1h' | null
-      /** bandeau choisi par /sonar ; null : l'option du plugin décide */
+      /** banner chosen by /sonar; null: the plugin option decides */
       banner: boolean | null
       hidden: boolean
-      /** compteur de redessin (minuterie) */
+      /** redraw counter (timer) */
       tick: number
     }
   }

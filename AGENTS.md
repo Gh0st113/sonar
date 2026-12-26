@@ -18,5 +18,10 @@ full behaviour, data sources and edge cases: `docs/details.md` / `docs/details.f
 - **Tests** (`plugin/test/`): `npm test` and `claude plugin test plugin` (CI runs both, `.github/workflows/tests.yml`); `claude plugin validate plugin`; `agy plugin validate plugin --strict`.
 - **Version**: `plugin/.claude-plugin/plugin.json` and `plugin/.antigravity-plugin/plugin.json`, nowhere else; a test checks that they match.
 - **Bilingual docs**: README, `plugin/README` and docs exist in English and French: change both together.
+- **Documentation comments**: follow the file type — JSDoc in `.mjs` (brace types: `@param {number} x`), TSDoc in `.ts`/`.tsx`
+  (no brace types, the signature carries them; short summary, longer explanations under `@remarks`). A technical doc comment on a
+  module-level declaration is a `/** */` block, exported or not; section banners, group comments and comments inside function
+  bodies stay `//`. Void functions get no `@returns`. Never write the sequence `*/` inside a `/** */` block: it closes the
+  comment early and breaks the loader parse.
 - **Workflow**: one branch and one pull request per change; one GitHub release per merged version.
 - **Public repository**: never commit personal data, local paths, tokens or logs.

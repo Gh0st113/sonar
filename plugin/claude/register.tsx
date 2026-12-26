@@ -1,13 +1,13 @@
 /// <reference path="./mjs.d.ts" />
-// Mod « sonar » : la status line du terminal, pour l'onglet Code de Claude Desktop.
-// N'ajoute aucun token : il lit les chiffres que le moteur a déjà (session.measure, turn.step) et git en local.
-// Ne répète pas ce que Claude Code affiche déjà (contexte, % des 5 h) : le pied ne garde que l'essentiel,
-// le bandeau (option) et le panneau de /sonar montrent le détail en jauges.
-// Rien de propre à un abonnement : un chiffre que le moteur n'a pas (quotas hors abonnement, coût) n'est pas affiché,
-// et seuils, langue, segments et branches protégées sont des options du plugin. Logique pure (testée) : ../core/.
+// "sonar" plugin: the terminal status line, for the Code tab of Claude Desktop.
+// Adds no token: it reads the figures the engine already has (session.measure, turn.step) and local git.
+// Does not repeat what Claude Code already shows (context, 5h %): the footer keeps only the essential,
+// the banner (option) and the /sonar panel show the detail as gauges.
+// Nothing subscription-specific: a figure the engine does not have (out-of-subscription quotas, cost) is not shown,
+// and thresholds, language, segments and protected branches are plugin options. Pure logic (tested): ../core/.
 //
-// Fichiers voisins : state.ts (réglages, textes, compte, petites lectures), session-cache.ts (journal de la session
-// ouverte avant le mod), draw.tsx (calcul de ce qui s'affiche et dessins).
+// Neighbor files: state.ts (settings, texts, account, small reads), session-cache.ts (log of the session opened
+// before the plugin), draw.tsx (what is displayed and the drawings).
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Hook, Register, SessionRateLimit, StreamHook, Timer } from 'claude-code'
 
@@ -22,41 +22,41 @@ import { KEPT_KEY, account, cfg, configure, homeFolder, isTtlForced, orUndefined
 import { restoreCache } from './session-cache.ts'
 import { block, currentFooter, currentGauges, drawBanner, isBannerOn, phrase, setBanner, svgOf } from './draw.tsx'
 
-// Plan du fichier : état (atoms, puis variables du module) → constantes → lectures (mesure, relevés) → git et
-// minuterie → notes de /sonar → gestionnaires nommés → register (événements du moteur).
+// File plan: state (atoms, then module variables) → constants → reads (measure, readings) → git and timer → /sonar
+// notes → named handlers → register (engine events).
 
-// ——— État ———
-// Deux mémoires : les atoms valent pour la session (une écriture redessine ce qui les lit) ; $.store garde entre les
-// sessions les clés 'bandeau' et 'ttl' (choix de /sonar) et 'releve' (KEPT_KEY). L'atom et la clé du store d'un
-// même choix (bannerChoice et 'bandeau', ttl) : l'atom est la valeur en cours, le store le choix à reprendre à la session suivante.
-// Le scan du chargeur ne suit pas les imports : chaque fichier qui lit ou écrit un atom le déclare avec les mêmes
-// plugin et clé (l'état est partagé par plugin + clé) ; draw.tsx et session-cache.ts ont les leurs.
+// ——— State ———
+// Two memories: atoms hold for the session (a write redraws what reads them); $.store keeps between sessions the keys
+// 'bandeau' and 'ttl' (/sonar choices) and 'releve' (KEPT_KEY). The atom and the store key of the same choice
+// (bannerChoice and 'bandeau', ttl): the atom is the current value, the store the choice to resume next session.
+// The loader scan does not follow imports: each file that reads or writes an atom declares it with the same plugin
+// and key (state is shared by plugin + key); draw.tsx and session-cache.ts have theirs.
 const usage = atom({ plugin: 'sonar', key: 'usage' } as const, null as SonarUsage | null)
 const cache = atom({ plugin: 'sonar', key: 'cache' } as const, null as SonarResponse | null)
 const repoState = atom({ plugin: 'sonar', key: 'repo' } as const, null as SonarRepo | null)
 const model = atom({ plugin: 'sonar', key: 'model' } as const, null as string | null)
 const ttl = atom({ plugin: 'sonar', key: 'ttl' } as const, null as '5m' | '1h' | null)
-// Bandeau choisi par /sonar (null : l'option du plugin décide).
+/** Banner chosen by /sonar (null: the plugin option decides). */
 const bannerChoice = atom({ plugin: 'sonar', key: 'banner' } as const, null as boolean | null)
 const hidden = atom({ plugin: 'sonar', key: 'hidden' } as const, false)
 const tick = atom({ plugin: 'sonar', key: 'tick' } as const, 0)
 
-// Variables du module : repartent de zéro à un rechargement (register et session.start sont rejoués).
-// `cfg` (réglages), `txt` (textes dans leur langue) et `account` (compte de la session) sont dans state.ts.
+// Module variables: start from zero on a reload (register and session.start are replayed).
+// `cfg` (settings), `txt` (texts in their language) and `account` (session account) are in state.ts.
 let timer: Timer | undefined
 let lastGitAt = 0
 let gitRunning = false
-// Journal des relevés de quota : chemin résolu une fois, dernier relevé connu, écritures à la file (jamais deux à la fois).
+// Quota readings log: path resolved once, last known reading, writes queued (never two at once).
 let logFilePath: string | undefined
 let lastKey = ''
 let pendingWrite: Promise<unknown> = Promise.resolve()
 
-// ——— Constantes ———
+// ——— Constants ———
 const PANE = 'sonar'
 const GIT_TIMEOUT_MS = 3000
 const GIT_INTERVAL_MS = 5000
 
-// ——— Lectures : mesure, relevés ———
+// ——— Reads: measure, readings ———
 
 function hostLocale(): string {
   try {
@@ -66,9 +66,15 @@ function hostLocale(): string {
   }
 }
 
-// Données partielles tolérées (passerelle, hôte qui omet un champ).
-// Le contexte n'est pas gardé : Claude Code l'affiche déjà.
-// `at` : heure de la mesure (une session silencieuse la compare au relevé gardé, issue #35).
+/**
+ * Builds the session usage from the engine's raw usage.
+ * @remarks
+ * Partial data tolerated (gateway, host that omits a field). Context is not kept: Claude Code already shows it.
+ * `at`: time of the measure (a silent session compares it to the kept reading, issue #35).
+ * @param u raw usage from the engine (rateLimits, cost)
+ * @param at time of the measure, in ms
+ * @returns the usage kept in the `usage` atom
+ */
 const toUsage = (u: { rateLimits?: SessionRateLimit[]; cost?: { usd: number } }, at?: number): SonarUsage => ({
   quotas: (u.rateLimits ?? []).map(q => ({ kind: q.kind, percentUsed: q.percentUsed, resetsAt: q.resetsAt })),
   cost: u.cost?.usd,
@@ -82,32 +88,42 @@ async function resolveLog($: EngineInterface): Promise<string | undefined> {
   return logFilePath
 }
 
-// Relevé de quota (option quotaLog) : une ligne ajoutée au journal quand un % ou une heure de remise change.
-// Jamais attendu par l'affichage ; erreurs avalées. Le fichier est relu juste avant d'écrire : deux sessions ouvertes
-// qui voient le même changement ne l'écrivent qu'une fois (sauf écritures à la même milliseconde, sans verrou possible).
-// `r` : le relevé de la mesure (session.measure le calcule une fois pour journaliser et garder).
 type Reading = NonNullable<ReturnType<typeof takeReading>>
+/**
+ * Quota reading (quotaLog option): one line appended to the log when a % or a reset time changes.
+ * @remarks
+ * Never awaited by the display; errors swallowed. The file is reread just before writing: two open sessions that
+ * see the same change write it only once (except writes in the same millisecond, no lock possible).
+ * @param $ engine interface
+ * @param r reading of the measure (session.measure computes it once to log and keep)
+ * @param now time of the measure, in ms
+ */
 function logReading($: EngineInterface, r: Reading, now: number) {
   if (cfg.log === null) return
-  // L'heure du relevé est celle de la mesure (`now`), pas celle où la file arrive à l'écriture.
+  // The reading's time is that of the measure (`now`), not when the queue reaches the write.
   pendingWrite = pendingWrite.then(async () => {
     if (readingKey(r) === lastKey) return
     const filePath = await resolveLog($)
     if (!filePath) return
     const change = updateLog((await $.fs.exists(filePath)) ? String(await $.fs.read(filePath)) : '', r)
-    // $.fs lit et écrit au plus 4 Mio : un journal plein part en archive à côté.
+    // $.fs reads and writes at most 4 MiB: a full log goes to an archive beside it.
     if (change?.archive !== undefined) await $.fs.write(archivePathOf(filePath, now), change.archive)
     if (change) await $.fs.write(filePath, change.text)
     lastKey = readingKey(r)
   }).catch(() => undefined)
 }
 
-// Le relevé vif est gardé dans le store (pour tous, journal ou non) : une session neuve le ressortira comme minimum tant
-// que le moteur n'a rien (quotas.mjs, keptQuotas). La valeur vive l'écrase toujours, même plus basse. Plusieurs
-// sessions : la dernière écriture gagne, sans verrou (au pire un relevé un peu plus vieux, affiché avec son âge).
-// Réécrit à chaque mesure, même chiffres : l'âge affiché est celui de la dernière lecture, pas du dernier changement.
-// Une session qui ne connaît pas son compte (terminal) n'écrase pas un relevé qui en porte un : il pourrait être d'un
-// autre compte, et la protection « autre compte » sauterait.
+/**
+ * The live reading is kept in the store (for everyone, log or not).
+ * @remarks
+ * A new session takes it out as a minimum while the engine has nothing (quotas.mjs, keptQuotas). The live value
+ * always overwrites it, even lower; several sessions: the last write wins, without a lock (at worst a slightly
+ * older reading, shown with its age). Rewritten at each measure, same figures: the shown age is that of the last
+ * read, not of the last change. A session that does not know its account (terminal) does not overwrite a reading
+ * that carries one: it could be from another account, and the "other account" protection would be skipped.
+ * @param $ engine interface
+ * @param r reading of the measure
+ */
 function keepReading($: EngineInterface, r: Reading) {
   void (async () => {
     if (!account) {
@@ -118,9 +134,12 @@ function keepReading($: EngineInterface, r: Reading) {
   })().catch(() => undefined)
 }
 
-// ——— Git et minuterie ———
+// ——— Git and timer ———
 
-// Git lancé hors du dessin, au plus toutes les 5 s ; en cas d'échec la dernière valeur reste.
+/**
+ * Git run outside the drawing, at most every 5 s; on failure the last value stays.
+ * @param $ engine interface
+ */
 async function refreshRepo($: EngineInterface) {
   if (!cfg.segments.includes('repo')) return
   const now = await $.clock.now()
@@ -138,16 +157,20 @@ async function refreshRepo($: EngineInterface) {
     if (r.exitCode !== 0) return
     const s = parseGitStatus(r.stdout)
     if (s) await update($, repoState, () => ({ name, branch: s.branch, detached: s.detached, changed: s.changed }))
-  } catch { /* git absent ou trop lent : on garde la dernière valeur */ } finally {
+  } catch { /* git absent or too slow: keep the last value */ } finally {
     gitRunning = false
   }
 }
 
-// Git en fond : inutile tant que la session ne s'affiche que sur le bureau, panneau fermé (la branche n'y est pas au pied).
+/**
+ * Git in background: useless while the session shows only on the desktop, panel closed (the branch is not in the
+ * footer there).
+ * @param $ engine interface
+ */
 async function maintainRepo($: EngineInterface) {
   const unneeded = await orUndefined(async () =>
     (await $.session.surfaces()).every(s => s === 'desktop') && !(await $.ui.panes()).some(p => p.id === PANE))
-  // Oubliée plutôt que périmée : le panneau ne doit pas montrer la branche d'il y a des heures.
+  // Forgotten rather than stale: the panel must not show the branch from hours ago.
   if (unneeded) await update($, repoState, () => null)
   else await refreshRepo($)
 }
@@ -162,18 +185,22 @@ function startTimer($: EngineInterface) {
   })
 }
 
-// ——— Notes de /sonar ———
+// ——— /sonar notes ———
 
-// Sous le détail (panneau ou réponse de /sonar) : bandeau ou non, durée du cache, fichier des relevés.
+/**
+ * Under the detail (panel or /sonar answer): banner or not, cache lifetime, readings file.
+ * @param $ engine interface
+ * @returns the notes text
+ */
 async function notes($: EngineInterface) {
   const state = txt.state(await isBannerOn($), (await read($, ttl)) ?? undefined, await isTtlForced($))
   return cfg.log === null ? state : `${state}\n${txt.log(await resolveLog($).catch(() => undefined))}`
 }
 
-// ——— Gestionnaires nommés ———
-// Les trois longs gestionnaires ont leur fonction, appelée dans on() plus bas. Leurs paramètres reprennent le type
-// que le moteur attend pour l'événement (Hook, StreamHook), pour que l'appel dans on() reste vérifié. Le scan du
-// chargeur refuse $ dans un paramètre rest : d'où des paramètres nommés, indexés dans le type du gestionnaire.
+// ——— Named handlers ———
+// The three long handlers have their own function, called in on() below. Their parameters take the type the engine
+// expects for the event (Hook, StreamHook), so the call in on() stays checked. The loader scan refuses $ in a rest
+// parameter: hence named parameters, indexed in the handler's type.
 type StartHook = Hook<'session.start'>
 type TurnHook = StreamHook<'turn.step'>
 type RunHook = Hook<'command.run'>
@@ -186,8 +213,8 @@ async function onSessionStart(
 ) {
   const r = await next(e)
   try {
-    // Linux, macOS en terminal : la langue est dans LC_ALL / LC_MESSAGES / LANG, Intl y répond en-US (hostLanguage).
-    // Une variable refusée ou absente ne doit rien casser, que le moteur lève l'erreur tout de suite ou par la promesse.
+    // Linux, macOS on terminal: the language is in LC_ALL / LC_MESSAGES / LANG, Intl answers en-US there (hostLanguage).
+    // A refused or absent variable must break nothing, whether the engine throws right away or through the promise.
     const system = systemLocale(
       await orUndefined(() => $.env.get('LC_ALL')),
       await orUndefined(() => $.env.get('LC_MESSAGES')),
@@ -196,14 +223,13 @@ async function onSessionStart(
     const intl = hostLocale()
     const language = hostLanguage(intl, system)
     if (language !== intl) configure(options, language)
-    // Le menu ne propose pas de sous-commandes : `argumentHint` les rappelle en gris après le nom.
+    // The menu offers no subcommands: `argumentHint` recalls them in grey after the name.
     await $.command.register({
       name: 'sonar',
       description: cfg.language === 'fr' ? 'Sonar : détail complet, bandeau, durée du cache, masquer / afficher' : 'Sonar: full detail, banner, cache lifetime, hide / show',
       argumentHint: cfg.language === 'fr' ? '[bandeau | bandeau off | ttl [5m|1h|auto] | masquer | afficher]' : '[banner | banner off | ttl [5m|1h|auto] | hide | show]',
     })
-    // Le choix de /sonar bandeau, gardé d'une session à l'autre. L'emplacement des versions d'avant la 0.8.0 n'est plus
-    // lu depuis la 0.9.0 : sans choix gardé, l'option du plugin décide.
+    // The /sonar banner choice, kept from one session to the next: without a kept choice, the plugin option decides.
     const kept = await orUndefined(() => $.store.get('bandeau'))
     await update($, bannerChoice, () => (typeof kept === 'boolean' ? kept : null))
     const keptTtl = await orUndefined(() => $.store.get('ttl'))
@@ -220,28 +246,34 @@ async function onSessionStart(
     await update($, usage, () => null)
     const u = await $.session.usage().catch(() => undefined)
     if (u) {
-      // Quotas de la dernière réponse de la session (peut-être d'il y a des heures), pas une mesure neuve : sans heure,
-      // ni gardés ni journalisés, ils cèdent à tout relevé valide du store (freshQuotas).
+      // Quotas of the session's last answer (maybe from hours ago), not a new measure: without a time, neither kept
+      // nor logged, they yield to any valid reading of the store (freshQuotas).
       const m = toUsage(u)
       await update($, usage, () => m)
     }
     startTimer($)
-    // Lecture du journal de la session à côté : elle ne retarde pas le démarrage.
+    // Reading the session log alongside: it does not delay startup.
     void restoreCache($).catch(() => undefined)
     await maintainRepo($)
-  } catch { /* le sonar ne bloque jamais le démarrage */ }
+  } catch { /* sonar never blocks startup */ }
   return r
 }
 
-// Chaque requête du fil principal : ce qu'elle a lu / écrit dans le cache. Les sous-agents ont leur propre cache.
+/**
+ * Each request of the main thread: what it read / wrote in the cache. Subagents have their own cache.
+ * @param $ engine interface
+ * @param e turn step event
+ * @param next next handler in the chain
+ * @returns the model's response
+ */
 async function* onTurnStep($: Parameters<TurnHook>[0], e: Parameters<TurnHook>[1], next: Parameters<TurnHook>[2]) {
-  // Rien avant `next` ne doit pouvoir échouer : c'est la requête du modèle qui passe ici.
+  // Nothing before `next` may fail: it is the model's request that passes here.
   const start = await $.clock.now().catch(() => undefined)
   const r = yield* next(e)
   try {
     if (e.agentId === undefined && r.usage && r.usage.model !== '<synthetic>') {
       const before = await read($, cache)
-      // Le cache est lu / prolongé à l'envoi de la requête : c'est de là que court sa durée de vie.
+      // The cache is read / extended at the request's send: that is where its lifetime runs from.
       const after: SonarResponse = {
         at: start ?? await $.clock.now(),
         read: r.usage.cache_read_input_tokens,
@@ -249,7 +281,7 @@ async function* onTurnStep($: Parameters<TurnHook>[0], e: Parameters<TurnHook>[1
         fresh: r.usage.input_tokens,
         model: r.usage.model,
       }
-      // Seule la 1re requête d'un tour suit un vrai silence : c'est elle qui renseigne sur la durée de vie.
+      // Only the 1st request of a turn follows a real silence: it is the one that tells about the lifetime.
       if (e.index === 0 && start !== undefined && !(await isTtlForced($))) {
         const inferred = inferTtl(before ?? undefined, after)
         if (inferred) await update($, ttl, () => inferred)
@@ -257,7 +289,7 @@ async function* onTurnStep($: Parameters<TurnHook>[0], e: Parameters<TurnHook>[1
       await update($, cache, () => after)
       await update($, model, () => r.usage!.model)
     }
-  } catch { /* idem */ }
+  } catch { /* same */ }
   return r
 }
 
@@ -265,17 +297,17 @@ async function onCommandRun($: Parameters<RunHook>[0], e: Parameters<RunHook>[1]
   const c = parseCommand(e.args)
   if (c.error !== undefined) return { text: `${txt.unknown(c.error)}\n${txt.help}` }
   if (c.help) {
-    // Le détail complet va dans le panneau ; s'il ne peut pas s'ouvrir, il est écrit ici, une ligne par élément.
+    // The full detail goes to the panel; if it cannot open, it is written here, one line per element.
     const opened = await $.ui.open({ id: PANE, title: 'Sonar' }).then(r => r.isPlaced, () => false)
-    // Le panneau se complète quand git a répondu ; une réponse en texte, elle, l'attend.
+    // The panel fills in when git has answered; a text answer, for its part, waits for it.
     const git = refreshRepo($).catch(() => undefined)
     if (!opened) await git
     const detail = opened ? '' : toText(await currentGauges($), '\n') || txt.empty
     return { text: `${detail ? `${detail}\n` : ''}${await notes($)}\n${txt.help}` }
   }
-  // parseCommand rend `banner` en booléen : true pour « bandeau » ou « bandeau on », false pour « bandeau off ».
+  // parseCommand returns `banner` as a boolean: true for "bandeau" or "bandeau on", false for "bandeau off".
   if (c.banner !== undefined) {
-    // Une écriture refusée : rien ne change à l'écran (comme le bouton ×), ni dans la réponse.
+    // A refused write: nothing changes on screen (like the × button), nor in the answer.
     try {
       await setBanner($, c.banner)
     } catch {
@@ -283,7 +315,7 @@ async function onCommandRun($: Parameters<RunHook>[0], e: Parameters<RunHook>[1]
     }
     return { text: c.banner ? txt.bannerAdded : txt.bannerRemoved }
   }
-  // Forcée seulement si c'est la durée gardée : une autre session a pu en garder une depuis.
+  // Forced only if it is the kept lifetime: another session may have kept one since.
   if (c.showTtl) return { text: await read($, ttl).then(async t => txt.ttlState(t ?? undefined, t === (await orUndefined(() => $.store.get('ttl'))))) }
   if (c.ttl) {
     try {
@@ -303,8 +335,14 @@ async function onCommandRun($: Parameters<RunHook>[0], e: Parameters<RunHook>[1]
   return { text: c.hidden ? txt.nowHidden : txt.nowShown }
 }
 
-// ——— Événements du moteur ———
+// ——— Engine events ———
 
+/**
+ * Plugin entry point: settings and texts, then the engine event handlers (session, measure, turn, model switch,
+ * compaction, /sonar command, drawings).
+ * @param on registers an engine event handler
+ * @param options plugin options given by the host
+ */
 export const register: Register = (on, options) => {
   configure(options, hostLocale())
 
@@ -315,14 +353,14 @@ export const register: Register = (on, options) => {
       const now = await $.clock.now()
       const m = toUsage(e, now)
       await update($, usage, () => m)
-      // Un relevé par mesure, daté de la mesure : la session ne prend jamais son propre relevé pour un plus récent
-      // (freshQuotas). Sans quota (hors abonnement), rien à journaliser ni à garder.
+      // One reading per measure, dated of the measure: the session never takes its own reading for a more recent one
+      // (freshQuotas). Without quota (out of subscription), nothing to log nor keep.
       const r = takeReading(m.quotas, now)
       if (r) {
         logReading($, r, now)
         keepReading($, r)
       }
-    } catch { /* idem */ }
+    } catch { /* same */ }
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -331,29 +369,29 @@ export const register: Register = (on, options) => {
   on('turn.complete', async ($, e, next) => {
     const r = await next(e)
     if (e.agentId === undefined) {
-      // git peut prendre jusqu'à 3 s : on ne fait pas attendre la fin du tour.
+      // git can take up to 3 s: we do not make the end of the turn wait.
       void maintainRepo($).catch(() => undefined)
     }
     return r
   }).catch(($, e, next) => next(e))
 
-  // Changement de modèle : le moteur dit lui-même la durée de vie du cache.
+  // Model change: the engine itself says the cache lifetime.
   on('classic.PostModelSwitch', async ($, e, next) => {
     try {
       await update($, model, () => e.to_model)
       if (!(await isTtlForced($))) await update($, ttl, () => e.cache_ttl)
-    } catch { /* idem */ }
+    } catch { /* same */ }
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // Après une compaction, l'ancien cache ne sert plus : la prochaine réponse le réécrit.
+  // After a compaction, the old cache is no longer useful: the next answer rewrites it.
   on('classic.PostCompact', async ($, e, next) => {
     await update($, cache, () => null).catch(() => undefined)
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // Fin de conversation (/clear, reprise d'une autre, sortie) : plus de contexte ni de cache.
-  // Après un /clear aucun session.start ne suit : la prochaine mesure remplira de nouveau.
+  // End of conversation (/clear, resume of another, exit): no more context nor cache.
+  // After a /clear no session.start follows: the next measure will fill again.
   on('session.end', async ($, e, next) => {
     await update($, cache, () => null).catch(() => undefined)
     await update($, usage, () => null).catch(() => undefined)
@@ -364,17 +402,17 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'sonar' }, onCommandRun)
 
-  // ——— Dessins ———
-  // Chaque dessin lit `tick` : la minuterie le fait avancer, ce qui redessine comptes à rebours et cache.
+  // ——— Drawings ———
+  // Each drawing reads `tick`: the timer advances it, which redraws countdowns and cache.
 
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
-    // Le pied, toujours là et court (view.mjs, footerItems) : cas normal « 🔥 2,40 $ », et « · ⎇ master » hors du bureau.
+    // The footer, always there and short (view.mjs, footerItems): normal case "🔥 2,40 $", and "· ⎇ master" off the desktop.
     if (await read($, hidden)) return next(e)
     await read($, tick)
     const footer = await currentFooter($, e.surface === 'desktop')
     if (footer.length === 0) return next(e)
-    // L'appli de bureau ne dessine pas les `modes` ajoutés (essai du 27/10) : on y dessine notre propre arbre,
-    // les modes natifs devant, joints comme le moteur le fait.
+    // The desktop app does not draw added `modes`: we draw our own tree there, native modes first, joined like the
+    // engine does.
     if (e.surface === 'desktop') {
       const u = $.ui.resolve(e)
       const { Text } = u
@@ -384,23 +422,23 @@ export const register: Register = (on, options) => {
     return next({ ...e, props: { ...e.props, modes: [...e.props.modes, toText(footer, SEP_FOOTER)] } })
   }).catch(($, e, next) => next(e))
 
-  // Bandeau : seulement s'il est activé ; sinon la zone reste au moteur, sans cadre vide.
+  // Banner: only if enabled; otherwise the zone stays with the engine, without an empty frame.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey || !(await isBannerOn($)) || (await read($, hidden))) return next(e)
     await read($, tick)
     const view = await drawBanner($, e)
     if (!view) return next(e)
     const { Box } = $.ui.resolve(e)
-    // Les autres mods de la zone (la ligne 🐋 de baleine…) sont dessinés par next : sans lui, sonar les effaçait (07/11).
-    // Une erreur plus bas ne doit pas emporter les jauges.
+    // The other mods of the zone (the 🐋 whale line…) are drawn by next: without it, sonar erased them.
+    // An error further down must not carry the gauges away.
     let below = null
     try {
       below = await next(e)
-    } catch { /* les jauges restent */ }
+    } catch { /* the gauges stay */ }
     return <Box flexDirection="column">{view}{below ?? null}</Box>
   }).catch(($, e, next) => next(e))
 
-  // Panneau ouvert par /sonar : tout le détail, jauges comprises sur le bureau ; fermé par sa croix.
+  // Panel opened by /sonar: all the detail, gauges included on the desktop; closed by its cross.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     await read($, tick)
     const js = await currentGauges($)

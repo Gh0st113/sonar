@@ -12,20 +12,31 @@ import { isSince, steady } from './usage.mjs';
 
 const WINDOWS = ['five_hour', 'seven_day'];
 
-// A quota log with no change gets one line per pool at this interval, to show that sonar was measuring.
+/** A quota log with no change gets one line per pool at this interval, to show that sonar was measuring. */
 const PRESENCE_MS = 15 * 60_000;
 
-// Resolves the default Antigravity quota log path (quota-log.jsonl in sonar's data folder, ~/.gemini/sonar),
-// while honoring an explicit custom quotaLogPath via quota-log.mjs resolveLogPath(). An unsafe path left in config.json
-// (older version, hand edit) falls back to the default.
+/**
+ * Resolves the default Antigravity quota log path (quota-log.jsonl in sonar's data folder, ~/.gemini/sonar),
+ * while honoring an explicit custom quotaLogPath via quota-log.mjs resolveLogPath(). An unsafe path left in
+ * config.json (older version, hand edit) falls back to the default.
+ * @param {string | undefined} option configured quotaLogPath
+ * @param {string} homeDir home directory
+ * @param {string} dataDir sonar data directory
+ * @returns {string} absolute quota log path
+ */
 export function resolveAgyQuotaLogPath(option, homeDir, dataDir) {
   const o = String(option ?? '').trim();
   if (!o || !isSafeLogPath(o)) return `${String(dataDir).replace(/\\/g, '/').replace(/\/+$/, '')}/quota-log.jsonl`;
   return resolveLogPath(o, needsHome(o) ? homeDir : undefined);
 }
 
-// One reading per quota pool (`gemini`, `3p`, …), tagged `source` + `pool` so a consumer (conso-tokens) never mixes two
-// independent pools into one weekly series: { ts, source: 'antigravity', pool, five_hour?, seven_day? }.
+/**
+ * One reading per quota pool (`gemini`, `3p`, …), tagged `source` + `pool` so a consumer (conso-tokens) never mixes
+ * two independent pools into one weekly series: { ts, source: 'antigravity', pool, five_hour?, seven_day? }.
+ * @param {Array<object> | undefined} groups quota groups ({ id, quotas })
+ * @param {number} now current time, in ms
+ * @returns {object[]} one reading per pool
+ */
 export function poolReadings(groups, now) {
   return (Array.isArray(groups) ? groups : []).flatMap((g) => {
     const r = takeReading(g?.quotas, now);
@@ -33,8 +44,12 @@ export function poolReadings(groups, now) {
   });
 }
 
-// True for an empty text or a quota log (Antigravity's or Claude's): its first or last line is a reading. Anything else
-// belongs to another program. A line cut by an interrupted write is known by its start.
+/**
+ * True for an empty text or a quota log (Antigravity's or Claude's): its first or last line is a reading. Anything
+ * else belongs to another program. A line cut by an interrupted write is known by its start.
+ * @param {string | undefined} text file contents
+ * @returns {boolean} true when the text is empty or looks like a quota log
+ */
 function isQuotaLogText(text) {
   const lines = String(text ?? '').replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim());
   const isReading = (l) => {
@@ -48,8 +63,15 @@ function isQuotaLogText(text) {
   return lines.length === 0 || isReading(lines[0]) || isReading(lines.at(-1));
 }
 
-// What the log says last of each pool, read from the end: when it was measured (`at`), the last figure of each
-// window and the lines that hold them. Presence lines only count for `at`; a line dated after `now` (clock set back) is ignored.
+/**
+ * What the log says last of each pool, read from the end: when it was measured (`at`), the last figure of each
+ * window and the lines that hold them. Presence lines only count for `at`; a line dated after `now` (clock set back)
+ * is ignored.
+ * @param {string[]} lines log lines
+ * @param {number} now current time, in ms
+ * @param {Function} [enough] stop scanning when this returns true for the pools map
+ * @returns {Map<string, object>} per-pool last measurement, figures and lines
+ */
 function lastOfPools(lines, now, enough = () => false) {
   const pools = new Map();
   for (let i = lines.length - 1; i >= 0 && !enough(pools); i--) {
@@ -71,10 +93,17 @@ function lastOfPools(lines, now, enough = () => false) {
   return pools;
 }
 
-// Like the Claude mod's updateLog(), per pool: a reading is appended when one of its windows changed since that pool's last
-// figure (more than a dip), or, marked `presence`, when nothing changed for PRESENCE_MS. One measured before the pool's
-// last line, or dated in the future, is dropped. Past MAX_LOG_SIZE the old text goes to `archive` and the log restarts with the last figures of every
-// pool, so each keeps a baseline. undefined when there is nothing to add.
+/**
+ * Like the Claude plugin's updateLog(), per pool: a reading is appended when one of its windows changed since that
+ * pool's last figure (more than a dip), or, marked `presence`, when nothing changed for PRESENCE_MS. One measured
+ * before the pool's last line, or dated in the future, is dropped. Past MAX_LOG_SIZE the old text goes to `archive`
+ * and the log restarts with the last figures of every pool, so each keeps a baseline. undefined when there is
+ * nothing to add.
+ * @param {string | undefined} text current log text
+ * @param {object[]} readings new readings to append
+ * @param {number} [now] current time, in ms
+ * @returns {{ text: string, appended?: string, archive?: string } | undefined} updated log, undefined when nothing to add
+ */
 export function updateLogPools(text, readings, now = Date.now()) {
   const t = String(text ?? '');
   const lines = t.split(/\r?\n/);
@@ -103,16 +132,26 @@ export function updateLogPools(text, readings, now = Date.now()) {
   return { archive: t, text: join([...base, ...added]) };
 }
 
-// The text of the quota log ('' when the file does not exist yet), or undefined when sonar must not write there:
-// unreadable, or another program's file.
+/**
+ * The text of the quota log ('' when the file does not exist yet), or undefined when sonar must not write there:
+ * unreadable, or another program's file.
+ * @param {string} logPath quota log path
+ * @returns {string | undefined} log text, undefined when sonar must not write there
+ */
 export function readQuotaLogText(logPath) {
   const text = readTextFile(logPath);
   if (text === undefined) return fs.existsSync(logPath) ? undefined : '';
   return isQuotaLogText(text) ? text : undefined;
 }
 
-// Keeps one reading per quota pool in state.json (`cachedReadings[pool]`): the fallback of a cold session (`≥`), and the way
-// the CLI status line shares its figures with the panel. A newer one is never replaced.
+/**
+ * Keeps one reading per quota pool in state.json (`cachedReadings[pool]`): the fallback of a cold session (`≥`),
+ * and the way the CLI status line shares its figures with the panel. A newer one is never replaced.
+ * @param {Array<object>} groups quota groups
+ * @param {number} now current time, in ms
+ * @param {string} [dataDir] sonar data directory
+ * @returns {object[]} the readings of these groups
+ */
 export function keepReadings(groups, now, dataDir = getDataDir()) {
   const readings = poolReadings(groups, now);
   const newer = (st) => readings.filter((r) => !isSince(Date.parse(own(st.cachedReadings, r.pool)?.ts ?? ''), now));
@@ -124,8 +163,17 @@ export function keepReadings(groups, now, dataDir = getDataDir()) {
   return readings;
 }
 
-// Records a measurement made at `now` (`agy usage`, never the status line, which does not say when its figures were
-// measured): the readings kept above and, when `quotaLog: true`, `quota-log.jsonl` (see updateLogPools).
+/**
+ * Records a measurement made at `now` (`agy usage`, never the status line, which does not say when its figures were
+ * measured): the readings kept above and, when `quotaLog: true`, `quota-log.jsonl` (see updateLogPools).
+ * @param {Array<object>} groups quota groups
+ * @param {number} now measurement time, in ms
+ * @param {object} rawConfig raw user config
+ * @param {string} [dataDir] sonar data directory
+ * @param {string} [homeDir] home directory
+ * @returns {object | undefined} outcome ({ readings, logPath, written }, or { readings } alone when the log is off),
+ * undefined when there are no readings
+ */
 export function persistQuotaReadings(groups, now, rawConfig, dataDir = getDataDir(), homeDir = os.homedir()) {
   const readings = poolReadings(groups, now);
   if (readings.length === 0) return undefined;
@@ -166,7 +214,15 @@ function appendReadings(logPath, readings, now) {
   }
 }
 
-// Reads the last N entries of one pool from quota-log.jsonl for sparkline/history display in the UI.
+/**
+ * Reads the last N entries of one pool from quota-log.jsonl for sparkline/history display in the UI.
+ * @param {object} rawConfig raw user config
+ * @param {number} [limit] maximum number of entries
+ * @param {string} [homeDir] home directory
+ * @param {string} [pool] pool to filter on, all pools when undefined
+ * @param {string} [dataDir] sonar data directory
+ * @returns {{ enabled: boolean, path: string | undefined, entries: object[] }} log status and last entries
+ */
 export function readQuotaLogHistory(rawConfig, limit = 40, homeDir = os.homedir(), pool = undefined, dataDir = getDataDir()) {
   const cfg = readConfig(rawConfig, detectHostLocale());
   if (cfg.log === null) return { enabled: false, path: undefined, entries: [] };

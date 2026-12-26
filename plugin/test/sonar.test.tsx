@@ -3,15 +3,15 @@ import type { TestBody } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 type Engine = Parameters<TestBody>[0]
-// Le moteur estampille `origin` et `presentation` d'une vraie commande ; le test n'en a pas besoin.
+// The engine stamps `origin` and `presentation` on a real command; the test does not need them.
 const runSonar = async ($: Engine, args: string) => ((await $.command.run({ command: 'sonar', args } as never)) as { text?: string }).text ?? ''
 
 const H = 3_600_000
 const T0 = Date.parse('2026-10-27T12:00:00Z')
-// Les textes attendus sont en français ; un test plus bas vérifie l'anglais.
+// Expected texts are in French; a test below checks English.
 const FR = { options: { language: 'fr', clock: '24h' } }
 const iso = (ms: number) => new Date(ms).toISOString()
-// Symboles de l'ancien affichage : plus aucun dans le détail de /sonar (le pied, lui, garde 🔥 ❄️ ❔ ⎇ et « · »).
+// Symbols of the old display: none left in the /sonar detail (the footer keeps 🔥 ❄️ ❔ ⎇ and « · »).
 const SYMBOLS = /[⚠🔥❄❔⎇●→≈↺·]/u
 
 const QUOTAS = [
@@ -25,8 +25,8 @@ const BANNER = {
   plugin: 'sonar', component: 'AbovePrompt',
   props: { hasSurvey: false, isWorking: false, maxRows: 4, bodyColumns: 120, scroll: { offset: 0, bodyRows: 4 }, view: {} },
 } as const
-// Chaque <rect> d'une jauge : largeur (en % ou en px) et couleur. Tous partent de 0, sans masque : un rectangle décalé
-// (`x=`) ou masqué (`mask=`) porte `unexpected`, ce qui fait échouer la comparaison.
+// Each gauge <rect>: width (% or px) and color. All start at 0, no mask: a shifted (`x=`) or masked (`mask=`)
+// rectangle carries `unexpected`, which fails the comparison.
 const rects = (s: string) => [...s.matchAll(/<rect ([^>]*)\/>/g)].map(([, a]) => {
   const n = (k: string) => Number((new RegExp(`(?:^| )${k}="([\\d.]+)%?"`).exec(a!) ?? [])[1] ?? 0)
   return { w: n('width'), fill: /fill="([^"]+)"/.exec(a!)?.[1], ...(/(?:^| )x=|mask=/.test(a!) ? { unexpected: true } : {}) }
@@ -37,28 +37,28 @@ const PANE = {
   props: { title: 'Sonar', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
 } as const
 
-// Le « moteur » sous le mod : ce que le test répond à ses appels, et le dessin par défaut de chaque composant.
-// `pane` : ce que répond $.ui.open (placé ou non).
-// `tail` : ce que répond `tail -c` (Linux, macOS) ; absent, tail est introuvable (Windows). `argvTail` : son dernier appel.
-// `surfaces` : où la session s'affiche (bureau et terminal par défaut). `gitRuns` : nombre de `git status`. `openPanes` : ce que répond $.ui.panes.
-// `gitSlow` : git répond après 20 ms. `gitBroken` : git tombe en panne en cours de test.
-// `store` : ce que le store du mod contient déjà (choix d'une version d'avant). `statusCalls` : appels à $.ui.status.
+// The engine under the plugin: what the test answers to its calls, and each component's default drawing.
+// `pane`: what $.ui.open answers (placed or not).
+// `tail`: what `tail -c` answers (Linux, macOS); absent, tail is not found (Windows). `argvTail`: its last call.
+// `surfaces`: where the session shows (desktop and terminal by default). `gitRuns`: number of `git status`. `openPanes`: what $.ui.panes answers.
+// `gitSlow`: git answers after 20 ms. `gitBroken`: git fails mid-test.
+// `store`: what the plugin's store already holds (a choice from an older version). `statusCalls`: calls to $.ui.status.
 let argvTail: string[] = []
 let statusCalls = 0
 let gitRuns = 0
 let gitBroken = false
 let openPanes: { id: string }[] = []
-// `ownStore` : pas de store simulé, le test branche le sien.
+// `ownStore`: no mocked store, the test plugs in its own.
 function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo'; pane?: boolean; tail?: string; store?: Record<string, unknown>; ownStore?: boolean; surfaces?: ('desktop' | 'terminal')[] | 'failing'; gitSlow?: boolean } = {}) {
   const clock = mock.clock(on, { now: T0 })
-  // Remis à zéro : un appel d'un test précédent ne doit pas passer pour celui du test en cours.
+  // Reset between tests: a call from a previous test must not pass for the current one.
   argvTail = []
   statusCalls = 0
   gitRuns = 0
   openPanes = []
   gitBroken = false
   on('session.surfaces', () => {
-    if (opts.surfaces === 'failing') throw new Error('inconnu de ce moteur')
+    if (opts.surfaces === 'failing') throw new Error('unknown to this engine')
     return { value: opts.surfaces ?? ['terminal', 'desktop'] }
   })
   on('ui.panes' as never, (() => ({ value: openPanes })) as never)
@@ -70,12 +70,12 @@ function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo';
   on('process.run', async (_, e) => {
     if (e.argv[0] === 'tail') {
       argvTail = [...e.argv]
-      if (opts.tail === undefined) throw new Error('tail introuvable')
+      if (opts.tail === undefined) throw new Error('tail not found')
       return { value: { exitCode: 0, stdout: opts.tail, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     gitRuns++
     if (opts.gitSlow) await new Promise(r => setTimeout(r, 20))
-    if (opts.git === 'failing' || gitBroken) throw new Error('git introuvable')
+    if (opts.git === 'failing' || gitBroken) throw new Error('git not found')
     const head = opts.git === 'main' ? '## main...origin/main' : '## feat/x...origin/feat/x'
     return { value: { exitCode: 0, stdout: `${head}\n M a.js\n?? b.js\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -94,12 +94,12 @@ function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo';
     const { Text } = $.ui.resolve(e)
     if (e.component === 'SessionMode') return <Text>{(e.props as { modes: string[] }).modes.join(' & ') || '(rien)'}</Text>
     if (e.component === 'PromptHint') return <Text>{(e.props as { hint: string }).hint}</Text>
-    return <Text>(moteur)</Text>
+    return <Text>(engine)</Text>
   })
   return clock
 }
 
-// Store du mod visible du test (avec `ownStore`) : ce que le mod y écrit, et ce qu'une autre session y mettrait.
+// The plugin's store as the test sees it (with `ownStore`): what the plugin writes, and what another session would put there.
 function visibleStore(on: On, initial: Record<string, unknown> = {}) {
   const store: Record<string, unknown> = { ...initial }
   on('store.get' as never, ((_: unknown, e: { key: string }) => ({ value: store[e.key] })) as never)
@@ -119,7 +119,7 @@ async function startSession($: Engine) {
   await $.session.measure(USAGE)
 }
 
-// Texte du pied tel qu'il s'affiche ; vide quand le pied du moteur de test ne montre rien (« (rien) »).
+// Footer text as displayed; empty when the test engine's footer shows nothing (« (rien) »).
 async function footer($: Engine, surface: 'terminal' | 'desktop', modes: string[] = []) {
   const ui = await $.ui.mount({ ...FOOTER, props: { modes }, surface })
   const t = (await ui.find({ type: 'Text' }))?.text ?? ''
@@ -127,27 +127,27 @@ async function footer($: Engine, surface: 'terminal' | 'desktop', modes: string[
   return t === '(rien)' ? '' : t
 }
 
-test('pied (défaut) : cas normal = coût, et la branche hors du bureau (l’appli l’y montre), ni semaine, ni contexte, ni % des 5 h', FR, async ($, on) => {
+test('footer (default): normal case = cost, and the branch off desktop (the app shows it there), no week, no context, no 5 h %', FR, async ($, on) => {
   mockEngine(on)
   await startSession($)
   expect(await footer($, 'terminal')).toBe('1,23 $ · ⎇ x')
   expect(await footer($, 'desktop')).toBe('1,23 $')
-  // Sur le bureau, notre dessin remplace celui du moteur : un mode natif reste devant.
+  // On desktop, our drawing replaces the engine's: a native mode stays in front.
   expect(await footer($, 'desktop', ['focus'])).toBe('focus & 1,23 $')
 })
 
-test('branche protégée : jamais au pied du bureau, en orange dans le panneau ; les limites (5 h, semaine) jamais au pied, même en alerte', FR, async ($, on) => {
+test('protected branch: never in the desktop footer, orange in the panel; limits (5 h, week) never in the footer, even on alert', FR, async ($, on) => {
   mockEngine(on, { git: 'main' })
   await startSession($)
   const quiet = await $.ui.mount({ ...FOOTER, surface: 'desktop' })
   expect((await quiet.find({ type: 'Text' }))?.text).toBe('1,23 $')
-  // Rien d'orange au pied quand tout va bien.
+  // Nothing orange in the footer when all is well.
   expect((await quiet.findAll({ type: 'Text' })).map(t => t.props.color).filter(Boolean)).toEqual([])
   await quiet.unmount()
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await pane.find({ type: 'Text', text: /^main$/ }))?.props.color).toBe('warning')
   await pane.unmount()
-  // 5 h : 3 h écoulées sur 5, 80 % utilisés = 20 points d'avance ; semaine à 95 % : ni l'une ni l'autre au pied.
+  // 5 h: 3 h elapsed of 5, 80 % used = 20 points ahead; week at 95 %: neither one in the footer.
   await $.session.measure({ ...USAGE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 80 }, { ...QUOTAS[1]!, percentUsed: 95 }] })
   expect(await footer($, 'terminal')).toBe('1,23 $ · ⎇ main')
   const ui = await $.ui.mount({ ...FOOTER, surface: 'desktop' })
@@ -157,7 +157,7 @@ test('branche protégée : jamais au pied du bureau, en orange dans le panneau ;
   expect(await runSonar($, '')).toContain('Semaine 95 %')
 })
 
-test('/sonar : le panneau s’ouvre (jauges sur le bureau, texte sur le terminal) ; sinon le détail en texte', FR, async ($, on) => {
+test('/sonar: the panel opens (gauges on desktop, text on terminal); otherwise the detail as text', FR, async ($, on) => {
   mockEngine(on, { pane: true })
   await startSession($)
   const r = await runSonar($, '')
@@ -174,7 +174,7 @@ test('/sonar : le panneau s’ouvre (jauges sur le bureau, texte sur le terminal
   await terminal.unmount()
 })
 
-test('/sonar sans panneau placé : une ligne par élément, sans contexte ni anciens symboles', FR, async ($, on) => {
+test('/sonar with no placed panel: one line per element, no context or old symbols', FR, async ($, on) => {
   mockEngine(on)
   await startSession($)
   const r = await runSonar($, '')
@@ -187,7 +187,7 @@ test('/sonar sans panneau placé : une ligne par élément, sans contexte ni anc
   expect(r).not.toMatch(SYMBOLS)
 })
 
-test('jauge du cache chaud : orange sanguin, bleue sur les 20 derniers % de sa durée de vie ; froid, piste vide', FR, async ($, on) => {
+test('warm cache gauge: blood orange, blue over the last 20 % of its lifetime; cold, empty track', FR, async ($, on) => {
   const clock = mockEngine(on)
   on('turn.step', async function* (_, e) {
     return {
@@ -196,32 +196,32 @@ test('jauge du cache chaud : orange sanguin, bleue sur les 20 derniers % de sa d
     }
   })
   await startSession($)
-  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', messageCount: 3 })) { /* rien */ }
+  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', messageCount: 3 })) { /* nothing */ }
   await runSonar($, 'bandeau')
   const bar = async () => {
     const ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
     const s = (await ui.findAll({ type: 'Svg' } as never) as { props?: { source?: string; alt?: string } }[]).map(x => x.props ?? {}).find(x => x.alt?.startsWith('Cache'))
     const text = (await ui.find({ type: 'Text', text: /^(chaud|froid)$/ }))?.props.color
     await ui.unmount()
-    // Au terminal, sans hex : la clé de thème la plus proche de la même couleur.
+    // On terminal, no hex: the nearest theme key for the same color.
     const term = await $.ui.mount({ ...BANNER, surface: 'terminal' })
     const theme = (await term.find({ type: 'Text', text: /^(chaud|froid)$/ }))?.props.color
     await term.unmount()
     return { text, theme, bar: rects(s?.source ?? '').slice(1) }
   }
-  // Durée de vie encore inconnue : 5 min au moins. 3 min plus tard, 40 % restent : orange sanguin, « chaud » aussi
-  // (au terminal, « claude », l'orange rouille).
+  // Lifetime still unknown: at least 5 min. 3 min later, 40 % left: blood orange, « chaud » too
+  // (on terminal, « claude », the rusty orange).
   await clock.advance(3 * 60_000)
   expect(await bar()).toEqual({ text: '#d9480f', theme: 'claude', bar: [{ w: 40, fill: '#d9480f' }] })
-  // 4 min 30 : 10 % restent, sous le seuil des 20 % : bleu, « bientôt froid » (au terminal, « suggestion »).
+  // 4 min 30: 10 % left, under the 20 % threshold: blue, « bientôt froid » (on terminal, « suggestion »).
   await clock.advance(90_000)
   expect(await bar()).toEqual({ text: '#5b8def', theme: 'suggestion', bar: [{ w: 10, fill: '#5b8def' }] })
-  // Au-delà, le cache n'est plus chaud : plus de barre colorée, « froid » garde la couleur du thème.
+  // Beyond that, the cache is no longer warm: no colored bar, « froid » keeps the theme color.
   await clock.advance(H)
   expect(await bar()).toEqual({ text: 'warning', theme: 'warning', bar: [] })
 })
 
-test('cache : la réponse du fil principal compte, celle d’un sous-agent non ; froid après 1 h, alors au pied', FR, async ($, on) => {
+test('cache: the main-thread answer counts, a sub-agent one does not; cold after 1 h, then in the footer', FR, async ($, on) => {
   const clock = mockEngine(on)
   on('turn.step', async function* (_, e) {
     return {
@@ -233,28 +233,28 @@ test('cache : la réponse du fil principal compte, celle d’un sous-agent non ;
     }
   })
   await startSession($)
-  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', messageCount: 3 })) { /* rien */ }
-  for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'claude-haiku-5-5', messageCount: 1, agentId: 'a1' })) { /* rien */ }
-  // Cache chaud : 🔥 devant le coût ; le détail (durée de vie encore inconnue : « au moins ») dans /sonar.
+  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', messageCount: 3 })) { /* nothing */ }
+  for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'claude-haiku-5-5', messageCount: 1, agentId: 'a1' })) { /* nothing */ }
+  // Warm cache: 🔥 before the cost; the detail (lifetime still unknown: « au moins ») in /sonar.
   expect(await footer($, 'desktop')).toBe('🔥 1,23 $')
   expect(await runSonar($, '')).toMatch(/Cache chaud \(92 % relu, au moins jusqu'à \d\d:\d\d\)/)
   await clock.advance(H + 60_000)
-  // Froid : ❄️, en orange.
+  // Cold: ❄️, in orange.
   expect(await footer($, 'desktop')).toBe('❄️ 1,23 $')
   expect(await footer($, 'terminal')).toBe('❄️ 1,23 $ · ⎇ x')
   const ui = await $.ui.mount({ ...FOOTER, surface: 'desktop' })
-  // Le cadre, puis la valeur, seule à porter la couleur.
+  // The frame, then the value: only the value carries the color.
   expect((await ui.findAll({ type: 'Text', text: /^❄️ 1,23 \$$/ })).map(t => t.props.color).filter(Boolean)).toEqual(['warning'])
   await ui.unmount()
   expect(await runSonar($, '')).toContain('Cache froid')
-  // Bandeau actif : le cache y passe, le pied garde le reste sans l'icône ; retiré, l'icône revient.
+  // Banner active: the cache moves there, the footer keeps the rest without the icon; removed, the icon returns.
   expect(await runSonar($, 'bandeau')).toBe('Bandeau affiché : quotas et cache au-dessus de la saisie, le reste au pied.')
   expect(await footer($, 'desktop')).toBe('1,23 $')
   expect(await footer($, 'terminal')).toBe('1,23 $ · ⎇ x')
   const above = await $.ui.mount({ ...BANNER, surface: 'terminal' })
   expect((await above.find({ type: 'Text', text: /^Limite 5 h/ }))?.text).toMatch(/ {3}Cache froid$/)
   await above.unmount()
-  // Sur le bureau, la jauge du cache (sans temps écoulé) a la hauteur des quotas, chacune dans sa colonne.
+  // On desktop, the cache gauge (no elapsed time) has the height of the quotas, each in its own column.
   const desktop = await $.ui.mount({ ...BANNER, surface: 'desktop' })
   const svgs = (await desktop.findAll({ type: 'Svg' } as never) as { props?: { source?: string; height?: number; alt?: string } }[]).map(s => s.props ?? {})
   const columns = (await desktop.findAll({ type: 'Box' }) as { props: { width?: unknown } }[]).filter(b => b.props.width === '30%')
@@ -267,7 +267,7 @@ test('cache : la réponse du fil principal compte, celle d’un sous-agent non ;
   expect(await footer($, 'desktop')).toBe('❄️ 1,23 $')
 })
 
-// Journal local d'une session, tel que Claude Code l'écrit : une ligne JSON par événement.
+// Local log of a session, as Claude Code writes it: one JSON line per event.
 const SESSION = 'c0ffee00-1111-2222-3333-444455556666'
 const PROJECTS = 'C:/Users/moi/.claude/projects'
 const responseJsonl = (a: number) => [
@@ -278,15 +278,15 @@ const responseJsonl = (a: number) => [
   }),
 ].join('\n') + '\n'
 
-// Le dossier des projets : un sous-dossier par projet, le journal de la session dans l'un d'eux.
+// The projects folder: one subfolder per project, the session log in one of them.
 function projects(on: On, rawFiles: Record<string, string>, rawSizes: Record<string, number> = {}, cwd?: string) {
-  // Sous Windows, le moteur rend « /home/moi/… » absolu sur le lecteur courant (« C:\home\moi\… ») : le test Linux
-  // échouait sous Windows (07/11). Les chemins se comparent donc sans lettre de lecteur, des deux côtés.
+  // On Windows the engine makes « /home/moi/… » absolute on the current drive (« C:\home\moi\… »): the Linux test
+  // failed on Windows. Paths are therefore compared without a drive letter, on both sides.
   const p = (x: string) => key(x).replace(/^[A-Za-z]:/, '')
   const withoutDrive = <T,>(o: Record<string, T>) => {
     const r = Object.fromEntries(Object.entries(o).map(([k, v]) => [p(k), v]))
-    // Deux chemins qui ne diffèrent que par le lecteur (C:/x, D:/x) se confondraient : refusé plutôt qu'écrasé.
-    if (Object.keys(r).length !== Object.keys(o).length) throw new Error('projets() : deux chemins ne diffèrent que par le lecteur')
+    // Two paths differing only by drive (C:/x, D:/x) would collide: refused rather than overwritten.
+    if (Object.keys(r).length !== Object.keys(o).length) throw new Error('projects(): two paths differ only by the drive letter')
     return r
   }
   const files = withoutDrive(rawFiles)
@@ -294,7 +294,7 @@ function projects(on: On, rawFiles: Record<string, string>, rawSizes: Record<str
   const seen = { list: 0 }
   on('session.id', () => ({ value: SESSION }))
   on('session.cwd', () => {
-    if (cwd === undefined) throw new Error('inconnu')
+    if (cwd === undefined) throw new Error('unknown')
     return { value: cwd }
   })
   on('fs.list', (_, e) => {
@@ -316,7 +316,7 @@ function projects(on: On, rawFiles: Record<string, string>, rawSizes: Record<str
   return seen
 }
 
-test('session ouverte avant le mod : l’état du cache vient de son journal, sans attendre un message', FR, async ($, on) => {
+test('session opened before the plugin: the cache state comes from its log, without waiting for a message', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, { USERPROFILE: 'C:\\Users\\moi' })
   projects(on, {
@@ -325,14 +325,14 @@ test('session ouverte avant le mod : l’état du cache vient de son journal, sa
   })
   await startSession($)
   await waitFor()
-  // Réponse d'il y a 10 min qui a écrit sur 1 h : chaud, durée déduite du journal.
+  // An answer from 10 min ago that wrote for 1 h: warm, lifetime deduced from the log.
   const r = await runSonar($, '')
   expect(r).toMatch(/Cache chaud \(90 % relu, jusqu'à \d\d:\d\d\)/)
   expect(r).toContain('durée du cache 1h')
   expect(await footer($, 'desktop')).toBe('🔥 1,23 $')
 })
 
-test('session ouverte avant le mod : le dossier déduit du dossier courant, sans parcourir projects/', FR, async ($, on) => {
+test('session opened before the plugin: the folder deduced from the current folder, without scanning projects/', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, { USERPROFILE: 'C:\\Users\\moi' })
   const seen = projects(on, { [`${PROJECTS}/C--Code-projet-a/${SESSION}.jsonl`]: responseJsonl(T0 - 10 * 60_000) }, {}, 'C:\\Code\\projet-a')
@@ -342,7 +342,7 @@ test('session ouverte avant le mod : le dossier déduit du dossier courant, sans
   expect(seen.list).toBe(0)
 })
 
-test('session ouverte avant le mod : journal de plus de 4 Mio non lu, rien ne casse', FR, async ($, on) => {
+test('session opened before the plugin: log over 4 MiB not read, nothing breaks', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, { USERPROFILE: 'C:\\Users\\moi' })
   const f = `${PROJECTS}/C--Code-projet-a/${SESSION}.jsonl`
@@ -353,8 +353,8 @@ test('session ouverte avant le mod : journal de plus de 4 Mio non lu, rien ne ca
   expect(await footer($, 'desktop')).toBe('1,23 $')
 })
 
-test('journal de plus de 4 Mio, Linux / macOS : sa fin lue par tail, état complet (taux et durée)', FR, async ($, on) => {
-  // tail coupe au milieu d'une ligne : la première, illisible, est ignorée.
+test('log over 4 MiB, Linux / macOS: its end read by tail, full state (rate and lifetime)', FR, async ($, on) => {
+  // tail cuts mid-line: the first, unreadable, is ignored.
   mockEngine(on, { git: 'no-repo', tail: `"tronquée","usage":{}}\n${responseJsonl(T0 - 10 * 60_000)}` })
   mock.env(on, { HOME: '/home/moi' })
   const f = `/home/moi/.claude/projects/-home-moi-projet/${SESSION}.jsonl`
@@ -367,12 +367,12 @@ test('journal de plus de 4 Mio, Linux / macOS : sa fin lue par tail, état compl
   expect(argvTail).toEqual(['tail', '-c', String(3 * 1024 * 1024), '--', f])
 })
 
-// Claude Desktop : fiche de la session, au chemin que donnent ses variables.
+// Claude Desktop: session record, at the path its variables give.
 const APP_ENV = { USERPROFILE: 'C:\\Users\\moi', LOCALAPPDATA: 'C:\\Users\\moi\\AppData\\Local', CLAUDE_CODE_ACCOUNT_UUID: 'compte-1', CLAUDE_CODE_ORGANIZATION_UUID: 'org-1', CLAUDE_CODE_HOST_SESSION_ID: 'local_abc' }
 const RECORD_PATH = 'C:/Users/moi/AppData/Local/Claude-Data/claude_x1/claude-code-sessions/compte-1/org-1/local_abc.json'
 const record = (cli: string, t: number) => JSON.stringify({ sessionId: 'local_abc', cliSessionId: cli, model: 'opus', completedTurns: 2, lastActivityAt: t })
 
-test('journal de plus de 4 Mio : l’heure vient de la fiche de Claude Desktop (froid après 1 h, sans taux)', FR, async ($, on) => {
+test('log over 4 MiB: the time comes from the Claude Desktop record (cold after 1 h, no rate)', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, APP_ENV)
   const f = `${PROJECTS}/C--Code-projet-a/${SESSION}.jsonl`
@@ -382,8 +382,8 @@ test('journal de plus de 4 Mio : l’heure vient de la fiche de Claude Desktop (
   expect(await footer($, 'desktop')).toBe('❄️ 1,23 $')
 })
 
-// Sans les variables de l'appli (test « plus de 4 Mio » plus haut) : rien, comme avant.
-test('fiche de Claude Desktop seule (journal introuvable), il y a 10 min : incertain, sans taux', FR, async ($, on) => {
+// Without the app's variables (the "log over 4 MiB not read" test above): nothing, as before.
+test('Claude Desktop record only (log not found), 10 min ago: uncertain, no rate', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, APP_ENV)
   projects(on, { [`${PROJECTS}/C--autre/x.jsonl`]: '', [RECORD_PATH]: record(SESSION, T0 - 10 * 60_000) })
@@ -393,7 +393,7 @@ test('fiche de Claude Desktop seule (journal introuvable), il y a 10 min : incer
   expect(await runSonar($, '')).not.toMatch(/relu/)
 })
 
-test('journal de plus de 4 Mio dont la fin ne contient aucune réponse : repli sur la fiche de Claude Desktop', FR, async ($, on) => {
+test('log over 4 MiB whose end holds no answer: fallback to the Claude Desktop record', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo', tail: '{"type":"user"}\n' })
   mock.env(on, APP_ENV)
   const f = `${PROJECTS}/C--Code-projet-a/${SESSION}.jsonl`
@@ -403,9 +403,9 @@ test('journal de plus de 4 Mio dont la fin ne contient aucune réponse : repli s
   expect(await footer($, 'desktop')).toBe('❔ 1,23 $')
 })
 
-// Le repli sur la fiche ne vaut que pour un journal trop gros ou introuvable : un petit journal lu en entier, sans réponse,
-// dit qu'il n'y a encore rien (la fiche, plus vague, ne le contredit pas).
-test('petit journal sans aucune réponse : pas de repli sur la fiche de Claude Desktop', FR, async ($, on) => {
+// The record fallback only holds for a log too big or not found: a small log read in full, with no answer,
+// says there is still nothing (the record, vaguer, does not contradict it).
+test('small log with no answer: no fallback to the Claude Desktop record', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, APP_ENV)
   const f = `${PROJECTS}/C--Code-projet-a/${SESSION}.jsonl`
@@ -415,7 +415,7 @@ test('petit journal sans aucune réponse : pas de repli sur la fiche de Claude D
   expect(await footer($, 'desktop')).toBe('1,23 $')
 })
 
-test('fiche de Claude Desktop d’une autre session : rien', FR, async ($, on) => {
+test('Claude Desktop record of another session: nothing', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, APP_ENV)
   projects(on, { [`${PROJECTS}/C--autre/x.jsonl`]: '', [RECORD_PATH]: record('autre-session', T0 - 10 * 60_000) })
@@ -424,47 +424,47 @@ test('fiche de Claude Desktop d’une autre session : rien', FR, async ($, on) =
   expect(await footer($, 'desktop')).toBe('1,23 $')
 })
 
-test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal, le pied garde le reste ; masquer puis afficher, bandeau off', FR, async ($, on) => {
+test('/sonar bandeau: quotas as gauges on desktop, one line on terminal, the footer keeps the rest; masquer then afficher, bandeau off', FR, async ($, on) => {
   mockEngine(on)
   await startSession($)
-  // Semaine très en avance : alerte.
+  // Week far ahead: alert.
   await $.session.measure({ ...USAGE, rateLimits: [QUOTAS[0]!, { ...QUOTAS[1]!, percentUsed: 90 }] })
   await runSonar($, 'bandeau')
   const desktop = await $.ui.mount({ ...BANNER, surface: 'desktop' })
   expect((await desktop.find({ type: 'Text', text: /^Semaine/ }))?.text).toMatch(/^Semaine 90 % \(.+\)$/)
-  // Une couleur par jauge, la même pour la valeur et le bout de la barre : rouge en alerte, vert pour un quota à l'heure.
+  // One color per gauge, the same for the value and the bar end: red on alert, green for an on-time quota.
   expect((await desktop.find({ type: 'Text', text: /^90 %$/ }))?.props.color).toBe('#e5484d')
   expect((await desktop.find({ type: 'Text', text: /^23 %$/ }))?.props.color).toBe('#3fa66b')
   const svg = await desktop.find({ type: 'Svg' } as never) as { props?: { source?: string } } | undefined
   expect(svg?.props?.source).toMatch(/^<svg [^>]*>.*<\/svg>$/)
-  // Une barre par quota : bleue de 0 jusqu'où usage et temps concordent, puis colorée jusqu'au plus avancé des deux, verte
-  // quand le temps est devant (5 h : 23 % pour 60 % écoulé), orange quand l'usage est devant, rouge en alerte (semaine :
-  // 90 % pour 57,1 %). Après la piste, la couleur va de 0 au bout et le bleu par-dessus : la jonction reste nette.
+  // One bar per quota: blue from 0 to where usage and time agree, then colored up to the further of the two, green
+  // when time is ahead (5 h: 23 % for 60 % elapsed), orange when usage is ahead, red on alert (week: 90 % for 57.1 %).
+  // Past the track, the color runs from 0 to the end with the blue on top: the junction stays clean.
   const svgs = (await desktop.findAll({ type: 'Svg' } as never) as { props?: { source?: string; height?: number; width?: number } }[]).map(s => s.props ?? {})
   expect(svgs).toHaveLength(2)
   const [v5h, vWeek] = [svgs[0]!.source ?? '', svgs[1]!.source ?? '']
   expect(rects(v5h).slice(1)).toEqual([{ w: 60, fill: '#3fa66b' }, { w: 23, fill: '#5b8def' }])
   expect(rects(vWeek).slice(1)).toEqual([{ w: 90, fill: '#e5484d' }, { w: 57.1, fill: '#5b8def' }])
   for (const s of [v5h, vWeek]) expect(s).not.toMatch(/mask|#d4a017/)
-  // Largeur : celle de la colonne (pas de `width` : le dessin, en %, est borné par la place) ; une seule hauteur.
+  // Width: the column's (no `width`: the drawing, in %, is bounded by the space); a single height.
   for (const s of svgs) {
     expect([s.width, s.height]).toEqual([undefined, 8])
     expect(s.source).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="2000" height="8">/)
     expect(s.source).not.toContain('viewBox')
   }
-  // Un texte qui passe à la ligne ne décale pas sa barre : chaque barre est posée en bas de sa colonne, les colonnes d'une
-  // rangée ont la même hauteur (vu le 28/11 : « semaine … remise dim. » sur deux lignes poussait sa barre plus bas).
+  // A text that wraps does not shift its bar: each bar sits at the bottom of its column, the columns of a
+  // row share the same height (a two-line « semaine … remise dim. » used to push its bar lower).
   const boxes = await desktop.findAll({ type: 'Box' }) as { props: { width?: unknown; flexGrow?: unknown; minWidth?: unknown; justifyContent?: unknown; alignItems?: unknown; flexWrap?: unknown } }[]
   const columns = boxes.filter(b => b.props.width === '30%')
   expect(columns.map(b => [b.props.flexGrow, b.props.minWidth, b.props.justifyContent])).toEqual([[1, 24, 'space-between'], [1, 24, 'space-between']])
   expect(boxes.find(b => b.props.flexWrap === 'wrap')?.props.alignItems).toBe('stretch')
-  // Un seul bouton : la croix de fermeture (test dédié plus bas).
+  // A single button: the close cross (dedicated test below).
   expect(await desktop.findAll({ type: 'Button' })).toHaveLength(1)
-  // Branche et coût sont au pied, plus dans le bandeau.
+  // Branch and cost are in the footer, no longer in the banner.
   expect(await desktop.find({ type: 'Text', text: /branche|coût|1,23/ })).toBeUndefined()
   await desktop.unmount()
   expect(await footer($, 'desktop')).toBe('1,23 $')
-  // Usage devant sans alerte (5 h : 65 % pour 60 % écoulé, sous les seuils) : orange, jamais rouge ni vert.
+  // Usage ahead without alert (5 h: 65 % for 60 % elapsed, under the thresholds): orange, never red or green.
   await $.session.measure({ ...USAGE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 65 }, QUOTAS[1]!] })
   const ahead = await $.ui.mount({ ...BANNER, surface: 'desktop' })
   const s5h = ((await ahead.findAll({ type: 'Svg' } as never))[0] as { props?: { source?: string } }).props?.source ?? ''
@@ -473,11 +473,11 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   expect(s5h).not.toMatch(/#3fa66b|#e5484d/)
   expect(rects(s5h).slice(1)).toEqual([{ w: 65, fill: '#e0913a' }, { w: 60, fill: '#5b8def' }])
   await ahead.unmount()
-  // Au terminal, l'orange de l'avance devient « warning ».
+  // On terminal, the ahead orange becomes « warning ».
   const aheadTerm = await $.ui.mount({ ...BANNER, surface: 'terminal' })
   expect((await aheadTerm.find({ type: 'Text', text: /^65 %$/ }))?.props.color).toBe('warning')
   await aheadTerm.unmount()
-  // Niveau « attention » (72 % pour 60 %) : orange, texte et barre ; plus de jaune.
+  // « attention » level (72 % for 60 %): orange, text and bar; no more yellow.
   await $.session.measure({ ...USAGE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 72 }, QUOTAS[1]!] })
   const warn = await $.ui.mount({ ...BANNER, surface: 'desktop' })
   const sWarn = ((await warn.findAll({ type: 'Svg' } as never))[0] as { props?: { source?: string } }).props?.source ?? ''
@@ -485,8 +485,8 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   await warn.unmount()
   expect(sWarn).toContain('#e0913a')
   expect(sWarn).not.toContain('#d4a017')
-  // Les seuils absolus l'emportent sur le rythme, même quand le bout de la barre est de la marge (longueurs inchangées) :
-  // 92 % pour 96 % écoulé, rouge ; semaine 70 % pour 85,7 % écoulé, orange.
+  // Absolute thresholds beat the pace, even when the bar end is in the margin (lengths unchanged):
+  // 92 % for 96 % elapsed, red; week 70 % for 85.7 % elapsed, orange.
   await $.session.measure({ ...USAGE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 92, resetsAt: iso(T0 + 0.2 * H) }, { ...QUOTAS[1]!, percentUsed: 70, resetsAt: iso(T0 + 24 * H) }] })
   const spare = await $.ui.mount({ ...BANNER, surface: 'desktop' })
   const [sSpare, sWeek70] = (await spare.findAll({ type: 'Svg' } as never) as { props?: { source?: string } }[]).map(s => s.props?.source ?? '')
@@ -498,13 +498,13 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   await $.session.measure({ ...USAGE, rateLimits: [QUOTAS[0]!, { ...QUOTAS[1]!, percentUsed: 90 }] })
   const terminal = await $.ui.mount({ ...BANNER, surface: 'terminal' })
   expect((await terminal.find({ type: 'Text', text: /^Limite 5 h/ }))?.text).toMatch(/^Limite 5 h 23 % \(reset \d\d:\d\d\) {3}Semaine 90 % \(.+\)$/)
-  // Au terminal, les clés de thème les plus proches : vert « success », rouge « error ».
+  // On terminal, the nearest theme keys: green « success », red « error ».
   expect((await terminal.find({ type: 'Text', text: /^23 %$/ }))?.props.color).toBe('success')
   expect((await terminal.find({ type: 'Text', text: /^90 %$/ }))?.props.color).toBe('error')
   expect(await terminal.find({ type: 'Svg' } as never)).toBeUndefined()
   await terminal.unmount()
   expect(await footer($, 'terminal')).toBe('1,23 $ · ⎇ x')
-  // Masquer cache le bandeau et le pied ; afficher remet les deux.
+  // masquer hides the banner and the footer; afficher brings both back.
   await runSonar($, 'masquer')
   const cache = await $.ui.mount({ ...BANNER, surface: 'desktop' })
   expect(await cache.find({ type: 'Text', text: /Semaine/ })).toBeUndefined()
@@ -515,10 +515,10 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   expect(await wasReset.find({ type: 'Text', text: /Semaine/ })).toBeDefined()
   await wasReset.unmount()
   expect(await footer($, 'desktop')).toBe('1,23 $')
-  // Bandeau retiré : la zone revient au moteur, le pied reste ; « bandeau » pendant un masquage réaffiche tout.
+  // Banner removed: the zone returns to the engine, the footer stays; « bandeau » during a hiding shows everything again.
   await runSonar($, 'bandeau off')
   const removed = await $.ui.mount({ ...BANNER, surface: 'desktop' })
-  expect((await removed.find({ type: 'Text' }))?.text).toBe('(moteur)')
+  expect((await removed.find({ type: 'Text' }))?.text).toBe('(engine)')
   await removed.unmount()
   expect(await footer($, 'desktop')).toBe('1,23 $')
   await runSonar($, 'masquer')
@@ -529,7 +529,7 @@ test('/sonar bandeau : quotas en jauges sur le bureau, une ligne sur le terminal
   await restored.unmount()
 })
 
-test('pied, indice, ligne : plus des choix de /sonar (aide affichée) ; ligne d’aide et ligne d’état restent au moteur', FR, async ($, on) => {
+test('pied, indice, ligne: no longer /sonar choices (help shown); help line and status line stay with the engine', FR, async ($, on) => {
   mockEngine(on)
   await startSession($)
   for (const word of ['pied', 'indice', 'ligne', 'hint', 'status', 'bandeau oui']) {
@@ -545,17 +545,17 @@ test('pied, indice, ligne : plus des choix de /sonar (aide affichée) ; ligne d�
   expect(statusCalls).toBe(0)
 })
 
-// 0.9.0 : l'emplacement gardé par les versions d'avant la 0.8.0 n'est plus lu (annoncé dans la release v0.9.0).
-test('ancien emplacement « bandeau » d’avant la 0.8.0 : plus lu, pied seul', FR, async ($, on) => {
+// The location saved by older versions is no longer read.
+test('old « bandeau » location: no longer read, footer only', FR, async ($, on) => {
   mockEngine(on, { store: { emplacement: 'bandeau' } })
   await startSession($)
   const ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text' }))?.text).toBe('(moteur)')
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('(engine)')
   await ui.unmount()
   expect(await runSonar($, '')).toContain('Sonar : pied, ')
 })
 
-test('ancien emplacement « indice » avec l’option bandeau : l’option décide, bandeau actif', { options: { ...FR.options, banner: true } }, async ($, on) => {
+test('old « indice » location with the banner option: the option decides, banner active', { options: { ...FR.options, banner: true } }, async ($, on) => {
   mockEngine(on, { store: { emplacement: 'indice' } })
   await startSession($)
   const ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
@@ -563,14 +563,14 @@ test('ancien emplacement « indice » avec l’option bandeau : l’option déci
   await ui.unmount()
 })
 
-test('git en panne ou hors dépôt : pas de branche, le reste s’affiche', FR, async ($, on) => {
+test('git failing or outside a repo: no branch, the rest shows', FR, async ($, on) => {
   mockEngine(on, { git: 'failing' })
   await startSession($)
   expect(await footer($, 'desktop')).toBe('1,23 $')
   expect(await runSonar($, '')).not.toMatch(/^branche /m)
 })
 
-test('bandeau : rien de sonar tant qu’il n’est pas activé (ni image ni cadre), les autres mods gardés', FR, async ($, on) => {
+test('banner: nothing from sonar until it is activated (no image, no frame), other mods kept', FR, async ($, on) => {
   mockEngine(on)
   await startSession($)
   const view = async () => {
@@ -580,27 +580,27 @@ test('bandeau : rien de sonar tant qu’il n’est pas activé (ni image ni cadr
     await ui.unmount()
     return { svgs: svgs.length, text }
   }
-  // Par défaut (pied seul) : le bandeau est celui du moteur, tel quel (« (moteur) » ici, la ligne 🐋 de baleine
-  // en vrai). Avant la 0.7.0, une image invisible pour l'extension Windows y restait et laissait un cadre vide.
-  expect(await view()).toEqual({ svgs: 0, text: '(moteur)' })
-  // Bandeau affiché : les jauges, puis les autres mods ; sonar masqué : le moteur seul.
+  // By default (footer only): the banner is the engine's, as is (« (engine) » here, the 🐋 whale line
+  // in real life). An invisible image for the Windows extension used to stay there and leave an empty frame.
+  expect(await view()).toEqual({ svgs: 0, text: '(engine)' })
+  // Banner shown: the gauges, then the other mods; sonar hidden: the engine alone.
   await runSonar($, 'bandeau')
   const shown = await view()
   expect(shown.text).toMatch(/^Limite 5 h/)
   expect(shown.svgs).toBeGreaterThan(0)
   await runSonar($, 'masquer')
-  expect(await view()).toEqual({ svgs: 0, text: '(moteur)' })
-  // Masqué, le pied ne porte rien de sonar non plus : un mode natif, le dessin du moteur.
+  expect(await view()).toEqual({ svgs: 0, text: '(engine)' })
+  // Hidden, the footer carries nothing from sonar either: a native mode, the engine's drawing.
   expect(await footer($, 'desktop', ['focus'])).toBe('focus')
-  // Terminal : pas de jauge dessinée ; le bandeau de sonar garde aussi les autres mods.
+  // Terminal: no drawn gauge; sonar's banner also keeps the other mods.
   await runSonar($, 'afficher')
   const terminal = await $.ui.mount({ ...BANNER, surface: 'terminal' })
   expect(await terminal.find({ type: 'Svg' } as never)).toBeUndefined()
-  expect((await terminal.find({ type: 'Text', text: /moteur/ }))?.text).toBe('(moteur)')
+  expect((await terminal.find({ type: 'Text', text: /engine/ }))?.text).toBe('(engine)')
   await terminal.unmount()
 })
 
-// Un tour, puis la minuterie : les deux moments où git tourne en fond.
+// One turn, then the timer: the two moments when git runs in the background.
 async function turnAndMinute($: Engine, clock: ReturnType<typeof mockEngine>) {
   const before = gitRuns
   await clock.advance(5_000)
@@ -611,7 +611,7 @@ async function turnAndMinute($: Engine, clock: ReturnType<typeof mockEngine>) {
   return { runTurn, minute: gitRuns - before - runTurn }
 }
 
-test('git en fond : jamais sur le bureau seul, panneau fermé ; tant que le panneau est ouvert, oui', FR, async ($, on) => {
+test('git in background: never on desktop only with the panel closed; while the panel is open, yes', FR, async ($, on) => {
   const clock = mockEngine(on, { surfaces: ['desktop'], pane: true })
   await startSession($)
   expect(await turnAndMinute($, clock)).toEqual({ runTurn: 0, minute: 0 })
@@ -623,13 +623,13 @@ test('git en fond : jamais sur le bureau seul, panneau fermé ; tant que le pann
   expect(await ui.find({ type: 'Text', text: /projet-a, 2 modifiés/ })).toBeDefined()
   await ui.unmount()
   expect(await turnAndMinute($, clock)).toEqual({ runTurn: 1, minute: 1 })
-  // La croix du panneau.
+  // The panel's cross.
   openPanes = []
   expect(await turnAndMinute($, clock)).toEqual({ runTurn: 0, minute: 0 })
 })
 
-for (const [where, surfaces] of [['au terminal seul', ['terminal']], ['au terminal et sur le bureau', ['terminal', 'desktop']], ['si le moteur ne dit pas où', 'failing']] as const) {
-  test(`git en fond : comme avant ${where}`, FR, async ($, on) => {
+for (const [where, surfaces] of [['terminal only', ['terminal']], ['terminal and desktop', ['terminal', 'desktop']], ['if the engine does not say where', 'failing']] as const) {
+  test(`git in background: as before, ${where}`, FR, async ($, on) => {
     const clock = mockEngine(on, { surfaces: surfaces as never })
     await startSession($)
     expect(gitRuns).toBe(1)
@@ -637,7 +637,7 @@ for (const [where, surfaces] of [['au terminal seul', ['terminal']], ['au termin
   })
 }
 
-test('panneau rouvert plus tard : jamais la branche d’avant, même si git tombe en panne', FR, async ($, on) => {
+test('panel reopened later: never the previous branch, even if git fails', FR, async ($, on) => {
   const clock = mockEngine(on, { surfaces: ['desktop'], pane: true })
   await startSession($)
   const branch = async () => {
@@ -655,27 +655,27 @@ test('panneau rouvert plus tard : jamais la branche d’avant, même si git tomb
   expect(await branch()).toBe(false)
 })
 
-test('/sonar sur le bureau, sans panneau : la réponse attend git', FR, async ($, on) => {
+test('/sonar on desktop, no panel: the answer waits for git', FR, async ($, on) => {
   mockEngine(on, { surfaces: ['desktop'], gitSlow: true })
   await startSession($)
   expect(gitRuns).toBe(0)
   expect(await runSonar($, '')).toContain('branche feat/x (projet-a, 2 modifiés)')
 })
 
-test('hors dépôt', FR, async ($, on) => {
+test('outside a repo', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   await startSession($)
   expect(await runSonar($, '')).not.toMatch(/^branche /m)
 })
 
-test('/clear : quotas et cache oubliés jusqu’à la prochaine mesure', FR, async ($, on) => {
+test('/clear: quotas and cache forgotten until the next measurement', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   await startSession($)
   await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
   expect(await footer($, 'desktop')).toBe('')
 })
 
-// Réponses du fil principal à la suite : `read` (cache relu) ou `written` (cache réécrit), dans l'ordre donné.
+// Main-thread answers in sequence: `read` (cache read) or `written` (cache written), in the given order.
 function mockResponses(on: On, rest: ('read' | 'written')[]) {
   let i = 0
   on('turn.step', async function* (_, e) {
@@ -687,19 +687,19 @@ function mockResponses(on: On, rest: ('read' | 'written')[]) {
   })
 }
 const runTurn = async ($: Engine, id: string) => {
-  for await (const _ of $.turn.step({ turnId: id, index: 0, model: 'claude-opus-5-5', messageCount: 3 })) { /* rien */ }
+  for await (const _ of $.turn.step({ turnId: id, index: 0, model: 'claude-opus-5-5', messageCount: 3 })) { /* nothing */ }
 }
 const switchModel = ($: Engine, cacheTtl: '5m' | '1h') => $.classic.PostModelSwitch({
   from_model: 'claude-opus-5-5', to_model: 'claude-opus-5-5', requested_model: null, source: 'command',
   context_tokens: 0, prompt_cache_warm: true, cache_ttl: cacheTtl,
 } as never)
-// La ligne d'état de /sonar : « Sonar : pied, durée du cache … ».
+// The /sonar status line: « Sonar : pied, durée du cache … ».
 const state = async ($: Engine) => (await runSonar($, '')).split('\n').find(l => l.startsWith('Sonar :'))
 
-test('durée du cache : /sonar ttl la force (ni une réponse ni un changement de modèle ne l’écrasent), auto la rend aux déductions', FR, async ($, on) => {
+test('cache lifetime: /sonar ttl forces it (neither an answer nor a model switch overwrites it), auto hands it back to deduction', FR, async ($, on) => {
   const clock = mockEngine(on)
   on('classic.PostModelSwitch', () => ({}) as never)
-  // 1re réponse : cache relu ; 10 min plus tard, réécrit (ce qui prouverait 5 min) ; 10 min encore, relu (1 h).
+  // 1st answer: cache read; 10 min later, written (which would prove 5 min); 10 min more, read (1 h).
   mockResponses(on, ['read', 'written', 'read'])
   await startSession($)
   expect(await state($)).toBe('Sonar : pied, durée du cache inconnue.')
@@ -711,7 +711,7 @@ test('durée du cache : /sonar ttl la force (ni une réponse ni un changement de
   expect(await state($)).toBe('Sonar : pied, durée du cache 1h (forcée).')
   await switchModel($, '5m')
   expect(await state($)).toBe('Sonar : pied, durée du cache 1h (forcée).')
-  // auto : plus rien de forcé ; le prochain indice décide (changement de modèle, puis une réponse).
+  // auto: nothing forced any more; the next hint decides (model switch, then an answer).
   expect(await runSonar($, 'ttl auto')).toBe('Durée du cache : déduite des réponses.')
   expect(await state($)).toBe('Sonar : pied, durée du cache inconnue.')
   await switchModel($, '5m')
@@ -721,7 +721,7 @@ test('durée du cache : /sonar ttl la force (ni une réponse ni un changement de
   expect(await state($)).toBe('Sonar : pied, durée du cache 1h.')
 })
 
-test('/sonar ttl seul : dit la durée en cours et son origine, sans rien changer', FR, async ($, on) => {
+test('/sonar ttl alone: states the current lifetime and its origin, changing nothing', FR, async ($, on) => {
   mockEngine(on, { ownStore: true })
   const store = visibleStore(on)
   on('classic.PostModelSwitch', () => ({}) as never)
@@ -730,34 +730,34 @@ test('/sonar ttl seul : dit la durée en cours et son origine, sans rien changer
   expect(await runSonar($, 'ttl')).toBe(`Durée du cache : inconnue pour l'instant${rest}`)
   await switchModel($, '5m')
   expect(await runSonar($, 'ttl')).toBe(`Durée du cache : 5m (détectée)${rest}`)
-  // Demander n'est pas forcer : le moteur peut encore la changer.
+  // Asking is not forcing: the engine can still change it.
   await switchModel($, '1h')
   expect(await runSonar($, 'TTL')).toBe(`Durée du cache : 1h (détectée)${rest}`)
   expect(store.ttl).toBeUndefined()
   await runSonar($, 'ttl 5m')
   expect(await runSonar($, 'ttl')).toBe(`Durée du cache : 5m (forcée)${rest}`)
   expect(await runSonar($, 'ttl 10m')).toContain('argument inconnu')
-  // Une autre session force 1 h : la durée de celle-ci, détectée, n'en devient pas « forcée ».
+  // Another session forces 1 h: this one's lifetime, detected, does not become « forcée ».
   await runSonar($, 'ttl auto')
   await switchModel($, '5m')
   store.ttl = '1h'
   expect(await runSonar($, 'ttl')).toBe(`Durée du cache : 5m (détectée)${rest}`)
 })
 
-test('/sonar ttl seul, en anglais', { options: { language: 'en' } }, async ($, on) => {
+test('/sonar ttl alone, in English', { options: { language: 'en' } }, async ($, on) => {
   mockEngine(on)
   await startSession($)
   await runSonar($, 'ttl 1h')
   expect(await runSonar($, 'ttl')).toBe('Cache lifetime: 1h (forced). /sonar ttl 5m | 1h | auto to change it.')
 })
 
-test('durée du cache forcée lors d’une session précédente : reprise au démarrage', FR, async ($, on) => {
+test('cache lifetime forced in a previous session: picked up at startup', FR, async ($, on) => {
   mockEngine(on, { store: { ttl: '1h' } })
   await startSession($)
   expect(await state($)).toBe('Sonar : pied, durée du cache 1h (forcée).')
 })
 
-test('compaction : l’ancien cache est oublié jusqu’à la prochaine réponse', FR, async ($, on) => {
+test('compaction: the old cache is forgotten until the next answer', FR, async ($, on) => {
   mockEngine(on)
   on('classic.PostCompact', () => ({}) as never)
   mockResponses(on, ['read', 'read'])
@@ -770,7 +770,7 @@ test('compaction : l’ancien cache est oublié jusqu’à la prochaine réponse
   expect(await runSonar($, '')).toMatch(/Cache chaud/)
 })
 
-test('quota remis à zéro pendant l’attente : écrit en toutes lettres au tic suivant', FR, async ($, on) => {
+test('quota reset while waiting: written out in full on the next tick', FR, async ($, on) => {
   const clock = mockEngine(on, { git: 'no-repo' })
   await startSession($)
   await clock.advance(2 * H + 60_000)
@@ -778,7 +778,7 @@ test('quota remis à zéro pendant l’attente : écrit en toutes lettres au tic
   expect(await runSonar($, '')).toContain('Limite 5 h remis à zéro')
 })
 
-test('options : anglais, segments choisis (« context » ignoré), bandeau actif par l’option', { options: { language: 'en', clock: '24h', segments: 'context,quotas,cost', banner: true } }, async ($, on) => {
+test('options: English, chosen segments (« context » ignored), banner active via the option', { options: { language: 'en', clock: '24h', segments: 'context,quotas,cost', banner: true } }, async ($, on) => {
   mockEngine(on)
   await startSession($)
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -787,7 +787,7 @@ test('options : anglais, segments choisis (« context » ignoré), bandeau actif
     expect(await ui.find({ type: 'Text', text: /cost|branch|ctx|34/ })).toBeUndefined()
     await ui.unmount()
   }
-  // Le coût au pied ; pas de branche (segment non choisi).
+  // The cost in the footer; no branch (segment not chosen).
   expect(await footer($, 'desktop')).toBe('$1.23')
   expect(await runSonar($, '')).toContain('Sonar: footer + banner')
   expect(await runSonar($, 'footer')).toContain('unknown argument: "footer"')
@@ -795,17 +795,17 @@ test('options : anglais, segments choisis (« context » ignoré), bandeau actif
   expect(await runSonar($, 'banner')).toBe('Banner shown: limits and cache above the prompt, the rest in the footer.')
 })
 
-test('ancienne option placement = banner : plus lue (0.9.0), pied seul', { options: { ...FR.options, placement: 'banner' } }, async ($, on) => {
+test('old placement = banner option: no longer read, footer only', { options: { ...FR.options, placement: 'banner' } }, async ($, on) => {
   mockEngine(on)
   await startSession($)
   const ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text' }))?.text).toBe('(moteur)')
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('(engine)')
   await ui.unmount()
 })
 
-// Discriminant là où Intl du moteur répond en-US (Linux : rouge prouvé sous Ubuntu sans le correctif) ; sous un Windows
-// français il passerait aussi sans lui.
-test('Linux / macOS en terminal : la langue vient de LANG (Intl y répond en-US)', { options: { language: 'auto', clock: 'auto' } }, async ($, on) => {
+// Discriminating where the engine's Intl answers en-US (Linux: proven red on Ubuntu without the fix); on a French
+// Windows it would pass without it too.
+test('Linux / macOS on terminal: the language comes from LANG (Intl answers en-US there)', { options: { language: 'auto', clock: 'auto' } }, async ($, on) => {
   mockEngine(on)
   mock.env(on, { LANG: 'fr_FR.UTF-8' })
   await startSession($)
@@ -813,14 +813,14 @@ test('Linux / macOS en terminal : la langue vient de LANG (Intl y répond en-US)
   expect(await footer($, 'terminal')).toContain('1,23 $')
 })
 
-test('LANG en français mais option « en » : l’option l’emporte', { options: { language: 'en', clock: '24h' } }, async ($, on) => {
+test('LANG in French but « en » option: the option wins', { options: { language: 'en', clock: '24h' } }, async ($, on) => {
   mockEngine(on)
   mock.env(on, { LANG: 'fr_FR.UTF-8' })
   await startSession($)
   expect(await runSonar($, 'banner off')).toBe('Banner removed: footer only.')
 })
 
-test('hors abonnement : ni quotas ni coût connus, le pied reste vide', FR, async ($, on) => {
+test('outside a subscription: neither quotas nor cost known, the footer stays empty', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
   await $.session.measure({ context: { tokens: 20_000, window: 1_000_000, percent: 2 }, rateLimits: [], changed: ['context'] })
@@ -828,9 +828,9 @@ test('hors abonnement : ni quotas ni coût connus, le pied reste vide', FR, asyn
   expect(await runSonar($, '')).toMatch(/^Pas encore de mesure[^\n]*\nSonar : pied/)
 })
 
-// Le disque sous le mod : un dictionnaire chemin → texte. Le moteur rend les chemins absolus (antislashs sous Windows).
-// Hors Windows (session cloud), « C:/Users/moi/… » n'est pas absolu : le moteur le met sous le dossier courant
-// (« /…/C:/Users/moi/… »), ce qui faisait échouer le test du journal le 30/10. La clé repart de la lettre de lecteur.
+// The disk under the plugin: a path → text dictionary. The engine makes paths absolute (backslashes on Windows).
+// Off Windows (cloud session), « C:/Users/moi/… » is not absolute: the engine puts it under the current folder
+// (« /…/C:/Users/moi/… »), which used to fail the quota log test. The key starts over from the drive letter.
 const key = (x: string) => {
   const s = x.replace(/\\/g, '/')
   return /[A-Za-z]:\/.*$/.exec(s)?.[0] ?? s
@@ -854,7 +854,7 @@ const LOG_PATH = 'C:/Users/moi/.claude/sonar/quota-log.jsonl'
 const lines = (f: Record<string, string>, p = LOG_PATH) => (f[p] ?? '').split('\n').filter(Boolean).map(l => JSON.parse(l))
 const waitFor = () => new Promise(r => setTimeout(r, 20))
 
-test('journal des quotas : désactivé par défaut, rien n’est écrit', FR, async ($, on) => {
+test('quota log: disabled by default, nothing is written', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, { USERPROFILE: 'C:\\Users\\moi' })
   const { files: f } = mockDisk(on)
@@ -864,7 +864,7 @@ test('journal des quotas : désactivé par défaut, rien n’est écrit', FR, as
   expect(await runSonar($, '')).not.toContain('Relevés')
 })
 
-test('journal des quotas : une ligne par changement, chemin par défaut, nommé dans /sonar', { options: { ...FR.options, quotaLog: true } }, async ($, on) => {
+test('quota log: one line per change, default path, named in /sonar', { options: { ...FR.options, quotaLog: true } }, async ($, on) => {
   const clock = mockEngine(on, { git: 'no-repo' })
   mock.env(on, { USERPROFILE: 'C:\\Users\\moi' })
   const { files: f } = mockDisk(on)
@@ -875,7 +875,7 @@ test('journal des quotas : une ligne par changement, chemin par défaut, nommé 
     five_hour: { pct: 23, resets_at: iso(T0 + 2 * H).replace('.000Z', 'Z') },
     seven_day: { pct: 41, resets_at: iso(T0 + 72 * H).replace('.000Z', 'Z') },
   }])
-  // Même chiffres : aucune ligne ; un % qui bouge : une ligne.
+  // Same figures: no line; a % that moves: one line.
   await clock.advance(60_000)
   await $.session.measure(USAGE)
   await waitFor()
@@ -887,7 +887,7 @@ test('journal des quotas : une ligne par changement, chemin par défaut, nommé 
   expect(await runSonar($, '')).toContain(`Relevés de quota : ${LOG_PATH}`)
 })
 
-test('journal des quotas : chemin choisi, ligne déjà écrite par une autre session non dupliquée, disque en panne sans effet', { options: { ...FR.options, quotaLog: true, quotaLogPath: 'D:/releves/q.jsonl' } }, async ($, on) => {
+test('quota log: chosen path, a line already written by another session is not duplicated, failing disk without effect', { options: { ...FR.options, quotaLog: true, quotaLogPath: 'D:/releves/q.jsonl' } }, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   const existing = `{"ts":"x","five_hour":{"pct":23,"resets_at":"${iso(T0 + 2 * H).replace('.000Z', 'Z')}"},"seven_day":{"pct":41,"resets_at":"${iso(T0 + 72 * H).replace('.000Z', 'Z')}"}}\n`
   const d = mockDisk(on, { 'D:/releves/q.jsonl': existing })
@@ -897,36 +897,36 @@ test('journal des quotas : chemin choisi, ligne déjà écrite par une autre ses
   d.failing = true
   await $.session.measure({ ...USAGE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 30 }] })
   await waitFor()
-  // L'affichage n'en souffre pas.
+  // The display does not suffer from it.
   expect(await runSonar($, '')).toContain('Limite 5 h 30 %')
 })
 
-// Session froide (issue #33) : le moteur ne donne les quotas qu'après la 1re réponse ; le dernier relevé gardé les remplace.
+// Cold session (issue #33): the engine gives the quotas only after the 1st answer; the last kept reading replaces them.
 const KEPT = { ts: iso(T0 - 2 * H), five_hour: { pct: 87, resets_at: iso(T0 + H).replace('.000Z', 'Z') }, seven_day: { pct: 47, resets_at: iso(T0 + 72 * H).replace('.000Z', 'Z') } }
 
-test('session froide : le dernier relevé d’une autre session s’affiche comme minimum, en pâle, la valeur vive le remplace', FR, async ($, on) => {
+test('cold session: the last reading from another session shows as a minimum, dimmed, the live value replaces it', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo' })
   mock.env(on, { CLAUDE_CODE_ACCOUNT_UUID: 'compte-a' })
-  // Une première session reçoit des quotas : ils sont gardés.
+  // A first session receives quotas: they are kept.
   await startSession($)
   await waitFor()
   await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
-  // Une session neuve, sans réponse : le relevé, marqué « ≥ ».
+  // A fresh session, no answer: the reading, marked « ≥ ».
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
   expect(await runSonar($, '')).toMatch(/Limite 5 h ≥ 23 % \(reset \d\d:\d\d\)\nSemaine ≥ 41 % \(reset /)
   await runSonar($, 'bandeau')
   const desktop = await $.ui.mount({ ...BANNER, surface: 'desktop' })
-  // Pâle, et dans la couleur de sa barre : sous les seuils, le bleu.
+  // Dimmed, and in its bar's color: under the thresholds, the blue.
   expect((await desktop.find({ type: 'Text', text: /^≥ 23 %$/ }))?.props).toMatchObject({ dimColor: true, color: '#5b8def' })
   await desktop.unmount()
-  // La 1re réponse : la valeur vive, sans « ≥ ».
+  // The 1st answer: the live value, without « ≥ ».
   await $.session.measure({ ...USAGE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 30 }, QUOTAS[1]!] })
   const r = await runSonar($, '')
   expect(r).toContain('Limite 5 h 30 %')
   expect(r).not.toContain('≥')
 })
 
-test('session froide : relevé vieux de 2 h, son âge affiché ; la fenêtre 5 h se remet pendant l’attente, la semaine reste', FR, async ($, on) => {
+test('cold session: reading 2 h old, its age shown; the 5 h window resets while waiting, the week stays', FR, async ($, on) => {
   const clock = mockEngine(on, { git: 'no-repo', store: { releve: KEPT } })
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
   expect(await runSonar($, '')).toMatch(/Limite 5 h ≥ 87 % \(il y a 2 h, reset \d\d:\d\d\)\nSemaine ≥ 47 % \(il y a 2 h, reset /)
@@ -936,7 +936,7 @@ test('session froide : relevé vieux de 2 h, son âge affiché ; la fenêtre 5 h
   expect(r).toMatch(/Semaine ≥ 47 % \(il y a 3 h, reset /)
 })
 
-test('session froide : relevé d’un autre compte, rien', FR, async ($, on) => {
+test('cold session: reading from another account, nothing', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo', store: { releve: { ...KEPT, compte: 'compte-b' } } })
   mock.env(on, { CLAUDE_CODE_ACCOUNT_UUID: 'compte-a' })
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
@@ -945,7 +945,7 @@ test('session froide : relevé d’un autre compte, rien', FR, async ($, on) => 
   expect(r).not.toContain('semaine')
 })
 
-test('session froide : la valeur vive remplace le relevé même plus basse ; jauge du relevé pâle, sans ligne de temps', FR, async ($, on) => {
+test('cold session: the live value replaces the reading even when lower; reading gauge dimmed, no time line', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo', store: { releve: KEPT } })
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
   await runSonar($, 'bandeau')
@@ -955,7 +955,7 @@ test('session froide : la valeur vive remplace le relevé même plus basse ; jau
   await desktop.unmount()
   expect(sources[0]).toContain('<g opacity="0.5">')
   expect(sources[0]).not.toMatch(/#3fa66b|#e5484d|#5b8def|mask/)
-  // Relevé gardé à 87 % (au-delà du seuil de 70 %) : usage seul, sans temps ; barre et texte orange, tous deux pâles.
+  // Reading kept at 87 % (beyond the 70 % threshold): usage alone, no time; bar and text orange, both dimmed.
   expect(rects(sources[0]!).slice(1)).toEqual([{ w: 87, fill: '#e0913a' }])
   expect(text).toMatchObject({ dimColor: true, color: '#e0913a' })
   await $.session.measure({ ...USAGE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 30 }, QUOTAS[1]!] })
@@ -964,19 +964,19 @@ test('session froide : la valeur vive remplace le relevé même plus basse ; jau
   expect(r).not.toContain('≥')
 })
 
-test('relevé gardé : une session sans compte connu (terminal) n’écrase pas celui d’un compte', FR, async ($, on) => {
+test('kept reading: a session with no known account (terminal) does not overwrite an account’s', FR, async ($, on) => {
   mockEngine(on, { git: 'no-repo', store: { releve: { ...KEPT, compte: 'compte-a' } } })
   await startSession($)
   await $.session.measure({ ...USAGE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 30 }, QUOTAS[1]!] })
   await waitFor()
   await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
-  // Session froide : toujours le relevé du compte A (87 %), pas les 30 % de la session sans compte.
+  // Cold session: still account A's reading (87 %), not the 30 % of the account-less session.
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
   expect(await runSonar($, '')).toMatch(/Limite 5 h ≥ 87 % \(il y a 2 h, reset /)
 })
 
-// Issue #37 : une croix pour fermer le bandeau depuis le bandeau lui-même, sur le bureau seulement.
-test('bandeau : la croix du bureau le ferme comme « bandeau off », le dit en toast, le choix est gardé ; pas de croix au terminal', FR, async ($, on) => {
+// Issue #37: a cross to close the banner from the banner itself, on desktop only.
+test('banner: the desktop cross closes it like « bandeau off », says so in a toast, the choice is kept; no cross on terminal', FR, async ($, on) => {
   mockEngine(on, { ownStore: true })
   const store = visibleStore(on)
   const toasts: string[] = []
@@ -986,7 +986,7 @@ test('bandeau : la croix du bureau le ferme comme « bandeau off », le dit en t
   })
   await startSession($)
   await runSonar($, 'bandeau')
-  // Terminal : le texte seul, sans bouton. VS Code a le Svg (jauges dessinées) mais pas la croix : bureau seulement.
+  // Terminal: text alone, no button. VS Code has the Svg (drawn gauges) but not the cross: desktop only.
   const terminal = await $.ui.mount({ ...BANNER, surface: 'terminal' })
   expect(await terminal.find({ type: 'Button' })).toBeUndefined()
   await terminal.unmount()
@@ -994,34 +994,34 @@ test('bandeau : la croix du bureau le ferme comme « bandeau off », le dit en t
   expect((await vscode.findAll({ type: 'Svg' } as never)).length).toBeGreaterThan(0)
   expect(await vscode.find({ type: 'Button' })).toBeUndefined()
   await vscode.unmount()
-  // Bureau : une seule croix, le bouton de fermeture de la zone (l'appli le pose à son bord), discrète, nommée.
+  // Desktop: a single cross, the zone's close button (the app puts it at its edge), discreet, named.
   const desktop = await $.ui.mount({ ...BANNER, surface: 'desktop' })
   const buttons = await desktop.findAll({ type: 'Button' }) as { props: { role?: string; label?: string; dimColor?: boolean; plain?: boolean } }[]
-  // Le libellé est le glyphe : l'appli dessine toujours le libellé (vu le 28/11, « Fermer le bandeau » en toutes lettres
-  // prenait une colonne, même avec role="dismiss" ou un « × » en enfant).
+  // The label is the glyph: the app always draws the label (« Fermer le bandeau » spelled out
+  // took a column, even with role="dismiss" or a « × » child).
   expect(buttons.map(b => [b.props.label, b.props.dimColor, b.props.plain, b.props.role])).toEqual([['×', true, true, undefined]])
-  // La croix reste à part des jauges : une rangée [jauges | croix], la croix en haut, les jauges prennent la place.
+  // The cross stays apart from the gauges: a [gauges | cross] row, the cross on top, the gauges take the space.
   const rows = await desktop.findAll({ type: 'Box' }) as { props: { flexWrap?: unknown; flexGrow?: unknown; alignItems?: unknown; flexDirection?: unknown } }[]
   const gaugeRow = rows.find(b => b.props.flexWrap === 'wrap')?.props as { flexGrow?: unknown; minWidth?: unknown } | undefined
   expect([gaugeRow?.flexGrow, gaugeRow?.minWidth]).toEqual([1, 0])
   expect(rows.some(b => b.props.flexDirection === 'row' && b.props.alignItems === 'flex-start')).toBe(true)
   await desktop.press({ key: 'close' })
   await desktop.unmount()
-  // Fermé : la zone revient au moteur, le pied reste, un toast dit comment le rouvrir, le choix est dans le store.
+  // Closed: the zone returns to the engine, the footer stays, a toast says how to reopen it, the choice is in the store.
   const closed = await $.ui.mount({ ...BANNER, surface: 'desktop' })
-  expect((await closed.find({ type: 'Text' }))?.text).toBe('(moteur)')
+  expect((await closed.find({ type: 'Text' }))?.text).toBe('(engine)')
   await closed.unmount()
   expect(await footer($, 'desktop')).toBe('1,23 $')
   expect(toasts).toEqual(['Bandeau retiré. /sonar bandeau pour le rouvrir.'])
   expect(store.bandeau).toBe(false)
-  // Rouvert par la commande, la croix revient.
+  // Reopened by the command, the cross returns.
   await runSonar($, 'bandeau')
   const reopened = await $.ui.mount({ ...BANNER, surface: 'desktop' })
   expect(await reopened.find({ type: 'Button' })).toBeDefined()
   await reopened.unmount()
 })
 
-test('bandeau en anglais : toast en anglais', { options: { language: 'en', clock: '24h', banner: true } }, async ($, on) => {
+test('banner in English: toast in English', { options: { language: 'en', clock: '24h', banner: true } }, async ($, on) => {
   mockEngine(on)
   const toasts: string[] = []
   on('ui.toast', (_, e) => {
@@ -1035,17 +1035,17 @@ test('bandeau en anglais : toast en anglais', { options: { language: 'en', clock
   expect(toasts).toEqual(['Banner removed. /sonar banner to bring it back.'])
 })
 
-// Session chaude silencieuse (issue #35) : une autre session écrit un relevé plus récent dans le store partagé.
-test('session silencieuse : le relevé plus récent d’une autre session remplace sa valeur vive, sans « ≥ », avec son âge', FR, async ($, on) => {
-  // Store partagé visible du test : ce qu'une autre session y écrit, la session le lit au dessin suivant.
+// Silent warm session (issue #35): another session writes a newer reading in the shared store.
+test('silent session: the newer reading from another session replaces its live value, without « ≥ », with its age', FR, async ($, on) => {
+  // Shared store visible to the test: what another session writes there, the session reads it at the next drawing.
   const clock = mockEngine(on, { git: 'no-repo', ownStore: true })
   const store = visibleStore(on)
   mock.env(on, { CLAUDE_CODE_ACCOUNT_UUID: 'compte-a' })
   await startSession($)
   await waitFor()
-  // Sa propre écriture ne compte pas pour plus récente.
+  // Its own write does not count as newer.
   expect(await runSonar($, '')).toMatch(/Limite 5 h 23 % \(reset /)
-  // 3 h plus tard, une autre session (même compte) a écrit 75 % il y a 1 h 30.
+  // 3 h later, another session (same account) wrote 75 % 1 h 30 ago.
   await clock.advance(3 * H)
   const end5 = iso(T0 + 4 * H).replace('.000Z', 'Z')
   store.releve = { ts: iso(T0 + 90 * 60_000), compte: 'compte-a', five_hour: { pct: 75, resets_at: end5 }, seven_day: KEPT.seven_day }
@@ -1053,19 +1053,19 @@ test('session silencieuse : le relevé plus récent d’une autre session rempla
   expect(r).toMatch(/Limite 5 h 75 % \(il y a 1 h, .*reset /)
   expect(r).not.toContain('≥')
   expect(r).toMatch(/Semaine 47 % \(il y a 1 h, /)
-  // Un autre compte : retour aux valeurs vives (5 h remise entre-temps, sans âge ; semaine vieille de 3 h).
+  // Another account: back to the live values (5 h reset meanwhile, no age; week 3 h old).
   store.releve = { ts: iso(T0 + 2 * H), compte: 'compte-b', five_hour: { pct: 99, resets_at: end5 } }
   const b = await runSonar($, '')
   expect(b).toMatch(/Limite 5 h remis à zéro\nSemaine 41 % \(il y a 3 h, /)
   expect(b).not.toContain('99')
-  // La mesure vive suivante reprend la main.
+  // The next live measurement takes over.
   await $.session.measure({ ...USAGE, rateLimits: [{ ...QUOTAS[0]!, percentUsed: 80, resetsAt: end5 }, QUOTAS[1]!] })
   const v = await runSonar($, '')
   expect(v).toContain('Limite 5 h 80 %')
   expect(v).not.toContain('il y a')
 })
 
-test('relevé gardé : mêmes chiffres 90 min plus tard, l’âge repart de la dernière lecture', FR, async ($, on) => {
+test('kept reading: same figures 90 min later, the age restarts from the last read', FR, async ($, on) => {
   const clock = mockEngine(on, { git: 'no-repo' })
   await startSession($)
   await waitFor()
@@ -1079,7 +1079,7 @@ test('relevé gardé : mêmes chiffres 90 min plus tard, l’âge repart de la d
   expect(r).not.toContain('il y a')
 })
 
-test('robustesse : réponse synthétique ignorée, erreur I/O du petit journal repliée sur la fiche, store refusé dans /sonar, session.end/start nettoient', FR, async ($, on) => {
+test('robustness: synthetic answer ignored, I/O error of the small log fallen back to the record, store refused in /sonar, session.end/start clean up', FR, async ($, on) => {
   const clock = mockEngine(on, { git: 'no-repo', ownStore: true })
   let storeFailing = false
   const store: Record<string, unknown> = {}
@@ -1133,22 +1133,22 @@ test('robustesse : réponse synthétique ignorée, erreur I/O du petit journal r
         : { input_tokens: 4, output_tokens: 1, cache_read_input_tokens: 90, cache_creation_input_tokens: 10, model: 'claude-opus-5-5' },
     }
   })
-  // Petit journal illisible (EACCES) + CLAUDE_CONFIG_DIR refusé → repli sur USERPROFILE et sur la fiche (❔).
+  // Unreadable small log (EACCES) + CLAUDE_CONFIG_DIR refused → fallback to USERPROFILE and to the record (❔).
   await startSession($)
   await waitFor()
   expect(await footer($, 'desktop')).toBe('❔ 1,23 $')
-  // Réponse normale puis réponse <synthetic> : la synthétique ne remplace ni le cache ni le modèle.
+  // Normal answer then <synthetic> answer: the synthetic one replaces neither the cache nor the model.
   await runTurn($, 't1')
   expect(await footer($, 'desktop')).toBe('🔥 1,23 $')
   await runTurn($, 't2')
   expect(await footer($, 'desktop')).toBe('🔥 1,23 $')
-  // Durée déduite (1h) après 10 min, puis oubliée sur session.end (contrairement à une durée forcée).
+  // Deduced lifetime (1h) after 10 min, then forgotten on session.end (unlike a forced lifetime).
   await clock.advance(10 * 60_000)
   await runTurn($, 't3')
   expect(await state($)).toBe('Sonar : pied, durée du cache 1h.')
   await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
   expect(await state($)).toBe('Sonar : pied, durée du cache inconnue.')
-  // Ré-entrée dans session.start : le cache, masque et ttl non forcé sont réinitialisés.
+  // Re-entry into session.start: cache, hidden state and non-forced ttl are reset.
   await runTurn($, 't4')
   await runSonar($, 'masquer')
   expect(await footer($, 'desktop')).toBe('')
@@ -1156,7 +1156,7 @@ test('robustesse : réponse synthétique ignorée, erreur I/O du petit journal r
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
   await waitFor()
   expect(await runSonar($, '')).not.toMatch(/Cache (chaud|froid|incertain)/)
-  // Store en lecture seule : /sonar bandeau et /sonar ttl ne lèvent pas et n'annoncent pas un changement non gardé.
+  // Read-only store: /sonar bandeau and /sonar ttl do not throw and do not announce an unsaved change.
   storeFailing = true
   expect(await runSonar($, 'bandeau')).toBe('Sonar : pied, durée du cache inconnue.')
   expect(await runSonar($, 'ttl 1h')).not.toContain('forcée')

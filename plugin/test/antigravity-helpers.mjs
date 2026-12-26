@@ -58,7 +58,7 @@ export const callTool = async (name, args, opts) => (await handleRpcMessage({
   jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args },
 }, opts)).result;
 
-// What 0.10.0 leaves in `home` for one app; entries are { file: value }, a string being written as is.
+// What the old per-app folder leaves in `home` for one app; entries are { file: value }, a string being written as is.
 export function oldApp(home, app, files) {
   const d = path.join(home, '.gemini', app, 'plugin_data', 'sonar');
   fs.mkdirSync(d, { recursive: true });

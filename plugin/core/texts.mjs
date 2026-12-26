@@ -1,4 +1,4 @@
-// Tous les textes affichés, en français et en anglais.
+/** All displayed texts, in French and English. */
 const TEXTS = {
   fr: {
     names: { five_hour: 'Limite 5 h', seven_day: 'Semaine', spend_limit: 'Budget' },
@@ -61,4 +61,9 @@ const TEXTS = {
     log: (c) => `Usage limit log: ${c ?? 'home folder not found, nothing logged'}`,
   },
 };
+/**
+ * All displayed texts of a language, English if unknown.
+ * @param {string} language "fr" or "en"
+ * @returns {object} the texts of the language
+ */
 export const textsFor = (language) => TEXTS[language] ?? TEXTS.en;

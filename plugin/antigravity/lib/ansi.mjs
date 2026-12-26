@@ -37,7 +37,12 @@ function renderAnsiBar(el, width = 10) {
   return `${filled}${ANSI.track}${'░'.repeat(rest)}${ANSI.reset}`;
 }
 
-// Renders ANSI statusLine output for `agy` CLI (footer line, plus optional banner line above it).
+/**
+ * Renders ANSI statusLine output for `agy` CLI (footer line, plus optional banner line above it).
+ * @param {{ hidden?: boolean, bannerOn?: boolean, bannerGauges?: object[], footer?: object[] } | undefined} view status-line view model
+ * @param {{ color?: boolean, barWidth?: number }} [options] rendering options
+ * @returns {string} rendered lines, '' when the view is hidden or empty
+ */
 export function renderAnsiStatusLine(view, { color = true, barWidth = 10 } = {}) {
   if (!view || view.hidden) return '';
   // Names come from outside (pool, branch, folder): no control character may reach the terminal.
