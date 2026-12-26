@@ -167,7 +167,9 @@ dependencies) reads this JSONL file alongside Claude Code session logs to chart 
 
 ## How it works
 
-A Claude Code plugin in **TypeScript/JSX** (`plugin/claude/register.tsx`), loaded as is by the engine: no npm, no build.
+A Claude Code plugin in **TypeScript/JSX** (`plugin/claude/`: `register.tsx` for the engine events, `state.ts` for
+settings, texts and the session account, `session-cache.ts` for the session log read at start, `draw.tsx` for the
+display), loaded as is by the engine: no npm, no build.
 
 - **Data**: the mod subscribes to engine events — `session.measure` (limits, cost) and `turn.step` (cache usage of each
   request) — and keeps the latest figures in `atom()`s.
@@ -218,7 +220,7 @@ installed, download the repository at its last state ([commit `c86aecb`](https:/
 
 The images in `docs/` are reconstructed renders, not screenshots: `docs/captures/captures.html` redraws the banner,
 the footer, the states of a bar and the pane with the mod's own colours and proportions (`gaugeSvg` in
-`plugin/claude/register.tsx`). One view per anchor (`#bandeau-fr`, `#pied-en`, `#barres-fr`, `#panneau-en`…),
+`plugin/claude/draw.tsx`). One view per anchor (`#bandeau-fr`, `#pied-en`, `#barres-fr`, `#panneau-en`…),
 captured by headless Edge, for example:
 
 ```powershell

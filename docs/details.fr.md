@@ -170,7 +170,9 @@ les tendances et les coûts.
 
 ## Fonctionnement
 
-Un plugin Claude Code en **TypeScript/JSX** (`plugin/claude/register.tsx`), chargé tel quel par le moteur : ni npm, ni build.
+Un plugin Claude Code en **TypeScript/JSX** (`plugin/claude/` : `register.tsx` pour les événements du moteur, `state.ts`
+pour les réglages, les textes et le compte de la session, `session-cache.ts` pour le journal de session lu au démarrage,
+`draw.tsx` pour l'affichage), chargé tel quel par le moteur : ni npm, ni build.
 
 - **Données** : le mod s'abonne aux événements du moteur — `session.measure` (quotas, coût) et `turn.step` (usage du
   cache de chaque requête) — et garde les derniers chiffres dans des `atom()`.
@@ -221,7 +223,7 @@ elle était installée, téléchargez le dépôt à son dernier état ([commit `
 
 Les images de `docs/` sont des rendus reconstitués, pas des captures d'écran : `docs/captures/captures.html` redessine
 le bandeau, le pied, les états d'une barre et le panneau avec les mêmes couleurs et proportions que le mod
-(`gaugeSvg` dans `plugin/claude/register.tsx`). Une vue par ancre (`#bandeau-fr`, `#pied-en`, `#barres-fr`,
+(`gaugeSvg` dans `plugin/claude/draw.tsx`). Une vue par ancre (`#bandeau-fr`, `#pied-en`, `#barres-fr`,
 `#panneau-en`…), capturée par Edge sans fenêtre, par exemple :
 
 ```powershell
