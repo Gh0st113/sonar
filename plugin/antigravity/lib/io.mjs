@@ -42,7 +42,6 @@ let hurryUntil = 0;
  * How long this process waits for the lock by default: short for the status line and the panel, longer for a hook
  * or a detached refresh, which have one chance to write.
  * @param {number} ms default lock wait, in ms
- * @returns {void}
  */
 export function setLockWait(ms) {
   lockWaitMs = ms;
@@ -122,7 +121,6 @@ function isStale(file) {
  * Deletes a file, ignoring errors (a lock left behind goes stale).
  * @param {string} file path to delete
  * @param {number} [maxRetries] retries for transient Windows errors
- * @returns {void}
  */
 export function remove(file, maxRetries = 0) {
   try {
@@ -137,7 +135,6 @@ function pause(ms) {
 /**
  * Creates a directory and its parents, ignoring errors.
  * @param {string} dirPath directory to create
- * @returns {void}
  */
 export function ensureDir(dirPath) {
   try {
@@ -176,7 +173,6 @@ export function readJsonFile(filePath, fallback) {
  * Writes a file via a temporary file and a rename, retrying transient Windows errors.
  * @param {string} filePath destination path
  * @param {string} content file contents
- * @returns {void}
  */
 export function writeFileAtomic(filePath, content) {
   ensureDir(path.dirname(filePath));
@@ -201,7 +197,6 @@ export function writeFileAtomic(filePath, content) {
  * Writes a value as pretty-printed JSON (2-space indent, trailing newline), atomically.
  * @param {string} filePath destination path
  * @param {*} obj value to serialize
- * @returns {void}
  */
 export function writeJsonFile(filePath, obj) {
   writeFileAtomic(filePath, JSON.stringify(obj, null, 2) + '\n');

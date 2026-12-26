@@ -22,9 +22,9 @@ const TAIL_BYTES = 3 * 1024 * 1024
  * <config folder>/projects/<project folder>/<session id>.jsonl, first the folder deduced from the current folder
  * (projectFolder), otherwise the first folder that contains the id (session opened elsewhere, name of another
  * version). Log over 4 MiB ($.fs.read does not read beyond) or not found: the time alone, taken from the Claude
- * Desktop record (readRecord); without a record, empty until the next message. Errors: nothing.
+ * Desktop record (readRecord); without a record, empty until the next message. Fills the cache atom, and ttl when
+ * the answer wrote a lifetime. Errors: nothing.
  * @param $ engine interface
- * @returns nothing; fills the cache atom, and ttl when the answer wrote a lifetime
  */
 export async function restoreCache($: EngineInterface) {
   if (!cfg.segments.includes('cache') || (await read($, cache))) return

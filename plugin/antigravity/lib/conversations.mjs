@@ -42,7 +42,6 @@ export function loadSessions(dataDir) {
  * Merges one session into sessions.json under the lock, capped at MAX_SESSIONS.
  * @param {object | undefined} entry session fields; ignored without conversationId or transcriptPath
  * @param {string} dataDir sonar data directory
- * @returns {void}
  */
 export function recordSession(entry, dataDir) {
   if (!entry || (!entry.conversationId && !entry.transcriptPath)) return;

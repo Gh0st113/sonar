@@ -186,7 +186,6 @@ export function block(u: Ui, el: Item, Svg: ReturnType<typeof svgOf>, column = f
  * The store first: if it refuses, nothing changes on screen (no closed banner that would come back next session).
  * @param $ engine interface
  * @param on whether the banner is shown
- * @returns nothing; persists the choice and updates the atoms
  */
 export async function setBanner($: EngineInterface, on: boolean) {
   await $.store.set('bandeau', on)
