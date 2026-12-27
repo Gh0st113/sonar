@@ -537,25 +537,25 @@ All notable changes to `conso-tokens` are listed here. The format follows
 0.1.0 to 0.3.2 (2026-11-17 to 2026-11-24): first npm releases (installable `conso-tokens` command, English names,
 advisor tokens counted from 0.3.1). See the git history for details.
 
-[Unreleased]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.15.0...HEAD
-[0.15.0]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.14.0...conso-tokens-v0.15.0
-[0.14.0]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.13.0...conso-tokens-v0.14.0
-[0.13.0]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.12.0...conso-tokens-v0.13.0
-[0.12.0]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.11.0...conso-tokens-v0.12.0
-[0.11.0]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.10.3...conso-tokens-v0.11.0
-[0.10.3]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.10.2...conso-tokens-v0.10.3
-[0.10.2]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.10.1...conso-tokens-v0.10.2
-[0.10.1]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.10.0...conso-tokens-v0.10.1
-[0.10.0]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.9.1...conso-tokens-v0.10.0
-[0.9.1]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.9.0...conso-tokens-v0.9.1
-[0.9.0]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.8.0...conso-tokens-v0.9.0
-[0.8.0]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.7.3...conso-tokens-v0.8.0
-[0.7.3]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.7.2...conso-tokens-v0.7.3
-[0.7.2]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.7.1...conso-tokens-v0.7.2
-[0.7.1]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.7.0...conso-tokens-v0.7.1
-[0.7.0]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.6.1...conso-tokens-v0.7.0
-[0.6.1]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.6.0...conso-tokens-v0.6.1
-[0.6.0]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.5.0...conso-tokens-v0.6.0
-[0.5.0]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.4.1...conso-tokens-v0.5.0
-[0.4.1]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.4.0...conso-tokens-v0.4.1
-[0.4.0]: https://github.com/Gh0st113/sonar/releases/tag/conso-tokens-v0.4.0
+[Unreleased]: https://github.com/Gh0st113/conso-tokens/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/Gh0st113/conso-tokens/compare/v0.14.0...v0.15.0
+[0.14.0]: https://github.com/Gh0st113/conso-tokens/compare/v0.13.0...v0.14.0
+[0.13.0]: https://github.com/Gh0st113/conso-tokens/compare/v0.12.0...v0.13.0
+[0.12.0]: https://github.com/Gh0st113/conso-tokens/compare/v0.11.0...v0.12.0
+[0.11.0]: https://github.com/Gh0st113/conso-tokens/compare/v0.10.3...v0.11.0
+[0.10.3]: https://github.com/Gh0st113/conso-tokens/compare/v0.10.2...v0.10.3
+[0.10.2]: https://github.com/Gh0st113/conso-tokens/compare/v0.10.1...v0.10.2
+[0.10.1]: https://github.com/Gh0st113/conso-tokens/compare/v0.10.0...v0.10.1
+[0.10.0]: https://github.com/Gh0st113/conso-tokens/compare/v0.9.1...v0.10.0
+[0.9.1]: https://github.com/Gh0st113/conso-tokens/compare/v0.9.0...v0.9.1
+[0.9.0]: https://github.com/Gh0st113/conso-tokens/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/Gh0st113/conso-tokens/compare/v0.7.3...v0.8.0
+[0.7.3]: https://github.com/Gh0st113/conso-tokens/compare/v0.7.2...v0.7.3
+[0.7.2]: https://github.com/Gh0st113/conso-tokens/compare/v0.7.1...v0.7.2
+[0.7.1]: https://github.com/Gh0st113/conso-tokens/compare/v0.7.0...v0.7.1
+[0.7.0]: https://github.com/Gh0st113/conso-tokens/compare/v0.6.1...v0.7.0
+[0.6.1]: https://github.com/Gh0st113/conso-tokens/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/Gh0st113/conso-tokens/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/Gh0st113/conso-tokens/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/Gh0st113/conso-tokens/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/Gh0st113/conso-tokens/releases/tag/v0.4.0
