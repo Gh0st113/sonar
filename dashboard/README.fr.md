@@ -144,8 +144,8 @@ fenêtres de 5 h, l'usage repéré hors de ce PC et les reconstructions du cache
 **Installer depuis un clone GitHub**
 
 ```bash
-git clone https://github.com/Gh0st113/conso-tokens
-cd conso-tokens
+git clone https://github.com/Gh0st113/sonar
+cd sonar/dashboard
 node cli.mjs update
 node cli.mjs serve
 ```

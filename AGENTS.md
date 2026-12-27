@@ -6,6 +6,8 @@ full behaviour, data sources and edge cases: `docs/details.md` / `docs/details.f
 - **What it is**: two plugins, a Claude Desktop mod (Code tab) and an Antigravity plugin (Desktop and `agy` CLI), that show usage limits,
   cache state, session cost and git branch. They only read figures the host already has: no model call. The Antigravity
   plugin adds a short fixed text (tool sheet, skill header) to each request: keep it short, a test checks its length.
+  `dashboard/` is the conso-tokens dashboard (own `package.json`, version, tests and `AGENTS.md`; published on npm as
+  `conso-tokens`). Nothing in `plugin/` uses `dashboard/`, or the reverse: each is installed without the other.
 - **Layout**: `plugin/` is what users install, for both apps. `plugin/core/` is the logic they share, one file per topic, with no I/O; the gauge colours are in `gauge.mjs`, nowhere else.
   Claude Desktop reads `plugin/.claude-plugin/plugin.json` and `plugin/claude/` (`hooks.json`, `register.tsx` (events),
   `state.ts` (settings, texts, account), `session-cache.ts` (session log restored at start), `draw.tsx` (display),

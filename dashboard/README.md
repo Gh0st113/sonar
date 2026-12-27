@@ -144,8 +144,8 @@ rebuilds.
 **Installing from a GitHub clone**
 
 ```bash
-git clone https://github.com/Gh0st113/conso-tokens
-cd conso-tokens
+git clone https://github.com/Gh0st113/sonar
+cd sonar/dashboard
 node cli.mjs update
 node cli.mjs serve
 ```

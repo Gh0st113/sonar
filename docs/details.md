@@ -162,7 +162,7 @@ Past 3 MiB its content moves to an archive next to it (`quota-log.<date>.jsonl`)
 "pluginConfigs": { "sonar@sonar-mods": { "options": { "quotaLog": true } } }
 ```
 
-The companion dashboard **[conso-tokens](https://github.com/Gh0st113/conso-tokens)** (100% local, offline, zero npm
+The companion dashboard **[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/dashboard)** (100% local, offline, zero npm
 dependencies) reads this JSONL file alongside Claude Code session logs to chart quota history, trends and costs.
 
 ## How it works

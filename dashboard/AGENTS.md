@@ -101,7 +101,8 @@ names); fix it when you touch it, in a change of its own if it is more than form
 
 ## Tests
 
-- GitHub Actions (`.github/workflows/ci.yml`) runs `node --test` on every PR and on `main` (Ubuntu and Windows,
+- GitHub Actions (`.github/workflows/dashboard.yml`) runs `node --test` on every PR and on `main` that changes
+  `dashboard/` (Ubuntu and Windows,
   Node 22 / 24 / 26), on demo data (asserted non-empty so `controles` cannot skip), then fails if the working tree
   changed or if git-ignored `data/` or `donnees/` appeared.
 - `paquet.test.mjs` checks that `files` in `package.json` lists every file the command reaches (`tarifs.json`
@@ -177,6 +178,7 @@ names); fix it when you touch it, in a change of its own if it is more than form
 ## Releasing
 
 Full procedure: `docs/RELEASING.md`. In short: a PR bumps `version` and moves the `[Unreleased]` CHANGELOG entries
-(merged on "ok merge"); pushing the tag `v<version>` runs `.github/workflows/publish.yml` (npm trusted publishing).
+(merged on "ok merge"); pushing the tag `conso-tokens-v<version>` runs `.github/workflows/publish-dashboard.yml`
+(npm trusted publishing).
 Never publish from a PC, never move a published tag (any fix to a tracked file means a new version), and verify with
 `npm view conso-tokens dist-tags.latest`.

@@ -231,7 +231,7 @@ How it all works, the settings (thresholds, language, protected branches…), th
 described in [docs/details.md](docs/details.md).
 
 To visualize your usage and quota history, trends and costs over time, the companion dashboard
-**[conso-tokens](https://github.com/Gh0st113/conso-tokens)** runs 100% locally and offline with zero npm
+**[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/dashboard)** runs 100% locally and offline with zero npm
 dependencies. Among other local data, it reads `~/.claude/sonar/quota-log.jsonl` once `quotaLog: true` is enabled in
 sonar.
 

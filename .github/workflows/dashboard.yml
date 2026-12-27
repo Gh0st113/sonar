@@ -1,18 +1,19 @@
-# Tests on every pull request and on main, on the two systems the tool runs on and on the maintained Node lines.
-# The checks in lib/controles.test.mjs need exported data: the repo's demo generator provides it, so they run here
-# instead of being skipped.
-name: CI
+# Tests for the conso-tokens dashboard, on every PR and push that changes dashboard/.
+# Runs from dashboard/; the checks in lib/controles.test.mjs need exported data from the demo generator.
+name: dashboard
 
 on:
   pull_request:
+    paths: ['dashboard/**']
   push:
     branches: [main]
+    paths: ['dashboard/**']
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: dashboard-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -27,16 +28,15 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: dashboard
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
 
       - name: Build demo data
-        # runner.temp is only available at step level, not in the job env.
-        # HOME on Linux, USERPROFILE on Windows: os.homedir() reads one or the other.
         env:
           DEMO_HOME: ${{ runner.temp }}/demo-home
           CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
@@ -46,7 +46,6 @@ jobs:
           HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node exporter.mjs
 
       - name: Tests
-        # Guard against silent skips in lib/controles.test.mjs if demo output ever goes missing.
         env:
           CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
         run: |
@@ -55,5 +54,4 @@ jobs:
           node --test
 
       - name: Working tree unchanged
-        # A data update must never change the repo or write into git-ignored data/ or donnees/.
         run: git diff --exit-code && test -z "$(git status --porcelain)" && test ! -e data && test ! -e donnees

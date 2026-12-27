@@ -164,7 +164,7 @@ utilisé. Au-delà de 3 Mio, son contenu part dans une archive à côté (`quota
 "pluginConfigs": { "sonar@sonar-mods": { "options": { "quotaLog": true } } }
 ```
 
-Le tableau de bord compagnon **[conso-tokens](https://github.com/Gh0st113/conso-tokens)** (100 % local, hors ligne, zéro
+Le tableau de bord compagnon **[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/dashboard)** (100 % local, hors ligne, zéro
 dépendance npm) lit ce fichier JSONL en plus des journaux de session de Claude Code pour afficher l'historique des quotas,
 les tendances et les coûts.
 

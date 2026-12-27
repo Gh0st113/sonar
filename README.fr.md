@@ -236,7 +236,7 @@ Le fonctionnement complet, les réglages (seuils, langue, branches protégées�
 sont décrits dans [docs/details.fr.md](docs/details.fr.md).
 
 Pour visualiser l'historique de votre utilisation et de vos quotas, les tendances et les coûts dans le temps, le
-tableau de bord compagnon **[conso-tokens](https://github.com/Gh0st113/conso-tokens)** fonctionne 100 % en local et hors
+tableau de bord compagnon **[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/dashboard)** fonctionne 100 % en local et hors
 ligne, sans aucune dépendance npm. Il exploite notamment le journal `~/.claude/sonar/quota-log.jsonl` écrit par sonar
 lorsque `quotaLog: true` est activé.
 
