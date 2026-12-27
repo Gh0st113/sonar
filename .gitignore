@@ -5,3 +5,22 @@ plugin/tsconfig.json
 node_modules/
 # Fichiers du Finder (macOS)
 .DS_Store
+# Dashboard: réglages et données personnels, jamais dans git
+dashboard/config.local.json
+dashboard/config.local.json.*
+dashboard/donnees/
+dashboard/data/
+dashboard/page/index.doc.json
+dashboard/releves.json
+dashboard/readings.json
+# Fichiers temporaires et éditeurs
+*.tmp
+.env*
+Thumbs.db
+*.swp
+*.swo
+*.bak
+*~
+desktop.ini
+.vscode/
+.idea/
