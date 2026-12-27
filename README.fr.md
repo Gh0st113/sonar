@@ -176,6 +176,7 @@ fichiers modifiés et coût. Il se ferme par sa croix.
 | Tapez | Pour |
 |---|---|
 | `/sonar` | ouvrir le détail |
+| `/sonar tableau` | mettre à jour et ouvrir le tableau de bord embarqué dans le navigateur (Node.js 22+ requis) |
 | `/sonar bandeau` | ajouter le bandeau |
 | `/sonar bandeau off` | retirer le bandeau (dans l’appli de bureau, sa croix en haut à droite fait pareil) |
 | `/sonar ttl` | dire combien de temps dure le cache, et si cette durée est forcée |
@@ -236,9 +237,11 @@ Le fonctionnement complet, les réglages (seuils, langue, branches protégées�
 sont décrits dans [docs/details.fr.md](docs/details.fr.md).
 
 Pour visualiser l'historique de votre utilisation et de vos quotas, les tendances et les coûts dans le temps, le
-tableau de bord compagnon **[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/dashboard)** fonctionne 100 % en local et hors
-ligne, sans aucune dépendance npm. Il exploite notamment le journal `~/.claude/sonar/quota-log.jsonl` écrit par sonar
-lorsque `quotaLog: true` est activé.
+tableau de bord complet **[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/plugin/dashboard)** est embarqué
+directement dans Sonar (100 % local, hors ligne, zéro dépendance npm, sans serveur local) : tapez `/sonar tableau` ou
+cliquez sur **Tableau de bord** dans le panneau Sonar pour générer et ouvrir `~/.conso-tokens/data/dashboard.html`
+(Node.js 22+ requis). Il exploite aussi `~/.claude/sonar/quota-log.jsonl` et `~/.gemini/sonar/quota-log.jsonl` lorsque
+`quotaLog` est activé.
 
 *(Comme le sonar d'un navire : il sonde en continu ce qui vous entoure pour ne jamais toucher le fond par surprise.)*
 

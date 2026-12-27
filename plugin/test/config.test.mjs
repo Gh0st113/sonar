@@ -57,6 +57,9 @@ test('/sonar command, in French and English', () => {
   assert.deepEqual(parseCommand('masquer'), { hidden: true });
   assert.deepEqual(parseCommand('hide'), { hidden: true });
   assert.deepEqual(parseCommand('show'), { hidden: false });
+  assert.deepEqual(parseCommand('dashboard'), { dashboard: true });
+  assert.deepEqual(parseCommand('tableau'), { dashboard: true });
+  assert.deepEqual(parseCommand('board'), { dashboard: true });
   assert.equal(parseCommand('ttl 10m').error, 'ttl 10m');
   assert.ok(parseCommand('pied bandeau').error);
 });

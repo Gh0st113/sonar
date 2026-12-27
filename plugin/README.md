@@ -9,7 +9,9 @@ terminal, and **Antigravity** (Desktop and CLI). This folder is the plugin for b
 
 - **Footer**: cache state and session cost below the prompt, with the git branch in the terminal.
 - **Banner** (off by default): `/sonar banner` adds one bar per limit and one for the cache, above the prompt.
-- **Details**: `/sonar` opens a pane with reset times, daily budget, cache, branch and cost.
+- **Details**: `/sonar` opens a pane with reset times, daily budget, cache, branch, cost, and a **Dashboard** button.
+- **Usage dashboard**: `/sonar dashboard` (or the **Dashboard** button) updates and opens the bundled self-contained
+  `conso-tokens` HTML dashboard in your browser (requires Node.js 22+, no npm and no background server).
 
 It reads figures Claude Code already has and runs `git status`: nothing is sent to the model.
 
@@ -33,7 +35,7 @@ Usage limits pace (5h and weekly), prompt cache state, git branch and session co
   5h and weekly limits of the current model's pool, and the cache.
 - **Quota log** (off by default): `/sonar log on` writes every pool's changes to `~/.gemini/sonar/quota-log.jsonl`. Beside it,
   `sessions-index.jsonl` gets each conversation's identifier, folder and transcript path, never its content. Both serve
-  [conso-tokens](https://github.com/Gh0st113/conso-tokens), and the panel then draws the quota history.
+  the bundled [conso-tokens](dashboard/README.md) dashboard (`/sonar dashboard` or the **Dashboard** button), and the panel then draws the quota history.
 
 **Install, update, uninstall, CLI status line**: see
 [Install in Antigravity](https://github.com/Gh0st113/sonar#install-in-antigravity) in the main README.
@@ -46,6 +48,7 @@ Usage limits pace (5h and weekly), prompt cache state, git branch and session co
 | Type | To |
 |---|---|
 | `/sonar` | open or refresh the panel, with a summary in the conversation |
+| `/sonar dashboard` | update and open the bundled self-contained usage dashboard in your browser |
 | `/sonar banner` / `banner off` | add or remove the gauges in the CLI status line |
 | `/sonar ttl` | say how long the cache lasts, and whether that is forced |
 | `/sonar ttl 5m` / `1h` / `auto` | set the cache lifetime (`auto` infers it, except for Gemini) |
@@ -55,4 +58,4 @@ Usage limits pace (5h and weekly), prompt cache state, git branch and session co
 | `/sonar log on` / `off` | turn the quota log on or off |
 | `/sonar refresh` | measure the quotas again now |
 
-The French words work too: `bandeau`, `masquer`, `afficher`, `langue`, `horloge`, `journal`, `actualiser`.
+The French words work too: `tableau`, `bandeau`, `masquer`, `afficher`, `langue`, `horloge`, `journal`, `actualiser`.

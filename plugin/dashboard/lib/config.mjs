@@ -137,10 +137,15 @@ export const FUSEAU = fuseau;
 let delaiMaj;
 try { delaiMaj = lireDelaiMaj(c.updateTimeoutSeconds); } catch (e) { erreur(`updateTimeoutSeconds ${e.message}`); }
 export const DELAI_MAJ_S = delaiMaj;
-// Source Antigravity (#130) : clé antigravity, sinon choix fait dans la page, sinon éteinte (règle dans reglages.mjs).
+// Source Antigravity (#130) : clé antigravity, sinon choix fait dans la page, sinon CONSO_TOKENS_ANTIGRAVITY=1
+// (quand lancé depuis Sonar dans Antigravity), sinon éteinte (règle dans reglages.mjs).
 // Avec la clé, page-settings.json n'est pas lu : abîmé, il ne doit alors rien bloquer.
 function deciderAntigravity({ antigravity }) {
-  if (antigravity === undefined) return choisirAntigravity(undefined, lireChoixPage(DONNEES));
+  if (antigravity === undefined) {
+    const choixPage = lireChoixPage(DONNEES);
+    if (choixPage !== undefined) return choisirAntigravity(undefined, choixPage);
+    return choisirAntigravity(undefined, process.env.CONSO_TOKENS_ANTIGRAVITY === '1' ? { enabled: true } : undefined);
+  }
   try { return choisirAntigravity(antigravity); } catch (e) { return erreur(`antigravity ${e.message}`); }
 }
 // Une clé fausse arrête tout, comme les autres réglages. page-settings.json, lui, n'est lu que par agreger et exporter,

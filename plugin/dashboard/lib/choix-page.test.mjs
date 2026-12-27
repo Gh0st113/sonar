@@ -11,9 +11,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FICHIER_CHOIX, ecrireChoixPage, lireChoixPage } from './choix-page.mjs';
 import { choisirAntigravity } from './reglages.mjs';
-import { executerMajParDefaut } from './serveur.mjs';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
+
+function executerMaj(env) {
+  execFileSync(process.execPath, [join(RACINE, 'agreger.mjs')], { env, stdio: 'pipe' });
+  execFileSync(process.execPath, [join(RACINE, 'exporter.mjs')], { env, stdio: 'pipe' });
+}
 
 // Un seul processus, comme le serveur : config.mjs n'y est évalué qu'une fois. `corps` rend ce qu'il faut contrôler.
 function avecConfig(dossier, corps) {
@@ -122,10 +126,7 @@ test('éteindre n\'efface jamais l\'historique : rallumé, les chiffres revienne
       XDG_CONFIG_HOME: join(maison, '.config'), APPDATA: join(maison, 'AppData', 'Roaming'),
       LOCALAPPDATA: join(maison, 'AppData', 'Local'),
     };
-    const maj = async () => {
-      const r = await executerMajParDefaut(RACINE, { env });
-      assert.equal(r.ok, true, r.message);
-    };
+    const maj = () => executerMaj(env);
     // Sans la date ni la liste des fichiers déjà lus, qui dépendent de l'heure du passage
     const archive = () => {
       const lue = JSON.parse(readFileSync(join(donnees, 'archive-antigravity.json'), 'utf8'));

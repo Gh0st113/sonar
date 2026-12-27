@@ -7,6 +7,8 @@ const STRINGS = {
   en: {
     refresh: 'Refresh',
     refreshing: 'Refreshing…',
+    dashboard: 'Dashboard',
+    openingDashboard: 'Opening…',
     settings: 'Settings',
     limits: 'Usage limits & cache',
     otherLimits: 'Other model pool',
@@ -46,6 +48,8 @@ const STRINGS = {
   fr: {
     refresh: 'Actualiser',
     refreshing: 'Actualisation…',
+    dashboard: 'Tableau de bord',
+    openingDashboard: 'Ouverture…',
     settings: 'Réglages',
     limits: 'Limites et cache',
     otherLimits: 'Autre groupe de modèles',
@@ -122,6 +126,7 @@ let askedChange;
 let showSettings = false;
 let settingsLang;
 let busy = false;
+let openingDashboard = false;
 // Refresh was clicked during another refresh.
 let refreshAgain = false;
 // Each setting saved, conversation chosen or /sonar answer has a number. An answer asked before the last one shown is dropped.
@@ -396,6 +401,7 @@ function render(quiet = false) {
       </div>
       <div class="actions">
         ${renderPicker()}
+        <button class="btn" id="btn-dashboard"${openingDashboard ? ' disabled' : ''}>${esc(openingDashboard ? t.openingDashboard : t.dashboard)}</button>
         <button class="btn" id="btn-refresh"${busy ? ' disabled' : ''}>${esc(busy ? t.refreshing : t.refresh)}</button>
         <button class="btn${showSettings ? ' active' : ''}" id="btn-settings">${esc(t.settings)}</button>
       </div>
@@ -531,7 +537,24 @@ settings.addEventListener('change', ({ target: el }) => {
   }
 });
 
+async function openDashboard() {
+  if (openingDashboard) return;
+  openingDashboard = true;
+  say();
+  render();
+  try {
+    const res = await callServerTool({ name: 'sonar_dashboard', arguments: {} });
+    say(res?.structuredContent?.message ?? res?.content?.[0]?.text);
+  } catch (err) {
+    say(err.message);
+  } finally {
+    openingDashboard = false;
+    render();
+  }
+}
+
 function wireEvents() {
+  document.getElementById('btn-dashboard')?.addEventListener('click', () => { void openDashboard(); });
   document.getElementById('btn-refresh')?.addEventListener('click', () => { say(); void refresh(true); });
   document.getElementById('btn-settings')?.addEventListener('click', () => {
     say();

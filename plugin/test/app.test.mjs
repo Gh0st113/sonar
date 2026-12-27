@@ -520,5 +520,13 @@ test('panel page: a refresh asked for is never lost, a message can be read, an o
     assert.equal(await pill('🔥 $0.99', { costEstimated: true }), '🔥 ~$0.99·⎇ main');
     assert.equal(await pill('🔥 $0.99', { costEstimated: false }), '🔥 $0.99·⎇ main');
     assert.equal(await pill('🔥 $0.99', { costEstimated: true, costPartial: true }), '🔥 $0.99·⎇ main');
+
+    // Dashboard button invokes app-only sonar_dashboard tool and displays its status message.
+    p.click('btn-dashboard');
+    assert.equal(p.last().name, 'sonar_dashboard');
+    assert.match(p.html(), /id="btn-dashboard" disabled>Opening…/);
+    await p.answer(p.last(), { structuredContent: { ok: true, opened: true, message: 'Dashboard opened: ~/.conso-tokens/data/dashboard.html' } });
+    assert.match(p.html(), /Dashboard opened: ~\/\.conso-tokens\/data\/dashboard\.html/);
+    assert.match(p.html(), /id="btn-dashboard">Dashboard/);
   });
 });

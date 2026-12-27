@@ -12,10 +12,11 @@ import { construireTablesAntigravity, SUFFIXE } from './lib/agregats-antigravity
 import { controler, controlerAntigravity, rapport } from './lib/controles.mjs';
 import { etatDepot } from './lib/depot.mjs';
 import { ecrireAtomique } from './lib/fichiers.mjs';
+import { construireHtmlAutonome } from './lib/bundle.mjs';
 
 export const AIDE = `Usage : conso-tokens export
 
-  Lit donnees.json et écrit les tables JSON dans export/.
+  Lit donnees.json, écrit les tables JSON dans export/ et génère dashboard.html autonome.
   --help, -h      affiche cette aide`;
 
 export function lireOptionsExporter(argv) {
@@ -164,6 +165,12 @@ async function main(argv) {
   if (inconnus.length) {
     console.log(`Info : modèle(s) hors de GROUPES, chacun en série à part sur la page : ${inconnus.join(', ')}`);
   }
+
+  let version = '';
+  try { version = String(JSON.parse(readFileSync(join(ici, 'package.json'), 'utf8')).version ?? ''); } catch {}
+  const fichierHtml = join(DONNEES, 'dashboard.html');
+  ecrireAtomique(fichierHtml, construireHtmlAutonome({ dossierPage: join(ici, 'page'), tables: toutes, version }));
+  console.log('dashboard ->', fichierHtml);
 
   // Les contrôles n'empêchent pas l'export (code de retour 0) ; la ligne « CONTRÔLES : … » est à citer telle quelle
   const { debutSemaine } = fabriquer(REMISE_A_ZERO);

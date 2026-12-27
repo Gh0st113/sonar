@@ -88,7 +88,24 @@ async function chargerLotInterne(fetchFn, tentative) {
   return brutes;
 }
 
+function chargerLotEmbarque() {
+  const el = globalThis.document?.getElementById?.('conso-data');
+  if (!el) return null;
+  const tables = JSON.parse(el.textContent || '{}');
+  if (!tables || typeof tables !== 'object' || Array.isArray(tables)) return null;
+  const brutes = Object.create(null);
+  for (const [nom, data] of Object.entries(tables)) {
+    if (!NOM_TABLE.test(nom) || NOMS_INTERDITS.has(nom)) continue;
+    brutes[nom] = Array.isArray(data) ? { status: 'ok', data } : { status: 'error', data: [] };
+  }
+  return brutes;
+}
+
 export function chargerLot(fetchFn = fetch) {
+  if (fetchFn === fetch) {
+    const embarque = chargerLotEmbarque();
+    if (embarque) return Promise.resolve(embarque);
+  }
   return chargerLotInterne(fetchFn, 0);
 }
 

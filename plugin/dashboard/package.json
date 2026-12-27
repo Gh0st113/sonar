@@ -1,0 +1,13 @@
+{
+  "name": "conso-tokens",
+  "version": "0.15.0",
+  "private": true,
+  "description": "Local dashboard of Claude Code and Google Antigravity usage: API-price cost of the logs, per week, day, folder, model and session, plus the weekly plan limits.",
+  "keywords": ["claude-code", "antigravity", "usage", "tokens", "cost", "dashboard"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/Gh0st113/sonar.git", "directory": "plugin/dashboard" },
+  "homepage": "https://github.com/Gh0st113/sonar/tree/main/plugin/dashboard#readme",
+  "bugs": { "url": "https://github.com/Gh0st113/sonar/issues" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" }
+}

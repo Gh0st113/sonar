@@ -1,13 +1,13 @@
-# Tests for the conso-tokens dashboard, on every PR and push that changes dashboard/.
-# Runs from dashboard/; the checks in lib/controles.test.mjs need exported data from the demo generator.
+# Tests for the bundled conso-tokens dashboard, on every PR and push that changes plugin/dashboard/.
+# Runs from plugin/dashboard/; the checks in lib/controles.test.mjs need exported data from the demo generator.
 name: dashboard
 
 on:
   pull_request:
-    paths: ['dashboard/**']
+    paths: ['plugin/dashboard/**']
   push:
     branches: [main]
-    paths: ['dashboard/**']
+    paths: ['plugin/dashboard/**']
 
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: dashboard
+        working-directory: plugin/dashboard
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -51,6 +51,7 @@ jobs:
         run: |
           test -s "$CONSO_TOKENS_DIR/data/donnees.json"
           test -s "$CONSO_TOKENS_DIR/data/export/_tables.json"
+          test -s "$CONSO_TOKENS_DIR/data/dashboard.html"
           node --test
 
       - name: Working tree unchanged

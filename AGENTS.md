@@ -6,18 +6,20 @@ full behaviour, data sources and edge cases: `docs/details.md` / `docs/details.f
 - **What it is**: two plugins, a Claude Desktop mod (Code tab) and an Antigravity plugin (Desktop and `agy` CLI), that show usage limits,
   cache state, session cost and git branch. They only read figures the host already has: no model call. The Antigravity
   plugin adds a short fixed text (tool sheet, skill header) to each request: keep it short, a test checks its length.
-  `dashboard/` is the conso-tokens dashboard (own `package.json`, version, tests and `AGENTS.md`; published on npm as
-  `conso-tokens`). Nothing in `plugin/` uses `dashboard/`, or the reverse: each is installed without the other.
+  `plugin/dashboard/` bundles the `conso-tokens` dashboard (own `package.json`, tests and `AGENTS.md`, no npm publish,
+  no local HTTP server): `exporter.mjs` emits a single self-contained `dashboard.html` opened directly by `/sonar dashboard`
+  or the **Dashboard** button in both apps (requires Node.js 22+).
 - **Layout**: `plugin/` is what users install, for both apps. `plugin/core/` is the logic they share, one file per topic, with no I/O; the gauge colours are in `gauge.mjs`, nowhere else.
   Claude Desktop reads `plugin/.claude-plugin/plugin.json` and `plugin/claude/` (`hooks.json`, `register.tsx` (events),
-  `state.ts` (settings, texts, account), `session-cache.ts` (session log restored at start), `draw.tsx` (display),
-  `session-log.mjs`, `quota-log.mjs`, `types.d.ts`);
+  `state.ts` (settings, texts, account), `session-cache.ts` (session log restored at start), `dashboard.ts` (bundled dashboard runner),
+  `draw.tsx` (display), `session-log.mjs`, `quota-log.mjs`, `types.d.ts`);
   `plugin/.claude-plugin/types/` is written by the app at load time and ignored by git.
   Antigravity reads `plugin/.antigravity-plugin/plugin.json`, `plugin/hooks.json` and `plugin/mcp_config.json` (at the plugin root, nowhere else), and `plugin/antigravity/`
-  (MCP App in `bin/mcp-server.mjs` + `ui/app.js` and `ui/styles.css`, no build, hooks in `bin/hook.mjs`, CLI `statusLine` in `bin/statusline.mjs`, `/sonar` skill in `skills/sonar/SKILL.md`).
+  (MCP App in `bin/mcp-server.mjs` + `ui/app.js` and `ui/styles.css`, no build, hooks in `bin/hook.mjs`, CLI `statusLine` in `bin/statusline.mjs`, `lib/dashboard.mjs` (bundled dashboard runner), `/sonar` skill in `skills/sonar/SKILL.md`).
+  `plugin/dashboard/` holds the bundled `conso-tokens` pipeline (`cli.mjs`, `agreger.mjs`, `exporter.mjs`, `lib/bundle.mjs`, `page/`).
   `.claude-plugin/` is the Claude marketplace entry; `docs/` holds the details and screenshots.
 - **Never add** `skills/`, `hooks/hooks.json` or `bin/` directly in `plugin/`: Claude loads the first two by itself, and Antigravity's skill would cost tokens in every Claude session; claude.ai refuses a plugin with a `bin/` there.
-- **Tests** (`plugin/test/`): `npm test` and `claude plugin test plugin` (CI runs both, `.github/workflows/tests.yml`); `claude plugin validate plugin`; `agy plugin validate plugin --strict`.
+- **Tests** (`plugin/test/` and `plugin/dashboard/`): `npm test` and `claude plugin test plugin` (CI runs both, `.github/workflows/tests.yml`); `claude plugin validate plugin`; `agy plugin validate plugin --strict`; dashboard suite in `plugin/dashboard/` (`.github/workflows/dashboard.yml`).
 - **Version**: `plugin/.claude-plugin/plugin.json` and `plugin/.antigravity-plugin/plugin.json`, nowhere else; a test checks that they match.
 - **Bilingual docs**: README, `plugin/README` and docs exist in English and French: change both together.
 - **Documentation comments**: follow the file type — JSDoc in `.mjs` (brace types: `@param {number} x`), TSDoc in `.ts`/`.tsx`

@@ -49,7 +49,7 @@ let gitRuns = 0
 let gitBroken = false
 let openPanes: { id: string }[] = []
 // `ownStore`: no mocked store, the test plugs in its own.
-function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo'; pane?: boolean; tail?: string; store?: Record<string, unknown>; ownStore?: boolean; surfaces?: ('desktop' | 'terminal')[] | 'failing'; gitSlow?: boolean } = {}) {
+function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo'; pane?: boolean; tail?: string; store?: Record<string, unknown>; ownStore?: boolean; surfaces?: ('desktop' | 'terminal')[] | 'failing'; gitSlow?: boolean; onProcess?: (argv: string[]) => { exitCode: number; stdout: string; stderr: string } | undefined } = {}) {
   const clock = mock.clock(on, { now: T0 })
   // Reset between tests: a call from a previous test must not pass for the current one.
   argvTail = []
@@ -68,6 +68,10 @@ function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo';
   on('session.usage', () => ({ value: { startedAt: T0, context: { window: 200_000 }, rateLimits: [] } }))
   on('session.repo', () => ({ value: opts.git === 'no-repo' ? null : { root: 'C:/Code/projet-a', remote: 'git@github.com:octo/projet-a.git', internal: false, name: null } }))
   on('process.run', async (_, e) => {
+    if (opts.onProcess) {
+      const custom = opts.onProcess([...e.argv])
+      if (custom) return { value: { ...custom, isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     if (e.argv[0] === 'tail') {
       argvTail = [...e.argv]
       if (opts.tail === undefined) throw new Error('tail not found')
@@ -1161,4 +1165,64 @@ test('robustness: synthetic answer ignored, I/O error of the small log fallen ba
   expect(await runSonar($, 'bandeau')).toBe('Sonar : pied, durée du cache inconnue.')
   expect(await runSonar($, 'ttl 1h')).not.toContain('forcée')
   expect(await runSonar($, 'ttl auto')).not.toContain('déduite')
+})
+
+test('/sonar dashboard and Pane button: runs bundled conso-tokens update and opens dashboard.html', FR, async ($, on) => {
+  const ran: string[][] = []
+  const toasts: string[] = []
+  let nodeFail = false
+  let exitCode = 0
+  let openFail = false
+  mockEngine(on, {
+    git: 'no-repo',
+    pane: true,
+    onProcess: (argv) => {
+      ran.push(argv)
+      if (argv[0] === 'node') {
+        if (nodeFail) throw new Error('ENOENT')
+        return { exitCode, stdout: 'dashboard -> /Users/alice/.conso-tokens/data/dashboard.html\n', stderr: '' }
+      }
+      if (argv[0] === 'open' || argv[0] === 'xdg-open') {
+        return { exitCode: openFail ? 1 : 0, stdout: '', stderr: '' }
+      }
+      return undefined
+    },
+  })
+  on('env.get', (_, e) => {
+    if (e.name === 'CLAUDE_PLUGIN_ROOT') return { value: '/plugins/sonar' }
+    if (e.name === 'HOME') return { value: '/Users/alice' }
+    return { value: undefined }
+  })
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  await startSession($)
+
+  // /sonar tableau runs node <plugin>/dashboard/cli.mjs update and opens dashboard.html.
+  expect(await runSonar($, 'tableau')).toBe('Tableau de bord ouvert : /Users/alice/.conso-tokens/data/dashboard.html')
+  expect(ran[0]).toEqual(['node', '/plugins/sonar/dashboard/cli.mjs', 'update'])
+  expect(ran[1]).toEqual(['open', '/Users/alice/.conso-tokens/data/dashboard.html'])
+
+  // Pane on desktop renders a Dashboard button that runs the same flow and shows a toast.
+  const desktopPane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const buttons = await desktopPane.findAll({ type: 'Button' }) as { props: { label?: string } }[]
+  expect(buttons.map(b => b.props.label)).toEqual(['Tableau de bord'])
+  await desktopPane.press({ key: 'dashboard' })
+  await desktopPane.unmount()
+  expect(toasts.at(-1)).toBe('Tableau de bord ouvert : /Users/alice/.conso-tokens/data/dashboard.html')
+
+  // Browser opener fails: file path is still returned.
+  openFail = true
+  expect(await runSonar($, 'dashboard')).toContain('Tableau de bord généré')
+  expect(await runSonar($, 'dashboard')).toContain('/Users/alice/.conso-tokens/data/dashboard.html')
+
+  // Non-zero exit from node update: clear failure message.
+  openFail = false
+  exitCode = 1
+  expect(await runSonar($, 'dashboard')).toBe('Impossible de générer le tableau de bord local.')
+
+  // Node missing: specific Node 22+ message.
+  nodeFail = true
+  expect(await runSonar($, 'dashboard')).toContain('Node.js 22+')
 })

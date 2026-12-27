@@ -1,7 +1,7 @@
 // Plugin settings and /sonar commands. Nothing here is specific to a plan or a person: thresholds, language,
 // segments and branches come from the config.
 
-const ALIAS = { bandeau: 'banner', masquer: 'hide', afficher: 'show' };
+const ALIAS = { bandeau: 'banner', masquer: 'hide', afficher: 'show', tableau: 'dashboard', board: 'dashboard' };
 /** Segments shown, in order. No "context": Claude Code already shows it (like the 5 h %), the option value is ignored. */
 export const SEGMENTS = ['quotas', 'cache', 'repo', 'cost'];
 /** `depot` and `cout`: former internal names, still accepted in the option. */
@@ -89,9 +89,9 @@ export function readConfig(options = {}, hostLocale = '') {
 }
 
 /**
- * Arguments of `/sonar` (French or English): "bandeau [on|off]", "ttl [5m|1h|auto]", masquer/afficher, or nothing (help).
+ * Arguments of `/sonar` (French or English): "bandeau [on|off]", "ttl [5m|1h|auto]", masquer/afficher, dashboard/tableau, or nothing (help).
  * @param {string | undefined} args raw command arguments
- * @returns {{ help?: boolean, banner?: boolean, showTtl?: boolean, ttl?: string, hidden?: boolean, error?: string }} parsed command
+ * @returns {{ help?: boolean, banner?: boolean, showTtl?: boolean, ttl?: string, hidden?: boolean, dashboard?: boolean, error?: string }} parsed command
  */
 export function parseCommand(args) {
   const words = String(args ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean).map((m) => ALIAS[m] ?? m);
@@ -100,5 +100,6 @@ export function parseCommand(args) {
   if (words[0] === 'ttl' && words.length === 1) return { showTtl: true };
   if (words[0] === 'ttl' && words.length === 2 && ['5m', '1h', 'auto'].includes(words[1])) return { ttl: words[1] };
   if (words.length === 1 && (words[0] === 'hide' || words[0] === 'show')) return { hidden: words[0] === 'hide' };
+  if (words.length === 1 && words[0] === 'dashboard') return { dashboard: true };
   return { error: String(args ?? '').trim() };
 }

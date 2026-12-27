@@ -20,6 +20,7 @@ Show live usage limits pace, prompt cache warmth, git branch, and session cost.
 ## Supported `/sonar` arguments (English or French)
 
 - `/sonar` — open/refresh the Sonar Side Pane and show the current summary
+- `/sonar dashboard` / `/sonar tableau` — update and open the full usage dashboard in your browser
 - `/sonar banner` / `/sonar bandeau` — enable the pace-gauge banner in CLI `statusLine`
 - `/sonar banner off` / `/sonar bandeau off` — remove it from the CLI `statusLine`
 - `/sonar ttl` — say the current prompt cache lifetime and whether it is forced

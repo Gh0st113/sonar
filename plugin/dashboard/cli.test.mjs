@@ -29,7 +29,6 @@ test('cli.mjs : --help et -h sur toutes les commandes (EN et FR) affichent l’a
       ['aggregate', '--help'], ['agreger', '-h'],
       ['export', '--help'], ['exporter', '-h'],
       ['prices', '--help'], ['tarifs', '-h'],
-      ['serve', '--help'], ['servir', '-h'],
       ['page', '--help'], ['page', '-h'],
       ['help'], ['help', '--help'], ['aide', '-h'], ['--help'], ['-h'],
     ];
@@ -42,7 +41,7 @@ test('cli.mjs : --help et -h sur toutes les commandes (EN et FR) affichent l’a
     }
 
     // Scripts racine appelés directement avec --help / -h
-    for (const script of ['agreger.mjs', 'exporter.mjs', 'maj-tarifs.mjs', 'servir.mjs']) {
+    for (const script of ['agreger.mjs', 'exporter.mjs', 'maj-tarifs.mjs']) {
       for (const flag of ['--help', '-h']) {
         const r = spawnSync(process.execPath, [join(RACINE, script), flag], { env, encoding: 'utf8' });
         assert.equal(r.status, 0, `${script} ${flag} stderr=${r.stderr}`);

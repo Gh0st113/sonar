@@ -25,6 +25,8 @@ test('parseAgyCommand & resolveAgyQuotaLogPath', () => {
   assert.deepEqual(parseAgyCommand('log on'), { quotaLog: true });
   assert.deepEqual(parseAgyCommand('journal off'), { quotaLog: false });
   assert.deepEqual(parseAgyCommand('refresh'), { refresh: true });
+  assert.deepEqual(parseAgyCommand('dashboard'), { dashboard: true });
+  assert.deepEqual(parseAgyCommand('tableau'), { dashboard: true });
   assert.equal(parseAgyCommand('bogus').error, 'bogus');
 
   assert.equal(resolveAgyQuotaLogPath('', '/Users/test', '/Users/test/.gemini/sonar'), '/Users/test/.gemini/sonar/quota-log.jsonl');

@@ -133,7 +133,47 @@ test('mcp-server.mjs stdio smoke test (including through symlink): answers initi
     await done;
     child.kill();
     assert.equal(replies[0].result.serverInfo.name, 'sonar');
-    assert.equal(replies[1].result.tools.length, 3);
+    assert.equal(replies[1].result.tools.length, 4);
+  });
+});
+
+test('sonar_dashboard and /sonar dashboard: runs update and opens dashboard.html', async () => {
+  await withTempDir(async (dir) => {
+    const htmlPath = path.join(dir, '.conso-tokens', 'data', 'dashboard.html');
+    const opened = [];
+    const opts = {
+      dataDir: dir,
+      homeDir: dir,
+      skipUsageFetch: true,
+      runUpdate: async () => htmlPath,
+      openFile: async (p) => { opened.push(p); return true; },
+    };
+    saveUserConfig({ language: 'en' }, dir);
+
+    const direct = await callTool('sonar_dashboard', {}, opts);
+    assert.equal(direct.isError, undefined);
+    assert.equal(direct.structuredContent.ok, true);
+    assert.equal(direct.structuredContent.opened, true);
+    assert.equal(direct.structuredContent.path, '~/.conso-tokens/data/dashboard.html');
+    assert.match(direct.structuredContent.message, /Dashboard opened: ~\/\.conso-tokens\/data\/dashboard\.html/);
+    assert.deepEqual(opened, [htmlPath]);
+
+    // Via /sonar tableau in French.
+    saveUserConfig({ language: 'fr' }, dir);
+    const viaCmd = await callTool('sonar_open', { args: 'tableau' }, opts);
+    assert.match(viaCmd.structuredContent.message, /Tableau de bord ouvert : ~\/\.conso-tokens\/data\/dashboard\.html/);
+
+    // Browser opener fails: path still reported cleanly.
+    const noBrowser = await callTool('sonar_dashboard', {}, { ...opts, openFile: async () => false });
+    assert.equal(noBrowser.structuredContent.ok, true);
+    assert.equal(noBrowser.structuredContent.opened, false);
+    assert.match(noBrowser.structuredContent.message, /Tableau de bord généré/);
+
+    // Update error: isError returned without leaking local paths.
+    const failed = await callTool('sonar_dashboard', {}, { ...opts, runUpdate: async () => { throw new Error(dir); } });
+    assert.equal(failed.isError, true);
+    assert.equal(failed.structuredContent.ok, false);
+    assert.doesNotMatch(failed.content[0].text, new RegExp(dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   });
 });
 

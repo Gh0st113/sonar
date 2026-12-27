@@ -174,6 +174,7 @@ Close it with its cross.
 | Type | To |
 |---|---|
 | `/sonar` | open the details |
+| `/sonar dashboard` | update and open the bundled usage dashboard in your browser (needs Node.js 22+) |
 | `/sonar banner` | add the banner |
 | `/sonar banner off` | remove the banner (in the desktop app, its × top right does the same) |
 | `/sonar ttl` | say how long the cache lasts, and whether that is forced |
@@ -230,10 +231,11 @@ In Antigravity, they come from the `agy` command: check that `agy --version` ans
 How it all works, the settings (thresholds, language, protected branches…), the usage limit log and the tests are
 described in [docs/details.md](docs/details.md).
 
-To visualize your usage and quota history, trends and costs over time, the companion dashboard
-**[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/dashboard)** runs 100% locally and offline with zero npm
-dependencies. Among other local data, it reads `~/.claude/sonar/quota-log.jsonl` once `quotaLog: true` is enabled in
-sonar.
+To visualize your usage and quota history, trends and costs over time, the full
+**[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/plugin/dashboard)** dashboard is bundled directly inside
+Sonar (100% local, offline, zero npm dependencies, no background server): run `/sonar dashboard` or click
+**Dashboard** in the Sonar pane/panel to generate and open `~/.conso-tokens/data/dashboard.html` (requires Node.js 22+).
+It also reads `~/.claude/sonar/quota-log.jsonl` and `~/.gemini/sonar/quota-log.jsonl` when `quotaLog` is enabled.
 
 *(Like a ship's sonar: it keeps sounding what lies around you so you never hit bottom by surprise.)*
 
