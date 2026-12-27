@@ -1,0 +1,2 @@
+# Vendored third-party files must keep their exact bytes (published SHA-256), whatever core.autocrlf says
+page/vendor/** -text

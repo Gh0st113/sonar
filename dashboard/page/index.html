@@ -1,0 +1,995 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>conso-tokens</title>
+  <link rel="icon"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c86442'/%3E%3Crect x='7' y='17' width='4.5' height='8' rx='1.5' fill='%23f7f5f0'/%3E%3Crect x='13.75' y='11' width='4.5' height='14' rx='1.5' fill='%23f7f5f0'/%3E%3Crect x='20.5' y='7' width='4.5' height='18' rx='1.5' fill='%23f7f5f0'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="theme.css">
+  <script src="theme-init.js"></script>
+</head>
+<body>
+  <div class="cc cc-lang-fr">
+    <aside class="cc-sidebar">
+      <div class="cc-sidebar-entete">
+        <div class="cc-brand">
+          <h1 id="titre">conso-tokens</h1>
+          <span class="cc-badge"><span lang="fr">100 % local</span><span lang="en">100 % local</span></span>
+        </div>
+        <span class="cc-seg cc-sources" role="group" data-sources data-t-aria="source.aria"
+          aria-label="Source des données" hidden></span>
+        <div class="cc-prefs">
+          <button type="button" class="cc-btn cc-reglages-btn" data-reglages-bouton aria-expanded="false"
+            aria-controls="reglages" data-t-aria="reglages.aria" aria-label="Réglages">
+            <svg class="cc-reglages-ico" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2 5h6M12 5h2M2 11h2M8 11h6"></path>
+              <circle cx="10" cy="5" r="2"></circle>
+              <circle cx="6" cy="11" r="2"></circle>
+            </svg>
+            <span class="cc-reglages-nom"><span lang="fr">Réglages</span><span lang="en">Settings</span></span>
+          </button>
+          <div class="cc-reglages" id="reglages" data-reglages role="group" data-t-aria="reglages.aria"
+            aria-label="Réglages" hidden>
+            <div class="cc-reglage">
+              <span><span lang="fr">Langue</span><span lang="en">Language</span></span>
+              <span class="cc-seg" id="langues" role="group" data-t-aria="langue.aria"
+                aria-label="Langue d'affichage"></span>
+            </div>
+            <div class="cc-reglage">
+              <span><span lang="fr">Thème</span><span lang="en">Theme</span></span>
+              <span class="cc-seg" role="group" data-t-aria="theme.aria" aria-label="Thème"><button type="button"
+                data-theme-choix="auto"
+                aria-pressed="true"><span lang="fr">Auto</span><span lang="en">Auto</span></button><button type="button"
+                data-theme-choix="light"
+                aria-pressed="false"><span lang="fr">Clair</span><span lang="en">Light</span></button><button
+                type="button" data-theme-choix="dark"
+                aria-pressed="false"><span lang="fr">Sombre</span><span lang="en">Dark</span></button></span>
+            </div>
+            <div class="cc-reglage">
+              <span><span lang="fr">Noms des dossiers</span><span lang="en">Folder names</span></span>
+              <span class="cc-seg" role="group" data-t-aria="anonyme.aria" aria-label="Noms des dossiers"><button
+                type="button" data-anonyme="0"
+                aria-pressed="true"><span lang="fr">Visibles</span><span lang="en">Shown</span></button><button
+                type="button" data-anonyme="1"
+                aria-pressed="false"><span lang="fr">Masqués</span><span lang="en">Hidden</span></button></span>
+            </div>
+            <div class="cc-outils" role="group" data-outils data-t-aria="outils.aria" aria-label="Outils affichés"
+              hidden>
+              <span><span lang="fr">Outils affichés</span><span lang="en">Tools shown</span></span>
+              <ul data-outils-liste></ul>
+              <div class="cc-ouverture" data-ouverture-ligne>
+                <span><span lang="fr">À l'ouverture de la page</span><span lang="en">When the page opens</span></span>
+                <span class="cc-seg" role="group" data-t-aria="ouverture.aria"
+                  aria-label="À l'ouverture de la page"><button type="button" data-ouverture="dernier"
+                  aria-pressed="true"><span lang="fr">Dernier consulté</span><span lang="en">Last
+                  viewed</span></button><button type="button" data-ouverture="premier"
+                  aria-pressed="false"><span><span lang="fr">Toujours</span><span lang="en">Always</span></span>
+                  <span data-ouverture-nom></span></button></span>
+              </div>
+            </div>
+            <p class="cc-reglages-note"><span><span lang="fr">Gardés dans ce
+              navigateur</span><span lang="en">Kept in this browser</span></span><span data-version
+              hidden></span></p>
+            <div class="cc-lecture" data-lecture hidden>
+              <div class="cc-reglage">
+                <span><span lang="fr">Lire Antigravity</span><span lang="en">Read Antigravity</span></span>
+                <span class="cc-seg" role="group" data-t-aria="lecture.aria" aria-label="Lire Antigravity"><button
+                  type="button" data-lire="0" aria-describedby="lecture-textes"
+                  aria-pressed="false"><span lang="fr">Non</span><span lang="en">No</span></button><button
+                  type="button" data-lire="1" aria-describedby="lecture-textes"
+                  aria-pressed="false"><span lang="fr">Oui</span><span lang="en">Yes</span></button></span>
+              </div>
+              <div id="lecture-textes">
+                <p data-lecture-texte="aide"><span lang="fr">Compte ses jetons à partir de ses journaux, jamais le
+                  contenu des conversations.</span><span lang="en">Counts its tokens from its logs, never the content of
+                  conversations.</span></p>
+                <p data-lecture-texte="verrou" hidden><span lang="fr">Fixé par « config.local.json ». Pour choisir ici,
+                  retirez-y la clé « antigravity », rechargez la page, puis choisissez Oui ou Non avant
+                  d'actualiser.</span><span lang="en">Set by “config.local.json”. To choose here, remove its
+                  “antigravity” key, reload the page, then choose Yes or No before refreshing.</span></p>
+                <p data-lecture-texte="illisible" hidden><span lang="fr">« config.local.json » est illisible :
+                  corrigez-le, puis rechargez la page.</span><span lang="en">“config.local.json” cannot be read: fix it,
+                  then reload the page.</span></p>
+                <p data-lecture-texte="seul" hidden><span lang="fr">Claude Code n'a aucune donnée ici : arrêter
+                  laisserait le tableau de bord vide.</span><span lang="en">Claude Code has no data here: stopping would
+                  leave the dashboard empty.</span></p>
+                <p data-lecture-texte="confirmer" hidden><span lang="fr">Arrêter de lire Antigravity ? Sa vue disparaît
+                  du tableau de bord. L'historique déjà lu est gardé et revient si vous rallumez. Une
+                  conversation supprimée entre-temps y manquerait.</span><span lang="en">Stop reading Antigravity? Its
+                  view goes away. The history already read is kept and comes back if you turn it on again. A
+                  conversation deleted in the meantime would be missing.</span></p>
+              </div>
+              <div class="cc-lecture-choix" data-lecture-texte="confirmer" hidden><button type="button"
+                class="cc-btn cc-btn-accent" data-lecture-arreter
+                aria-describedby="lecture-textes"><span lang="fr">Arrêter la lecture</span><span lang="en">Stop
+                reading</span></button><button type="button" class="cc-btn" data-lecture-annuler
+                aria-describedby="lecture-textes"><span lang="fr">Annuler</span><span lang="en">Cancel</span></button>
+              </div>
+              <p class="cc-reglages-note"><span><span lang="fr">Gardé sur ce PC</span><span lang="en">Kept on this
+                PC</span></span><span data-version hidden></span></p>
+            </div>
+          </div>
+          <a class="cc-github" href="https://github.com/Gh0st113/conso-tokens" target="_blank" rel="noopener noreferrer"
+            data-t-aria="github.aria" aria-label="Code source sur GitHub (nouvel onglet)">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M 8 0 C 3.58 0 0 3.58 0 8 c 0 3.54 2.29 6.53 5.47 7.59 .4 .07 .55 -.17 .55 -.38 0 -.19 -.01
+                -.82 -.01 -1.49 -2.01 .37 -2.53 -.49 -2.69 -.94 -.09 -.23 -.48 -.94 -.82 -1.13 -.28 -.15 -.68 -.52
+                -.01 -.53 .63 -.01 1.08 .58 1.23 .82 .72 1.21 1.87 .87 2.33 .66 .07 -.52 .28 -.87 .51 -1.07 -1.78 -.2
+                -3.64 -.89 -3.64 -3.95 0 -.87 .31 -1.59 .82 -2.15 -.08 -.2 -.36 -1.02 .08 -2.12 0 0 .67 -.21 2.2 .82
+                .64 -.18 1.32 -.27 2 -.27 s 1.36 .09 2 .27 c 1.53 -1.04 2.2 -.82 2.2 -.82 .44 1.1 .16 1.92 .08 2.12
+                .51 .56 .82 1.27 .82 2.15 0 3.07 -1.87 3.75 -3.65 3.95 .29 .25 .54 .73 .54 1.48 0 1.07 -.01 1.93 -.01
+                2.2 0 .21 .15 .46 .55 .38 A 8.01 8.01 0 0 0 16 8 c 0 -4.42 -3.58 -8 -8 -8 z"></path>
+            </svg>
+          </a>
+        </div>
+      </div>
+
+      <nav class="cc-nav" data-t-aria="nav.aria" aria-label="Sections du tableau de bord">
+        <a href="#synthese"><span lang="fr">Synthèse</span><span lang="en">Overview</span></a>
+        <a href="#modeles"><span lang="fr">Modèles</span><span lang="en">Models</span></a>
+        <a href="#tendances"><span lang="fr">Tendances</span><span lang="en">Trends</span></a>
+        <a href="#heures"><span lang="fr">Heures</span><span lang="en">Hours</span></a>
+        <a href="#repartition"><span lang="fr">Répartition</span><span lang="en">Breakdown</span></a>
+        <a href="#sessions"><span lang="fr">Sessions</span><span lang="en">Sessions</span></a>
+        <a href="#qualite"><span lang="fr">Qualité des données</span><span lang="en">Data quality</span></a>
+        <span class="cc-nav-partie" data-pour="claude"><span lang="fr">Propre à Claude</span><span lang="en">Specific
+          to Claude</span></span>
+        <a href="#plafond" data-pour="claude"><span lang="fr">Plafonds</span><span lang="en">Caps</span></a>
+        <a href="#reconstructions" data-pour="claude"><span lang="fr">Cache reconstruit</span><span lang="en">Cache
+          rebuilds</span></a>
+      </nav>
+
+      <div class="cc-sidebar-pied">
+        <div class="cc-maj" hidden>
+          <button type="button" class="cc-btn cc-btn-accent cc-maj-btn" data-maj>
+            <svg class="cc-maj-ico" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.65"></path>
+              <path d="M13.5 2.5v2.8h-2.8"></path>
+            </svg>
+            <span><span lang="fr">Actualiser</span><span lang="en">Refresh</span></span>
+          </button>
+          <div class="cc-maj-prog" data-maj-prog hidden aria-hidden="true"><div class="cc-maj-prog-barre"></div></div>
+          <div class="cc-maj-etat-ligne" data-maj-zone hidden>
+            <span class="cc-muted" data-maj-etat="enCours" hidden><span><span lang="fr">Actualisation…
+              </span><span lang="en">Refreshing… </span></span><span data-maj-chrono>0 s</span></span>
+            <span class="cc-maj-ok" data-maj-etat="ok" hidden><span lang="fr">Mis à
+              jour</span><span lang="en">Updated</span></span>
+            <span class="cc-maj-ko" data-maj-etat="occupe" hidden><span lang="fr">Déjà en
+              cours</span><span lang="en">Already running</span></span>
+            <span class="cc-maj-ko" data-maj-etat="erreur"
+              hidden><span lang="fr">Échec</span><span lang="en">Failed</span></span>
+          </div>
+          <div class="cc-maj-detail" data-maj-detail hidden></div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="cc-main">
+      <header class="cc-topbar">
+        <div class="cc-topbar-resume">
+          <p class="cc-lead" data-draw="vueResume">—</p>
+          <p class="cc-age cc-muted" data-draw="vueAge" hidden></p>
+        </div>
+
+        <div class="cc-topbar-ctrl">
+          <span class="cc-seg" role="group" data-t-aria="periode.aria" aria-label="Période"><button type="button"
+            data-periode="7" aria-pressed="false"><span lang="fr">7 j</span><span lang="en">7 d</span></button><button
+            type="button" data-periode="30" aria-pressed="false"><span lang="fr">30 j</span><span lang="en">30
+            d</span></button><button type="button" data-periode="90" aria-pressed="true"><span lang="fr">90
+            j</span><span lang="en">90 d</span></button><button type="button" data-periode="365"
+            aria-pressed="false"><span lang="fr">1 an</span><span lang="en">1 yr</span></button><button type="button"
+            data-periode="tout"
+            aria-pressed="false"><span lang="fr">tout</span><span lang="en">all</span></button><button type="button"
+            data-periode-dates aria-pressed="false" aria-expanded="false"><span
+            data-dates-defaut><span lang="fr">Dates…</span><span lang="en">Dates…</span></span><span
+            data-dates-libelle hidden></span></button></span>
+          <select class="cc-select" data-periode-annee data-t-aria="annee.aria" aria-label="Année calendaire"
+            hidden></select>
+          <span class="cc-seg" role="group" data-t-aria="unite.aria" aria-label="Unité d'affichage"><button
+            type="button" data-unite="usd"
+            aria-pressed="true"><span lang="fr">dollars</span><span lang="en">dollars</span></button><button
+            type="button" data-unite="jetons"
+            aria-pressed="false"><span lang="fr">jetons</span><span lang="en">tokens</span></button></span>
+          <button type="button" class="cc-btn cc-btn-accent cc-maj-compact" data-maj data-t-aria="maj.aria"
+            aria-label="Actualiser" hidden>
+            <svg class="cc-maj-ico" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.65"></path>
+              <path d="M13.5 2.5v2.8h-2.8"></path>
+            </svg>
+          </button>
+        </div>
+
+        <div class="cc-dates-panneau" data-dates-panneau role="group" data-t-aria="dates.aria"
+          aria-label="Plage de dates personnalisée" hidden>
+          <label class="cc-date-champ"><span><span lang="fr">Du</span><span lang="en">From</span></span><input
+            type="date" class="cc-date-input" data-date-debut data-t-aria="date.debut.aria"
+            aria-label="Date de début"></label>
+          <label class="cc-date-champ"><span><span lang="fr">au</span><span lang="en">to</span></span><input
+            type="date" class="cc-date-input" data-date-fin data-t-aria="date.fin.aria"
+            aria-label="Date de fin"></label>
+          <button type="button" class="cc-btn cc-btn-accent cc-dates-ok"
+            data-dates-ok><span lang="fr">OK</span><span lang="en">OK</span></button>
+        </div>
+      </header>
+
+      <main class="cc-contenu">
+        <div class="cc-erreur-lot" role="alert" data-erreur-lot hidden>
+          <p><span lang="fr">Impossible de charger les données exportées.</span><span lang="en">Unable to load exported
+            data.</span></p>
+          <button type="button" class="cc-btn"
+            data-reessayer><span lang="fr">Réessayer</span><span lang="en">Retry</span></button>
+        </div>
+
+        <p class="cc-card cc-muted" data-detail-absent data-pour="claude" hidden><span lang="fr">Cet export
+          vient d'une version précédente : il y manque des chiffres par modèle, par session ou par dossier.
+          Cliquez sur Actualiser ou lancez conso-tokens update.</span><span lang="en">This export comes from
+          an earlier version: some figures per model, session or folder are missing. Click Refresh or run
+          conso-tokens update.</span></p>
+        <p class="cc-card cc-muted" data-detail-absent data-pour="antigravity" hidden><span lang="fr">Cet export vient
+          d'une version précédente : la taille du contexte et le coût par type de jetons y manquent.
+          Cliquez sur Actualiser ou lancez conso-tokens update.</span><span lang="en">This export comes from
+          an earlier version: context size and cost per token type are missing. Click Refresh or run
+          conso-tokens update.</span></p>
+
+        <section class="cc-card cc-forfait" id="forfait" data-pour="claude">
+          <div class="cc-forfait-corps dash-skeleton" data-draw="vueForfait"></div>
+          <p class="cc-forfait-repli" data-draw="cycleRepli" hidden><span lang="fr">Cycle par défaut affiché (dimanche
+            10 h UTC) : table « reglages » absente, illisible ou invalide.</span><span lang="en">Default cycle shown
+            (Sunday 10:00 UTC): table "reglages" missing, unreadable or invalid.</span></p>
+          <div class="cc-forfait-pied">
+            <details class="cc-aide">
+              <summary><span lang="fr">Détails du cycle</span><span lang="en">Cycle details</span></summary>
+              <div class="cc-aide-corps">
+                <dl class="cc-muted">
+                  <div>
+                    <dt><span lang="fr">Prochaine remise à zéro</span><span lang="en">Next reset</span></dt>
+                    <dd><span data-draw="prochain">—</span></dd>
+                  </div>
+                  <div>
+                    <dt><span lang="fr">Chaque semaine</span><span lang="en">Every week</span></dt>
+                    <dd><span data-draw="cycleJour">—</span>
+                    <span><span lang="fr">à</span><span lang="en">at</span></span>
+                    <span data-draw="heureReset">—</span></dd>
+                  </div>
+                  <div>
+                    <dt><span lang="fr">Durée</span><span lang="en">Length</span></dt>
+                    <dd><span><span lang="fr">7 × 24 h exactement, sans suivre le changement d'heure
+                    (</span><span lang="en">Exactly 7 × 24 h, ignoring daylight saving time
+                    (</span></span><span
+                    data-fuseau>Europe/Paris</span><span><span lang="fr">).</span><span lang="en">).</span></span></dd>
+                  </div>
+                  <div>
+                    <dt><span lang="fr">Réglage</span><span lang="en">Setting</span></dt>
+                    <dd><span><span lang="fr">Heure affichée par </span><span lang="en">Time shown by
+                    </span></span><code>/usage</code><span><span lang="fr">, à reporter dans </span><span lang="en">, to
+                    copy into </span></span><code>config.local.json</code><span><span lang="fr"> (clé
+                    </span><span lang="en">
+                    (</span></span><code>weeklyReset</code><span><span lang="fr">).</span><span lang="en">
+                    key).</span></span></dd>
+                  </div>
+                  <div>
+                    <dt><span lang="fr">Périmètre</span><span lang="en">Scope</span></dt>
+                    <dd><span><span lang="fr">Dollars et jetons : ce PC seulement, sans claude.ai, téléphone ni Cowork
+                    distant. La jauge ajoute l'usage repéré ailleurs par les relevés. Le pourcentage de la jauge
+                    est le même en dollars et en jetons : sans pourcentage officiel, il est calculé à partir des
+                    dollars.</span><span lang="en">Dollars and tokens: this PC only, without claude.ai, the phone or
+                    remote Cowork. The gauge adds the usage detected elsewhere by the readings. The gauge percentage is
+                    the same in dollars and in tokens: without an official percentage, it is computed from the
+                    dollars.</span></span></dd>
+                  </div>
+                </dl>
+              </div>
+            </details>
+            <a href="#plafond"><span lang="fr">Voir les plafonds</span><span lang="en">See the caps</span></a>
+          </div>
+        </section>
+
+        <section class="cc-card cc-forfait" id="quotas" data-pour="antigravity">
+          <div class="cc-forfait-corps dash-skeleton" data-draw="vueQuotaGemini"></div>
+          <details class="cc-aide cc-quota-tiers" data-draw="vueQuotaTiersVolet" hidden>
+            <summary data-draw="vueQuotaTiersResume"></summary>
+            <div class="cc-forfait-corps" data-draw="vueQuotaTiers"></div>
+          </details>
+        </section>
+
+        <section class="cc-vue-cles dash-skeleton" id="synthese" data-draw="vueCles"
+          data-t-aria="tiles.aria" aria-label="Chiffres clés"></section>
+
+        <section class="cc-card" id="modeles">
+          <div class="cc-titre">
+            <h2><span lang="fr">Par modèle</span><span lang="en">By model</span></h2>
+            <span class="cc-muted" data-draw="vuePartOpus" data-pour="claude"></span>
+            <button type="button" class="cc-btn" data-vue-tout data-draw="vueTout"
+              hidden><span lang="fr">Tout réafficher</span><span lang="en">Show everything</span></button>
+          </div>
+          <p class="cc-muted"><span lang="fr">Cliquez sur un modèle pour ne garder que lui dans les chiffres clés, les
+            jours, les heures, les jetons et les sessions ; un second clic le
+            libère.</span><span lang="en">Click a model to keep only that one in the key figures, the days, the hours,
+            the tokens and the sessions; a second click releases it.</span></p>
+          <div class="cc-vue-elements dash-skeleton" data-draw="vueModeles"></div>
+        </section>
+
+        <section class="cc-card" id="tendances">
+          <div class="cc-titre">
+            <div class="cc-vue-titre-rappel"><h2 data-draw="vueTitreTendances"></h2><span
+              class="cc-vue-rappel" data-draw="vueRappel" hidden></span></div>
+            <div class="cc-legend cc-vue-legende" data-draw="vueLegende"></div>
+            <span class="cc-ctrl">
+              <span class="cc-seg" role="group" data-t-aria="grain.aria" aria-label="Découpage temporel"><button
+                type="button" data-grain="jours"
+                aria-pressed="false"><span lang="fr">Jours</span><span lang="en">Days</span></button><button
+                type="button" data-grain="semaines"
+                aria-pressed="true"><span lang="fr">Semaines</span><span lang="en">Weeks</span></button><button
+                type="button" data-grain="mois"
+                aria-pressed="false"><span lang="fr">Mois</span><span lang="en">Months</span></button></span>
+              <button type="button" class="cc-btn cc-csv-btn" data-csv="vueJours"
+                data-t-aria="csv.vueJours.aria" aria-label="Exporter les réponses par jour et par modèle en CSV"
+                disabled><span lang="fr">⬇ CSV</span><span lang="en">⬇ CSV</span></button>
+            </span>
+          </div>
+          <p class="cc-muted" data-draw="vueSousTitreTendances"></p>
+          <div class="cc-legend" id="legJours" data-pour="claude">
+            <span class="cc-reset-cycle" hidden><i class="cc-rule"></i><span><span lang="fr">remise à zéro du
+              forfait (</span><span lang="en">plan reset (</span><span data-draw="cycleJour">—</span> <span
+              data-draw="heureReset">—</span>)</span></span>
+            <span class="cc-reset-precis" hidden><i class="cc-rule-plein"></i><span><span lang="fr">reset hebdo
+              déclaré</span><span lang="en">declared weekly reset</span></span></span>
+            <span class="cc-reset-fable" hidden><i class="cc-rule-fable"></i><span><span lang="fr">reset Fable
+              déclaré</span><span lang="en">declared Fable reset</span></span></span>
+            <span class="cc-reset-complet" hidden><i class="cc-rule-complet"></i><span><span lang="fr">reset complet
+              déclaré</span><span lang="en">declared full reset</span></span></span>
+            <span class="cc-reset-semaine" hidden><span aria-hidden="true">↺</span><span><span lang="fr">semaine avec
+              un reset déclaré</span><span lang="en">week with a declared reset</span></span></span>
+          </div>
+          <div class="cc-chart dash-skeleton" data-draw="vueTendances" role="img" data-t-aria="vue.jours.aria"
+            aria-label="Barres empilées par modèle ; mêmes chiffres, par jour, dans le CSV"></div>
+        </section>
+
+        <section class="cc-card" id="heures">
+          <div class="cc-titre">
+            <div class="cc-vue-titre-rappel"><h2><span lang="fr">À quelles heures</span><span lang="en">At what
+              hours</span></h2><span class="cc-vue-rappel" data-draw="vueRappel" hidden></span></div>
+          </div>
+          <p class="cc-muted" data-draw="vueResumeHeures"></p>
+          <div class="cc-heures-moments" data-draw="vueMomentsHeures" hidden></div>
+          <div class="cc-vue-chaud">
+            <div class="cc-heures-bloc">
+              <div class="cc-heures-tete">
+                <div class="cc-heures-titres">
+                  <h3 data-draw="vueGrainHeures"></h3>
+                  <p class="cc-muted" data-fenetre-heures></p>
+                </div>
+                <span class="cc-ctrl">
+                  <span class="cc-seg" role="group" data-t-aria="grain.aria" aria-label="Découpage temporel"><button
+                    type="button" data-grain-heures="jours"
+                    aria-pressed="true"><span lang="fr">Jours</span><span lang="en">Days</span></button><button
+                    type="button" data-grain-heures="semaines"
+                    aria-pressed="false"><span lang="fr">Semaines</span><span lang="en">Weeks</span></button><button
+                    type="button" data-grain-heures="mois"
+                    aria-pressed="false"><span lang="fr">Mois</span><span lang="en">Months</span></button></span>
+                  <button type="button" class="cc-btn cc-csv-btn" data-csv="vueHeures"
+                    data-t-aria="csv.vueHeures.aria" aria-label="Exporter les réponses par heure et par modèle en CSV"
+                    disabled><span lang="fr">⬇ CSV</span><span lang="en">⬇ CSV</span></button>
+                </span>
+              </div>
+              <div class="cc-chart cc-vue-carte dash-skeleton" data-draw="vueHeures" role="img"
+                data-t-aria="vue.heures.aria"
+                aria-label="Carte de chaleur par date et par tranche de deux heures ; mêmes chiffres dans le CSV"></div>
+              <div class="cc-heures-apercu" data-apercu-heures role="group" data-t-aria="vue.apercu.aria"
+                aria-label="Vue d’ensemble de la période ; cliquer ou glisser pour déplacer la fenêtre visible"
+                hidden></div>
+              <div class="cc-heures-echelle" data-echelle-grille hidden></div>
+            </div>
+            <div class="cc-heures-bloc">
+              <div class="cc-heures-tete">
+                <div class="cc-heures-titres">
+                  <h3><span lang="fr">Semaine type (Lun – Dim)</span><span lang="en">Typical week
+                    (Mon – Sun)</span></h3>
+                  <p class="cc-muted"><span lang="fr">Moyenne par tranche de 2 h</span><span lang="en">Average per
+                    2-hour slot</span></p>
+                </div>
+              </div>
+              <div class="cc-chart cc-vue-carte dash-skeleton" data-draw="vueSemaine" role="img"
+                data-t-aria="vue.semaine.aria"
+                aria-label="Carte de chaleur par jour de semaine, en moyenne"></div>
+              <div class="cc-heures-echelle" data-draw="vueEchelleHeures"></div>
+            </div>
+          </div>
+        </section>
+
+        <div class="cc-vue-deux" id="repartition">
+          <section class="cc-card">
+            <div class="cc-vue-titre-rappel"><h2><span lang="fr">Où partent les jetons</span><span lang="en">Where the
+              tokens go</span></h2><span class="cc-vue-rappel" data-draw="vueRappel" hidden></span></div>
+            <p class="cc-muted" data-pour="claude"><span lang="fr">Le contexte relu domine en volume, mais pèse bien
+              moins dans le coût : chaque message renvoie tout le contexte, relu à prix
+              réduit.</span><span lang="en">Context read back dominates in volume, but weighs much less in the cost:
+              each message sends back the whole context, read again at a reduced price.</span></p>
+            <p class="cc-muted" data-pour="antigravity"><span lang="fr">Le contexte relu domine en volume, mais
+              pèse bien moins dans le coût : chaque message renvoie tout le contexte, relu à prix réduit. Antigravity
+              ne fournit pas l'écriture du cache : elle n'a ici ni jetons ni coût.</span><span lang="en">Context read
+              back dominates in volume, but weighs much less in the cost: each message sends back the whole context,
+              read again at a reduced price. Antigravity does not provide cache writes: they have no tokens and no
+              cost here.</span></p>
+            <div class="cc-vue-zone dash-skeleton" data-draw="vueTypes"></div>
+          </section>
+          <section class="cc-card" id="contexte">
+            <div class="cc-vue-titre-rappel"><h2><span lang="fr">Taille du contexte</span><span lang="en">Context
+              size</span></h2><span
+              class="cc-vue-rappel" data-draw="vueRappel" hidden></span></div>
+            <p class="cc-muted"><span lang="fr">Réponses selon le contexte envoyé, cache compris. Au-delà de 150k,
+              chaque message
+              coûte cher.</span><span lang="en">Replies by context sent, cache included. Above 150k, each
+              message is costly.</span></p>
+            <p class="cc-vue-objectif" data-draw="vueObjectif"></p>
+            <div class="cc-vue-zone dash-skeleton" data-draw="vueContexte"></div>
+          </section>
+        </div>
+
+        <section class="cc-card" id="dossiers">
+          <h2><span lang="fr">Par dossier de travail</span><span lang="en">By work folder</span></h2>
+          <p class="cc-muted"><span><span class="cc-usd" lang="fr">Équivalent API en
+            dollars</span><span class="cc-jet" lang="fr">Jetons
+            consommés</span><span class="cc-usd" lang="en">API-equivalent in
+            dollars</span><span class="cc-jet" lang="en">Tokens
+            used</span></span><span lang="fr">, toujours tous modèles et sous-agents compris. Cliquez sur un dossier
+            pour filtrer les sessions.</span><span lang="en">, always all models and subagents included. Click a
+            folder to filter the sessions.</span></p>
+          <div class="cc-vue-dossiers dash-skeleton" data-draw="vueDossiers"></div>
+        </section>
+
+        <section class="cc-card" id="sessions" data-vue-bulle>
+          <div class="cc-titre">
+            <h2><span class="cc-usd" lang="fr">Les 30 sessions les plus
+              coûteuses</span><span class="cc-jet" lang="fr">Les 30 sessions avec le plus
+              de jetons</span><span class="cc-usd" lang="en">The 30 costliest
+              sessions</span><span class="cc-jet" lang="en">The 30 sessions with the most tokens</span></h2>
+            <button type="button" class="cc-btn cc-csv-btn" data-csv="sessions"
+              data-t-aria="csv.sessions.aria" aria-label="Exporter les sessions en CSV"
+              disabled><span lang="fr">⬇ CSV</span><span lang="en">⬇ CSV</span></button>
+          </div>
+          <p class="cc-muted"><span><span lang="fr">Conversations actives dans la période, sous-agents compris, avec
+            leur
+            modèle principal et l'heure de début (fuseau </span><span lang="en">Conversations active in the period,
+            subagents included, with their main model and start time (time zone </span></span><span
+            data-fuseau>Europe/Paris</span><span><span lang="fr">). « Sous-agents » : leur part des jetons. Cliquez sur
+            un titre de colonne pour trier ; survolez une ligne ou exportez le CSV pour le détail des
+            jetons.</span><span lang="en">). "Subagents": their share of the tokens. Click a column title to sort; hover
+            over a row or export the CSV for the token detail.</span></span></p>
+          <div class="cc-sessions-outils">
+            <input type="search" class="cc-input cc-sessions-recherche" data-sessions-recherche
+              data-t-aria="sessions.recherche.aria" aria-label="Rechercher une session">
+            <select class="cc-select" data-sessions-projet data-t-aria="sessions.projet.aria"
+              aria-label="Filtrer par dossier"></select>
+            <select class="cc-select" data-sessions-modele data-t-aria="sessions.modele.aria"
+              aria-label="Filtrer par modèle"></select>
+            <span class="cc-muted cc-sessions-compte" data-sessions-compte></span>
+            <button type="button" class="cc-btn cc-sessions-reset" data-sessions-reset
+              hidden><span lang="fr">Effacer</span><span lang="en">Clear</span></button>
+          </div>
+          <div class="cc-table-box cc-vue-table">
+            <table>
+              <thead><tr>
+                <th class="cc-vue-session" data-tris aria-sort="none"><button type="button" data-field="projet"
+                  data-tri="asc"><span lang="fr">Dossier</span><span lang="en">Folder</span></button><button
+                  type="button" data-field="modele"
+                  data-tri="asc"><span lang="fr">Modèle</span><span lang="en">Model</span></button><button
+                  type="button" data-field="debut"
+                  data-tri="desc"><span lang="fr">Début</span><span lang="en">Start</span></button></th>
+                <th data-field="appels" data-tri="desc" tabindex="0" aria-sort="none"
+                  class="cc-num cc-vue-large"><span lang="fr">Réponses</span><span lang="en">Replies</span></th>
+                <th data-field="ctxMax" data-tri="desc" tabindex="0" aria-sort="none"
+                  class="cc-num cc-vue-large"><span lang="fr">Contexte max</span><span lang="en">Max context</span></th>
+                <th data-field="partSousAgents" data-tri="desc" tabindex="0" aria-sort="none"
+                  class="cc-num cc-vue-large"><span lang="fr">Sous-agents</span><span lang="en">Subagents</span></th>
+                <th data-field="totalJetons" data-tri="desc" tabindex="0" aria-sort="none"
+                  class="cc-num cc-vue-jetons"><span lang="fr">Jetons</span><span lang="en">Tokens</span></th>
+                <th data-field="cout" data-tri="desc" tabindex="0" aria-sort="descending"
+                  class="cc-num cc-vue-cout"><span lang="fr">Coût</span><span lang="en">Cost</span></th>
+              </tr></thead>
+              <tbody data-draw="vueSessions"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="cc-card" id="qualite">
+          <h2><span lang="fr">Qualité des données</span><span lang="en">Data quality</span></h2>
+          <p class="cc-muted"><span lang="fr">Ce qui est compté à part, supposé ou absent des journaux, tous modèles
+            compris.</span><span lang="en">What is counted apart, assumed or missing from the logs, all models
+            included.</span></p>
+          <dl class="cc-vue-faits-qualite" data-draw="vueQualite"></dl>
+          <details class="cc-aide">
+            <summary><span lang="fr">Comment ces chiffres sont faits</span><span lang="en">How these figures are
+              made</span></summary>
+            <div class="cc-aide-corps">
+              <dl class="cc-muted" data-pour="claude">
+                <div>
+                  <dt><span lang="fr">Source</span><span lang="en">Source</span></dt>
+                  <dd><span><span lang="fr">Journaux locaux de Claude Code (dossier </span><span lang="en">Local Claude
+                  Code logs (</span></span><code>projects</code><span><span lang="fr">) et, sous Windows seulement,
+                  Cowork local (jusqu'à fin oct. 2026). Sont lus : modèle, heure, dossier, compteurs et messages de
+                  limite, jamais vos échanges.</span><span lang="en"> folder) and, on Windows only, local Cowork (until
+                  late Oct. 2026). What is read: model, time, folder, counters and limit messages, never your
+                  exchanges.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Dédoublonnage</span><span lang="en">Deduplication</span></dt>
+                  <dd><span><span lang="fr">Une réponse s'étale parfois sur plusieurs lignes et une session reprise
+                  recopie son historique : chacune n'est comptée qu'une fois, par son
+                  identifiant.</span><span lang="en">A reply can span several log lines and a resumed session copies its
+                  history: each reply is counted only once, by its identifier.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Hors périmètre</span><span lang="en">Out of scope</span></dt>
+                  <dd><span><span lang="fr">Claude.ai, application mobile et Cowork distant (stockés chez Anthropic),
+                  ainsi que les sessions d'autres PC (ajoutables avec </span><span lang="en">Claude.ai, the mobile app
+                  and remote Cowork (stored at Anthropic), plus sessions from other PCs (addable with
+                  </span></span><code>--logs</code>).</dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Jours vides</span><span lang="en">Empty days</span></dt>
+                  <dd><span><span lang="fr">Un jour sans barre n'a aucune réponse dans les journaux de ce PC ; une bande
+                  orange signale une période dont on sait que les journaux manquent.</span><span lang="en">A day without
+                  a bar has no reply in this PC's logs; an orange band marks a period known to be missing from the
+                  logs.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Archive locale</span><span lang="en">Local archive</span></dt>
+                  <dd><span><span lang="fr">Claude Code supprime par défaut les sessions non modifiées depuis 30 jours
+                  (</span><span lang="en">Claude Code deletes by default sessions unchanged for 30 days
+                  (</span></span><code>cleanupPeriodDays</code><span><span lang="fr">) ; l'archive conserve chaque
+                  réponse déjà comptée.</span><span lang="en">); the archive keeps every reply already
+                  counted.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Équivalent API</span><span lang="en">API-equivalent</span></dt>
+                  <dd><span><span lang="fr">Tarifs publics par million de jetons (écriture cache 1 h = 2× l'entrée) : un
+                  repère pour comparer les semaines, ni une facture ni le % de </span><span lang="en">Public prices per
+                  million tokens (1-hour cache write = 2× input): a yardstick to compare weeks, neither a bill nor the
+                  </span></span><code>/usage</code><span><span lang="fr">.</span><span lang="en">
+                  percentage.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Vue jetons</span><span lang="en">Tokens view</span></dt>
+                  <dd><span><span lang="fr">Somme de l'entrée, du cache (écrit et relu) et de la sortie. La relecture du
+                  cache en fait plus de 90 % : la courbe suit surtout la longueur des sessions. Le forfait suit plutôt
+                  un coût proche des dollars.</span><span lang="en">Sum of input, cache (written and read) and output.
+                  Cache reads make up over 90 %, so the curve mostly follows session length. The plan follows a cost
+                  closer to dollars.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Mise à jour</span><span lang="en">Updating</span></dt>
+                  <dd><span><span lang="fr">Bouton Actualiser sur le serveur local (</span><span lang="en">Refresh
+                  button on the local server (</span></span><code>conso-tokens serve</code><span><span lang="fr">) ou
+                  </span><span lang="en">) or </span></span><code>conso-tokens update</code><span><span lang="fr"> pour
+                  régénérer </span><span lang="en"> to
+                  regenerate </span></span><code>export/</code><span><span lang="fr"> (100 % hors
+                  ligne).</span><span lang="en"> (100 % offline).</span></span></dd>
+                </div>
+              </dl>
+              <dl class="cc-muted" data-pour="antigravity">
+                <div>
+                  <dt><span lang="fr">Source</span><span lang="en">Source</span></dt>
+                  <dd><span><span lang="fr">Transcripts locaux d'Antigravity (bureau, IDE et
+                  CLI </span><span lang="en">Local Antigravity transcripts (desktop app, IDE
+                  and </span></span><code>agy</code><span><span lang="fr"> sous </span><span lang="en"> CLI under
+                  </span></span><code>~/.gemini</code><span><span lang="fr">, jamais modifié). Seuls modèle, heure et
+                  compteurs sont lus ; dossier et parent viennent de sa base.</span><span lang="en">, never written to).
+                  Only model, time and counters are read; folder and parent come from its database.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Hors périmètre</span><span lang="en">Out of scope</span></dt>
+                  <dd><span><span lang="fr">L'usage d'Antigravity sur un autre PC, ou par une autre personne sur le même
+                  quota : il compte dans le pourcentage du quota, pas dans les jetons ni les coûts affichés
+                  ici.</span><span lang="en">Antigravity usage on another PC, or by someone else on the same quota: it
+                  counts toward the quota percentage, not toward the tokens or costs shown here.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Chiffres séparés</span><span lang="en">Separate figures</span></dt>
+                  <dd><span><span lang="fr">Forfaits et cycles diffèrent de ceux de Claude Code : aucun total commun.
+                  Les quotas d'Antigravity ont leur carte en haut de la page.</span><span lang="en">Plans and cycles
+                  differ from Claude Code's, so there is no combined total. Antigravity's quotas have their card at the
+                  top of the page.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Équivalent API</span><span lang="en">API-equivalent</span></dt>
+                  <dd><span><span lang="fr">Tarifs publics Google et Anthropic par million de jetons (un repère, pas une
+                  facture). « Prix supposé » : absent chez Google, repris d'un modèle
+                  voisin.</span><span lang="en">Public Google and Anthropic prices per million tokens (a yardstick, not
+                  a bill). "Assumed price": missing from Google's page, taken from a similar model.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Vue jetons</span><span lang="en">Tokens view</span></dt>
+                  <dd><span><span lang="fr">Somme de l'entrée neuve, du contexte relu en cache et de la sortie. Relu à
+                  chaque tour, le contexte représente l'essentiel du volume.</span><span lang="en">Sum of fresh input,
+                  cached context read back and output. Read again on every turn, context makes up most of the
+                  volume.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Coût sous-estimé</span><span lang="en">Understated cost</span></dt>
+                  <dd><span><span lang="fr">Les transcripts n'indiquent pas l'écriture du cache, et rien ne prouve que
+                  la sortie inclue les jetons de réflexion facturés par Google.</span><span lang="en">Transcripts do not
+                  record cache writes, and nothing proves that output tokens include reasoning, which Google
+                  bills.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Valeurs absentes</span><span lang="en">Missing values</span></dt>
+                  <dd><span><span lang="fr">« Non fourni » ou « inconnu » ne vaut jamais zéro : compteur absent ou
+                  modèle sans tarif connu (ses jetons restent comptés).</span><span lang="en">"Not provided" or
+                  "unknown" never means zero: the counter is missing or the model has no known price (its tokens are
+                  still counted).</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Compactages</span><span lang="en">Compactions</span></dt>
+                  <dd><span><span lang="fr">Résumés des conversations trop longues, comptés à part : leur modèle n'étant
+                  pas inscrit, leurs jetons et leur prix restent hors des totaux.</span><span lang="en">Summaries of
+                  long conversations, counted apart: because their model is not recorded, their tokens and cost stay out
+                  of all totals.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Sessions et archive</span><span lang="en">Sessions and archive</span></dt>
+                  <dd><span><span lang="fr">Une session réunit une conversation et ses sous-agents ; l'archive locale
+                  garde chaque réponse comptée si un transcript est supprimé.</span><span lang="en">A session groups a
+                  conversation and its subagents; the local archive keeps every counted reply if a transcript is
+                  deleted.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Mise à jour</span><span lang="en">Updating</span></dt>
+                  <dd><span><span lang="fr">Bouton Actualiser sur le serveur local (</span><span lang="en">Refresh
+                  button on the local server (</span></span><code>conso-tokens serve</code><span><span lang="fr">) ou
+                  </span><span lang="en">) or </span></span><code>conso-tokens update</code><span><span lang="fr"> pour
+                  régénérer </span><span lang="en"> to
+                  regenerate </span></span><code>export/</code><span><span lang="fr"> (100 % hors
+                  ligne).</span><span lang="en"> (100 % offline).</span></span></dd>
+                </div>
+              </dl>
+            </div>
+          </details>
+        </section>
+
+        <header class="cc-partie" data-pour="claude">
+          <h2><span lang="fr">Propre à Claude</span><span lang="en">Specific to Claude</span></h2>
+          <p class="cc-muted"><span lang="fr">Les plafonds du forfait et le cache reconstruit. Le filtre par modèle ne
+            s'applique
+            pas ici.</span><span lang="en">Plan caps and cache rebuilds. The model filter does not
+            apply here.</span></p>
+        </header>
+
+        <section class="cc-card" id="plafond" data-pour="claude">
+          <div class="cc-titre">
+            <h2><span lang="fr">Plafond hebdo, semaine par semaine</span><span lang="en">Weekly cap, week by
+              week</span></h2>
+            <button type="button" class="cc-btn cc-csv-btn" data-csv="plafond" data-t-aria="csv.plafond.aria"
+              aria-label="Exporter les plafonds hebdo en CSV"
+              disabled><span lang="fr">⬇ CSV</span><span lang="en">⬇ CSV</span></button>
+          </div>
+          <p class="cc-muted"><span class="cc-jet"><span lang="fr">En vue jetons : jetons de sortie (réponses et
+            réflexion) ; les dollars sont dans le détail de chaque semaine. </span><span lang="en">Tokens view: output
+            tokens (replies and reasoning); dollars are in the details of each week.
+            </span></span><span><span lang="fr">Barre : consommé sur ce PC. Point plein : plafond atteint ; point creux
+            : projection depuis le dernier relevé du %, hors PC repéré retiré.</span><span lang="en">Bar: used on this
+            PC. Solid dot: cap reached; hollow dot: projection from the last % reading, with spotted off-PC usage
+            removed.</span></span></p>
+          <details class="cc-aide">
+            <summary><span lang="fr">Comment lire le plafond et le « Hors PC »</span><span lang="en">How to read the cap
+              and "Off PC"</span></summary>
+            <div class="cc-aide-corps">
+              <dl class="cc-muted">
+                <div>
+                  <dt><span lang="fr">Barre</span><span lang="en">Bar</span></dt>
+                  <dd><span><span lang="fr">Consommé dans la semaine par Claude Code et, sous Windows, Cowork local
+                  (journaux jusqu'à fin oct. 2026).</span><span lang="en">Used during the week by Claude Code and, on
+                  Windows, local Cowork (logs until late Oct. 2026).</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Point plein</span><span lang="en">Solid dot</span></dt>
+                  <dd><span><span lang="fr">Limite atteinte, par le message « You've hit your weekly limit » ou un
+                  relevé à 100 %.</span><span lang="en">Limit reached, from the message "You've hit your weekly limit"
+                  or a 100 % reading.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Point creux</span><span lang="en">Hollow dot</span></dt>
+                  <dd><span><span class="cc-usd" lang="fr">Projection : coût ÷ % du dernier relevé, part hors PC
+                  retirée.</span><span class="cc-usd" lang="en">Projection: cost ÷ % of the last reading, off-PC share
+                  removed.</span><span class="cc-jet" lang="fr">Projection : jetons de sortie ÷ % du dernier relevé,
+                  part hors PC retirée.</span><span class="cc-jet" lang="en">Projection: output tokens ÷ % of the last
+                  reading, off-PC share removed.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Sans point</span><span lang="en">No dot</span></dt>
+                  <dd><span><span lang="fr">Aucun relevé, moins de 10 % pris sur ce PC, fourchette de plus de 25 % du
+                  plafond, ou projection déjà dépassée.</span><span lang="en">No reading, under 10 % used on this PC, a
+                  range over 25 % of the cap, or a projection already exceeded.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Semaine avec reset (↺)</span><span lang="en">Week with a reset (↺)</span></dt>
+                  <dd><span><span lang="fr">Le compteur repart de 0 à chaque reset : une barre par compteur, et un point
+                  quand son plafond est connu. Reset sans heure connue : une seule barre, sans
+                  point.</span><span lang="en">The counter restarts at 0 at each reset: one bar per counter, and a dot
+                  when its cap is known. Reset without a known time: a single bar, no dot.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Hors PC</span><span lang="en">Off PC</span></dt>
+                  <dd><span><span lang="fr">Part du % prise ailleurs : claude.ai, téléphone, Cowork distant, autre
+                  PC.</span><span lang="en">Share of the % used elsewhere: claude.ai, phone, remote Cowork, another
+                  PC.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Repérage</span><span lang="en">Detection</span></dt>
+                  <dd><span><span lang="fr">Entre deux relevés espacés de plus d'1 h, le % monte d'au moins 1 point avec
+                  moins de 0,50 $ par point sur ce PC. Points retirés : hausse − coût local ÷ 2,44
+                  $.</span><span lang="en">Between two readings more than 1 h apart, the % rises by at least 1 point
+                  with under $0.50 per point on this PC. Points removed: rise − local cost ÷ $2.44.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Fourchette</span><span lang="en">Range</span></dt>
+                  <dd><span><span lang="fr">Le % est arrondi à l'entier inférieur : ±1 point par période hors
+                  PC.</span><span lang="en">The % is rounded down: ±1 point per off-PC period.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Limites</span><span lang="en">Limits</span></dt>
+                  <dd><span><span lang="fr">Un usage extérieur non repéré fait paraître le plafond trop bas, et
+                  Anthropic ne compte pas forcément l'usage au prix de l'API.</span><span lang="en">Undetected outside
+                  usage makes the cap look too low, and Anthropic may not count usage at API prices.</span></span></dd>
+                </div>
+              </dl>
+            </div>
+          </details>
+          <div class="cc-legend">
+            <span><i class="cc-sw-doux"></i><span><span lang="fr">consommé (Claude Code et Cowork
+              local)</span><span lang="en">used (Claude Code and local Cowork)</span></span></span>
+            <span><i class="cc-sw" data-i="0"></i><span><span lang="fr">plafond atteint</span><span lang="en">cap
+              reached</span></span></span>
+            <span><i class="cc-hollow"></i><span><span lang="fr">plafond projeté</span><span lang="en">projected
+              cap</span></span></span>
+            <span data-forfait-legende hidden><i class="cc-rule"></i><span><span lang="fr">changement de
+              forfait</span><span lang="en">plan change</span></span></span>
+            <span data-forfait-legende hidden><i class="cc-hollow cc-dash"></i><span><span lang="fr">plafond indicatif
+              (deux forfaits)</span><span lang="en">indicative cap (two plans)</span></span></span>
+            <span data-promo-legende hidden><i class="cc-bande-promo"></i><span><span lang="fr">promotion
+              déclarée</span><span lang="en">declared promotion</span></span></span>
+            <span data-reset-legende hidden><span aria-hidden="true">↺</span><span><span lang="fr">semaine avec un reset
+              déclaré</span><span lang="en">week with a declared reset</span></span></span>
+          </div>
+          <div class="cc-chart dash-skeleton" data-draw="chPlafond"></div>
+          <p class="cc-muted"><span lang="fr">Cliquez sur une semaine pour son détail, sur un titre de colonne pour
+            trier.</span><span lang="en">Click a week for its details, a column title to sort.</span></p>
+          <div class="cc-table-box cc-plafond-table">
+            <table>
+              <thead><tr>
+                <th data-field="semaine" data-tri-plafond="desc" tabindex="0"
+                  aria-sort="descending"><span lang="fr">Semaine</span><span lang="en">Week</span></th>
+                <th data-field="etat" data-tri-plafond="desc" tabindex="0"
+                  aria-sort="none"><span lang="fr">État</span><span lang="en">State</span></th>
+                <th class="cc-plafond-large"><span lang="fr">Consommé, et plafond</span><span lang="en">Used, and
+                  cap</span><i class="cc-plafond-cle" aria-hidden="true"></i></th>
+                <th data-field="consomme" data-tri-plafond="desc" tabindex="0" aria-sort="none"
+                  class="cc-num"><span lang="fr">Consommé</span><span lang="en">Used</span></th>
+                <th data-field="plafond" data-tri-plafond="desc" tabindex="0" aria-sort="none"
+                  class="cc-num"><span lang="fr">Plafond</span><span lang="en">Cap</span></th>
+                <th data-field="horsPC" data-tri-plafond="desc" tabindex="0" aria-sort="none"
+                  class="cc-num cc-hide-narrow"><span lang="fr">Hors PC</span><span lang="en">Off PC</span></th>
+              </tr></thead>
+              <tbody data-draw="tabPlafond"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="cc-card" id="pentes" data-pour="claude">
+          <div class="cc-titre">
+            <h2><span lang="fr">Le plafond hebdo baisse-t-il ?</span><span lang="en">Is the weekly cap going
+              down?</span></h2>
+            <span class="cc-muted"><span lang="fr">en dollars seulement</span><span lang="en">in dollars
+              only</span></span>
+          </div>
+          <p class="cc-muted"><span lang="fr">Prix de 100 % hebdo mesuré entre deux relevés du % de la même semaine
+            (coût ÷ écart de %) : mesure la plus fiable, car ce qui précède le premier relevé ne compte
+            pas.</span><span lang="en">Price of 100 % weekly measured between two % readings in the same week (cost ÷
+            % change): the most reliable measure, since usage before the first reading is excluded.</span></p>
+          <details class="cc-aide">
+            <summary><span lang="fr">Types de points et silences des relevés</span><span lang="en">Dot types and
+              reading silences</span></summary>
+            <div class="cc-aide-corps">
+              <dl class="cc-muted">
+                <div>
+                  <dt><span lang="fr">Point plein</span><span lang="en">Solid dot</span></dt>
+                  <dd><span><span lang="fr">12 h ou moins entre les deux relevés : le plus
+                  fiable.</span><span lang="en">12 h or less between the two readings: the most
+                  reliable.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Point creux</span><span lang="en">Hollow dot</span></dt>
+                  <dd><span><span lang="fr">Plus de 12 h : un usage hors PC non repéré peut fausser le
+                  prix.</span><span lang="en">Over 12 h: undetected off-PC usage can skew the
+                  price.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Point en pointillé</span><span lang="en">Dotted circle</span></dt>
+                  <dd><span><span lang="fr">Plus d'1 h sans relevé alors que ce PC dépensait plus de 5 $ (ex. sonar
+                  fermé) : le vrai prix peut être plus haut.</span><span lang="en">Over 1 h without a reading while this
+                  PC spent over $5 (e.g. sonar closed): the real price may be higher.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Sans point</span><span lang="en">No dot</span></dt>
+                  <dd><span><span lang="fr">Écart de moins de 8 points, ou usage hors PC repéré entre les deux
+                  relevés.</span><span lang="en">Gap under 8 points, or off-PC usage detected between the two
+                  readings.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Relevés</span><span lang="en">Readings</span></dt>
+                  <dd><span><span lang="fr">Journal de sonar, événements de limite dans les journaux et saisies
+                  manuelles.</span><span lang="en">Sonar log, limit events in the logs, and manual
+                  entries.</span></span></dd>
+                </div>
+              </dl>
+            </div>
+          </details>
+          <div class="cc-legend">
+            <span><i class="cc-sw" data-i="0"></i><span><span lang="fr">intervalle ≤ 12
+              h</span><span lang="en">interval ≤ 12 h</span></span></span>
+            <span><i class="cc-hollow"></i><span><span lang="fr">intervalle plus long</span><span lang="en">longer
+              interval</span></span></span>
+            <span><i class="cc-hollow cc-dash"></i><span><span lang="fr">relevés
+              manquants</span><span lang="en">missing readings</span></span></span>
+            <span data-promo-legende hidden><i class="cc-bande-promo"></i><span><span lang="fr">promotion
+              déclarée</span><span lang="en">declared promotion</span></span></span>
+          </div>
+          <div class="cc-chart cc-short dash-skeleton" data-draw="chPentes"></div>
+          <div class="cc-heures-apercu" data-apercu-nuage role="group" data-t-aria="vue.apercu.aria"
+            aria-label="Vue d’ensemble de la période ; cliquer ou glisser pour déplacer la fenêtre visible"
+            hidden></div>
+        </section>
+
+        <section class="cc-card" id="plafond5h" data-pour="claude">
+          <div class="cc-titre">
+            <h2><span lang="fr">Plafond des fenêtres de 5 h</span><span lang="en">Cap of the 5-hour
+              windows</span></h2>
+          </div>
+          <p class="cc-muted"><span class="cc-usd" lang="fr">Coût cumulé dans la fenêtre au moment de la limite atteinte
+            (point plein), ou projeté depuis un relevé du % (point creux).</span><span class="cc-usd" lang="en">Cost
+            accumulated in the window when the session limit is reached (solid dot), or projected from a % reading
+            (hollow dot).</span><span class="cc-jet" lang="fr">Jetons de sortie cumulés dans la fenêtre au moment de la
+            limite atteinte (point plein), ou projetés depuis un relevé du % (point creux). L'infobulle garde les
+            dollars.</span><span class="cc-jet" lang="en">Output tokens accumulated in the window when the session limit
+            is reached (solid dot), or projected from a % reading (hollow dot). The tooltip keeps dollars.</span></p>
+          <div class="cc-legend">
+            <span><i class="cc-sw" data-i="0"></i><span><span lang="fr">limite atteinte</span><span lang="en">limit
+              reached</span></span></span>
+            <span><i
+              class="cc-hollow"></i><span><span lang="fr">projeté</span><span lang="en">projected</span></span></span>
+            <span data-moustaches-legende hidden><svg class="cc-moustache-cle" viewBox="0 0 14 16" width="14"
+              height="16" aria-hidden="true"><path d="M7 2V14M4 2h6M4 14h6"/><path
+              d="M2 8h10"/></svg><span><span lang="fr">projetés d'un même jour : minimum,
+              médiane, maximum</span><span lang="en">projected on the same day: minimum, median,
+              maximum</span></span></span>
+            <span data-promo-legende hidden><i class="cc-bande-promo"></i><span><span lang="fr">promotion
+              déclarée</span><span lang="en">declared promotion</span></span></span>
+          </div>
+          <div class="cc-chart cc-short dash-skeleton" data-draw="chPlafond5h"></div>
+          <div class="cc-heures-apercu" data-apercu-nuage role="group" data-t-aria="vue.apercu.aria"
+            aria-label="Vue d’ensemble de la période ; cliquer ou glisser pour déplacer la fenêtre visible"
+            hidden></div>
+        </section>
+
+        <section class="cc-card" id="plafondFable" hidden data-pour="claude">
+          <div class="cc-titre">
+            <h2><span lang="fr">Plafond hebdo Fable</span><span lang="en">Fable weekly cap</span></h2>
+            <button type="button" class="cc-btn cc-csv-btn" data-csv="plafondFable" data-t-aria="csv.fable.aria"
+              aria-label="Exporter les plafonds Fable en CSV"
+              disabled><span lang="fr">⬇ CSV</span><span lang="en">⬇ CSV</span></button>
+          </div>
+          <p class="cc-muted"><span class="cc-jet"><span lang="fr">En vue jetons : barre et point en jetons de sortie
+            Fable ; dans le tableau, le consommé reste en dollars. </span><span lang="en">Tokens view: bar and dot in
+            Fable output tokens; in the table, usage stays in dollars. </span></span><span><span lang="fr">Barre :
+            consommé Fable sur ce PC (réponses principales et conseiller). Point plein : limite hebdo Fable
+            atteinte ; point creux : projection depuis le dernier relevé du % hebdo Fable. Fenêtre coupée par un reset
+            (↺) : une barre par compteur, et un point si son plafond est connu.</span><span lang="en">Bar: Fable usage
+            on this PC (main replies and advisor). Solid dot: Fable weekly limit reached; hollow dot: projection from
+            the last Fable weekly % reading. Window cut by a reset (↺): one bar per counter, and a dot if its cap is
+            known.</span></span></p>
+          <div class="cc-legend">
+            <span><i class="cc-sw-doux"></i><span><span lang="fr">consommé Fable (ce PC)</span><span lang="en">Fable
+              used (this PC)</span></span></span>
+            <span><i class="cc-sw" data-i="0"></i><span><span lang="fr">plafond atteint</span><span lang="en">cap
+              reached</span></span></span>
+            <span><i class="cc-hollow"></i><span><span lang="fr">plafond projeté</span><span lang="en">projected
+              cap</span></span></span>
+            <span data-promo-legende hidden><i class="cc-bande-promo"></i><span><span lang="fr">promotion
+              déclarée</span><span lang="en">declared promotion</span></span></span>
+            <span data-reset-legende hidden><span aria-hidden="true">↺</span><span><span lang="fr">fenêtre avec un reset
+              déclaré</span><span lang="en">window with a declared reset</span></span></span>
+          </div>
+          <div class="cc-chart cc-short dash-skeleton" data-draw="chPlafondFable"></div>
+          <div class="cc-table-box cc-plafond-table">
+            <table>
+              <thead><tr>
+                <th><span lang="fr">Fenêtre dès le</span><span lang="en">Window from</span></th>
+                <th><span lang="fr">100 % Fable</span><span lang="en">100 % Fable</span></th>
+                <th class="cc-num"><span lang="fr">Consommé Fable en $</span><span lang="en">Fable used in
+                  $</span></th>
+                <th class="cc-num"><span lang="fr">Plafond en $</span><span lang="en">Cap in $</span></th>
+                <th class="cc-num cc-hide-narrow"><span lang="fr">Plafond en jetons de sortie</span><span lang="en">Cap
+                  in output tokens</span></th>
+              </tr></thead>
+              <tbody data-draw="tabPlafondFable"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="cc-card" id="reconstructions" data-pour="claude">
+          <div class="cc-titre">
+            <h2><span lang="fr">Reconstructions du cache</span><span lang="en">Cache rebuilds</span></h2>
+          </div>
+          <p class="cc-muted"><span><span lang="fr">Réponses ayant dû réécrire en cache la plus grande part de leur
+            contexte (moins de la moitié relue), par cause, </span><span lang="en">Replies that had to write most of
+            their context to the cache again (less than half read back), by cause, </span></span><span data-per="7"
+            hidden><span lang="fr">sur les 7 derniers jours de données</span><span lang="en">over the last 7 days of
+            data</span></span><span data-per="30" hidden><span lang="fr">sur les 30 derniers jours de
+            données</span><span lang="en">over the last 30 days of data</span></span><span
+            data-per="90"><span lang="fr">sur les 90 derniers jours de données</span><span lang="en">over the last
+            90 days of data</span></span><span data-per="365" hidden><span lang="fr">sur les 365 derniers jours de
+            données</span><span lang="en">over the last 365 days of data</span></span><span data-per="tout"
+            hidden><span lang="fr">depuis le début des données</span><span lang="en">since the start of the
+            data</span></span><span data-per="annee"
+            hidden><span><span lang="fr">en </span><span lang="en">in </span></span><span
+            data-per-annee></span></span><span data-per="perso" hidden><span
+            data-per-perso-long></span></span>.</p>
+          <details class="cc-aide">
+            <summary><span lang="fr">Comment les causes sont classées</span><span lang="en">How causes are
+              classified</span></summary>
+            <div class="cc-aide-corps">
+              <dl class="cc-muted">
+                <div>
+                  <dt><span lang="fr">Ordre</span><span lang="en">Order</span></dt>
+                  <dd><span><span lang="fr">Une seule cause par réponse, la première qui convient : compactage, pause,
+                  modèle, consignes ou outils, autre.</span><span lang="en">One cause per reply, the first that fits:
+                  compaction, pause, model, instructions or tools, other.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Compactage</span><span lang="en">Compaction</span></dt>
+                  <dd><span><span lang="fr">C'est le résumé qui est écrit : un coût normal, pas une perte. Relevé depuis
+                  le 24/11/2026.</span><span lang="en">What gets written is the summary: a normal cost, not a loss.
+                  Recorded since 11/24/2026.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Pause</span><span lang="en">Pause</span></dt>
+                  <dd><span><span lang="fr">Plus longue que la durée du cache : souvent 1 h pour la conversation, 5 min
+                  pour les sous-agents (durée lue dans les journaux, ou fixée par la clé </span><span lang="en">Longer
+                  than the cache lifetime: often 1 h for the conversation, 5 min for subagents (read from the logs, or
+                  set by the </span></span><code>cache</code><span><span lang="fr">).</span><span lang="en">
+                  key).</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Consignes ou outils</span><span lang="en">Instructions or tools</span></dt>
+                  <dd><span><span lang="fr">La requête a changé de forme, le plus souvent par des outils chargés en
+                  cours de session. Relevé depuis le 20/10/2026.</span><span lang="en">The request changed shape, most
+                  often because tools were loaded mid-session. Recorded since 10/20/2026.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Deux caches</span><span lang="en">Two caches</span></dt>
+                  <dd><span><span lang="fr">La conversation et chaque sous-agent ont le leur : ils sont comptés
+                  séparément.</span><span lang="en">The conversation and each subagent have their own: they are counted
+                  separately.</span></span></dd>
+                </div>
+                <div>
+                  <dt><span lang="fr">Petit contexte</span><span lang="en">Small context</span></dt>
+                  <dd><span><span lang="fr">Sous ~100k, relire les seuls consignes et outils dépasse déjà la moitié :
+                  une perte ne se voit pas.</span><span lang="en">Under ~100k, reading back instructions and tools alone
+                  is already over half: a loss goes unseen.</span></span></dd>
+                </div>
+              </dl>
+            </div>
+          </details>
+          <p><span><span lang="fr">Sur cette période : </span><span lang="en">Over this period: </span></span><b
+            data-draw="recPart">—</b></p>
+          <div class="cc-chart cc-short dash-skeleton" data-draw="chReconstr"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="vendor/d3.v7.min.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+# Tests on every pull request and on main, on the two systems the tool runs on and on the maintained Node lines.
+# The checks in lib/controles.test.mjs need exported data: the repo's demo generator provides it, so they run here
+# instead of being skipped.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [22, 24, 26]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+
+      - name: Build demo data
+        # runner.temp is only available at step level, not in the job env.
+        # HOME on Linux, USERPROFILE on Windows: os.homedir() reads one or the other.
+        env:
+          DEMO_HOME: ${{ runner.temp }}/demo-home
+          CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
+        run: |
+          node demo/generer-demo.mjs "$DEMO_HOME"
+          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node agreger.mjs
+          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node exporter.mjs
+
+      - name: Tests
+        # Guard against silent skips in lib/controles.test.mjs if demo output ever goes missing.
+        env:
+          CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
+        run: |
+          test -s "$CONSO_TOKENS_DIR/data/donnees.json"
+          test -s "$CONSO_TOKENS_DIR/data/export/_tables.json"
+          node --test
+
+      - name: Working tree unchanged
+        # A data update must never change the repo or write into git-ignored data/ or donnees/.
+        run: git diff --exit-code && test -z "$(git status --porcelain)" && test ! -e data && test ! -e donnees

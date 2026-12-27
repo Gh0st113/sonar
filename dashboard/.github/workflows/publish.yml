@@ -1,0 +1,62 @@
+# Publishes to npm when a version tag (v1.2.3) is pushed, with npm trusted publishing: GitHub proves the identity of
+# this workflow to npm (OIDC), so no npm token is stored anywhere, and npm attaches a provenance statement.
+# One-time setup on npmjs.com: package settings, Trusted publisher, GitHub Actions, Gh0st113 / conso-tokens /
+# publish.yml.
+name: Publish to npm
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        # Omit registry-url so setup-node does not write a placeholder _authToken into .npmrc ahead of OIDC exchange.
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Use npm 11
+        # Trusted publishing needs npm 11.5.1 or later; pinned to the major so a new npm cannot change a release.
+        run: npm install -g npm@11
+
+      - name: Tag matches package.json
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json ($version)" >&2
+            exit 1
+          fi
+
+      - name: Tests on demo data
+        # runner.temp is only available at step level, not in the job env.
+        env:
+          DEMO_HOME: ${{ runner.temp }}/demo-home
+          CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
+        run: |
+          node demo/generer-demo.mjs "$DEMO_HOME"
+          HOME="$DEMO_HOME" node agreger.mjs
+          HOME="$DEMO_HOME" node exporter.mjs
+          test -s "$CONSO_TOKENS_DIR/data/donnees.json"
+          test -s "$CONSO_TOKENS_DIR/data/export/_tables.json"
+          node --test
+
+      - name: Publish
+        # prepublishOnly runs the tests again, on the same demo data.
+        env:
+          DEMO_HOME: ${{ runner.temp }}/demo-home
+          CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
+        run: npm publish
