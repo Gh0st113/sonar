@@ -52,7 +52,8 @@ d'accès. Tout reste sur votre ordinateur.
 - **Depuis les variables d'environnement** : la langue du système, le dossier personnel, celui de Claude et celui des
   données d'application locales, et les identifiants de compte, d'organisation et de session fournis par Claude Desktop,
   qui servent à trouver cette fiche.
-- **Programmes lancés** : `git status` dans le dossier de la session, et `tail` dans le cas ci-dessus.
+- **Programmes lancés** : `git status` dans le dossier de la session, qui peut lancer les filtres réglés dans ce dépôt, et
+  `tail` dans le cas ci-dessus.
 - **Ce qu'il garde**, dans le stockage local du plugin : vos choix de bandeau et de durée du cache, et les dernières limites
   vues. Quand Claude Desktop donne l'identifiant du compte, il est gardé avec elles, pour distinguer les limites de deux
   comptes.
@@ -88,14 +89,31 @@ README principal.
 
 ### Données et confidentialité
 
-Dans Antigravity aussi, Sonar n'a pas de télémétrie et ne fait aucune requête réseau lui-même.
+Dans Antigravity aussi, Sonar n'a pas de télémétrie et n'ouvre aucune connexion réseau lui-même. Il lance `agy usage`, la
+commande d'Antigravity, qui peut aller en ligne.
 
-- **Ce qu'il lit** : les transcripts locaux de vos conversations Antigravity (heures, nombre de jetons, modèles,
-  compactions), et la date et l'état archivé de chaque conversation, pour suivre celle que vous avez ouverte. Il ne garde
-  jamais le texte ni le titre.
-- **Programmes lancés** : `git status`, et `agy usage`, la commande d'Antigravity, pour obtenir vos limites.
-- **Ce qu'il écrit** : ses réglages, ses caches et la liste des conversations récentes (identifiant, dossier, chemin du
-  transcript, modèle) dans `~/.gemini/sonar`, et au même endroit le journal des quotas décrit plus haut, si vous l'activez.
+- **Ce que le modèle reçoit** : la courte description de l'outil et du skill `/sonar`, puis, à chaque appel de l'outil (quand
+  vous tapez `/sonar`), sa réponse : limites, état du cache, branche git, nombre de jetons, coût estimé, réglages de Sonar,
+  dernières lignes et emplacement du journal des quotas s'il est activé, et pour la conversation en cours et jusqu'à 11 récentes,
+  l'identifiant, le nom du dossier, le modèle et l'heure. Jamais le texte ni le titre d'une conversation. Le panneau
+  s'actualise sans le modèle. Le modèle peut aussi changer un réglage par cet outil, comme les commandes `/sonar`.
+- **Ce qu'il lit** : les transcripts locaux de vos conversations Antigravity, et les petits fichiers où Antigravity Desktop
+  note quand vous avez regardé chacune pour la dernière fois. Ces fichiers sont lus en mémoire : heures, nombre de jetons,
+  modèles, compactions et état archivé sont utilisés, le texte et le titre ne sont pas gardés. Il lit aussi ce
+  qu'Antigravity donne à ses hooks et à sa ligne d'état (dossier, modèle, limites, coût, identifiants), et ses propres
+  fichiers.
+- **Programmes lancés** : `git` (`status`, la racine et l'adresse distante, pour afficher le nom du dépôt ; l'adresse n'est
+  pas gardée ; `status` peut lancer les filtres réglés dans le dépôt) et `agy usage --json`. Antigravity lance les scripts de Sonar avec Node.js ; avec le journal des quotas activé,
+  ils en lancent un de plus en arrière-plan pour mesurer les limites. Ces programmes héritent de vos variables
+  d'environnement ; pour `agy usage`, Sonar désactive la mise à jour automatique d'`agy`.
+- **Depuis les variables d'environnement** : la langue du système, la préférence de couleur, le dossier personnel et celui
+  des données d'application locales, et `SONAR_DATA_DIR` et `SONAR_AGY_BIN` si vous les définissez.
+- **Ce qu'il écrit**, dans `~/.gemini/sonar` : ses réglages, les dernières limites et le dernier coût de session, l'état des
+  dossiers git récents, et jusqu'à 50 conversations récentes (identifiant, dossiers, chemin du transcript, modèle, heure).
+  Avec le journal des quotas activé, aussi les deux fichiers décrits plus haut ; `quotaLogPath` peut placer le journal
+  ailleurs, et au-delà de 3 Mio le fichier plein est gardé à côté du nouveau.
+- **Anciennes versions** : la première fois, il copie les réglages et la liste de conversations que les versions jusqu'à la
+  0.10.0 gardaient dans `~/.gemini/<appli>/plugin_data/sonar`, et laisse ces dossiers tels quels.
 
 ### Commandes
 

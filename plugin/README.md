@@ -44,7 +44,8 @@ stays on your computer.
   `%LOCALAPPDATA%\Claude-Data`, and keeps only its last activity time.
 - **From environment variables**: the system language, the home, Claude and local application data folders, and the
   account, organization and session identifiers Claude Desktop sets, which locate that record.
-- **Programs it runs**: `git status` in the session's folder, and `tail` in the case above.
+- **Programs it runs**: `git status` in the session's folder, which may start the filters set in that repository, and `tail`
+  in the case above.
 - **What it keeps**, in the plugin's local storage: your banner and cache lifetime choices, and the last limits seen. When
   Claude Desktop gives the account identifier, it is kept with them, to tell apart the limits of two accounts.
 - **What it writes**: nothing outside that storage by default. With the `quotaLog` option on, it reads its own log,
@@ -76,13 +77,29 @@ Usage limits pace (5h and weekly), prompt cache state, git branch and session co
 
 ### Data and privacy
 
-In Antigravity too, Sonar has no telemetry and makes no network request of its own.
+In Antigravity too, Sonar has no telemetry and opens no network connection itself. It runs `agy usage`, Antigravity's own
+command, which may go online.
 
-- **What it reads**: the local transcripts of your Antigravity conversations (times, token counts, models, compactions), and
-  the date and archived flag of each conversation, to follow the one you have open. It never keeps the text or the title.
-- **Programs it runs**: `git status`, and `agy usage`, Antigravity's own command, to get your limits.
-- **What it writes**: its settings, caches and the list of recent conversations (identifier, folder, transcript path, model)
-  in `~/.gemini/sonar`, and there too the quota log described above, if you turn it on.
+- **What the model receives**: the short description of the tool and of the `/sonar` skill, then, each time the tool is
+  called (when you type `/sonar`), its answer: limits, cache state, git branch, token counts, estimated cost, Sonar's
+  settings, the last lines and the location of the quota log if it is on, and for the current conversation and up to 11 recent ones,
+  the identifier, folder name, model and time. Never the text or the title of a conversation. The panel refreshes without
+  the model. The model can also change a setting through this tool, as `/sonar` commands do.
+- **What it reads**: the local transcripts of your Antigravity conversations, and the small files where Antigravity Desktop
+  notes when you last looked at each one. These files are read in memory: times, token counts, models, compactions and the
+  archived flag are used, the text and the title are not kept. Also what Antigravity gives its hooks and status line (folder,
+  model, limits, cost, identifiers), and Sonar's own files.
+- **Programs it runs**: `git` (`status`, the root and the remote address, to show the repository's name; the address is not
+  kept; `status` may start the filters set in the repository) and `agy usage --json`. Antigravity starts Sonar's own scripts with Node.js; with the quota log on, they start one
+  more in the background to measure the limits. These programs inherit your environment variables; for
+  `agy usage`, Sonar turns the automatic update of `agy` off.
+- **From environment variables**: the system language, colour preference, home and local application data folders, and
+  `SONAR_DATA_DIR` and `SONAR_AGY_BIN` if you set them.
+- **What it writes**, in `~/.gemini/sonar`: its settings, the last limits and session cost, the state of recent git folders,
+  and up to 50 recent conversations (identifier, folders, transcript path, model, time). With the quota log on, also the two
+  files described above; `quotaLogPath` can place the log elsewhere, and past 3 MiB the full file is kept beside the new one.
+- **Older versions**: the first time, it copies the settings and conversation list that versions up to 0.10.0 kept in
+  `~/.gemini/<app>/plugin_data/sonar`, and leaves those folders as they are.
 
 ### Commands
 
