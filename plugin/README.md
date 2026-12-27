@@ -11,7 +11,14 @@ terminal, and **Antigravity** (Desktop and CLI). This folder is the plugin for b
 - **Banner** (off by default): `/sonar banner` adds one bar per limit and one for the cache, above the prompt.
 - **Details**: `/sonar` opens a pane with reset times, daily budget, cache, branch and cost.
 
-It reads figures Claude Code already has and runs `git status`: nothing is sent to the model.
+It works with figures Claude Code already has on your computer: nothing is sent to the model. What it reads, runs and
+writes is described in [Data and privacy](#data-and-privacy).
+
+**Examples**
+
+- `/sonar`: "When does my weekly limit reset, and how much can I use per day until then?" The pane shows both.
+- `/sonar banner`: keep an eye on the 5h and weekly limits and on the cache while you work, above the prompt.
+- `/sonar ttl 1h`: tell Sonar your prompt cache lasts one hour, instead of letting it infer the lifetime.
 
 ```sh
 claude plugin marketplace add Gh0st113/sonar
@@ -20,6 +27,32 @@ claude plugin install sonar@sonar-mods
 
 **Requirements, update, commands**: see the [main README](https://github.com/Gh0st113/sonar#readme). **Options, data
 sources**: see [docs/details.md](https://github.com/Gh0st113/sonar/blob/main/docs/details.md).
+
+### Data and privacy
+
+In Claude, Sonar makes no network request, has no telemetry and never looks for passwords or access tokens. Everything
+stays on your computer.
+
+- **From Claude Code, while it runs**: usage limits, session cost, model, the token counts and time of each request, the
+  session's identifier and folder, and its git repository (root and remote address, to show its name).
+- **From the session's local transcript**: when a session opens, Sonar looks for that session's transcript,
+  `<session id>.jsonl`, in the project folders of `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`), to know whether
+  its cache is still warm. It opens no other transcript. The file is read in memory, and only the time, token
+  counts, model and cache lifetime of the last response are kept, never the text of the conversation.
+- **When that transcript is over 4 MiB, missing or unreadable**: Sonar reads the end of a big one with `tail`, where that
+  exists. Otherwise, in Claude Desktop on Windows, it reads the app's own record of the session, a small file under
+  `%LOCALAPPDATA%\Claude-Data`, and keeps only its last activity time.
+- **From environment variables**: the system language, the home, Claude and local application data folders, and the
+  account, organization and session identifiers Claude Desktop sets, which locate that record.
+- **Programs it runs**: `git status` in the session's folder, and `tail` in the case above.
+- **What it keeps**, in the plugin's local storage: your banner and cache lifetime choices, and the last limits seen. When
+  Claude Desktop gives the account identifier, it is kept with them, to tell apart the limits of two accounts.
+- **What it writes**: nothing outside that storage by default. With the `quotaLog` option on, it reads its own log,
+  `~/.claude/sonar/quota-log.jsonl`, and adds a line when a limit has changed: time, percentages and reset times only. Past
+  3 MiB, the full file is kept beside the new one. `quotaLogPath` changes the location. Delete these files whenever you
+  like.
+
+Without `cache` in the `segments` option, neither the transcript nor the record is read.
 
 ## Antigravity
 
@@ -40,6 +73,16 @@ Usage limits pace (5h and weekly), prompt cache state, git branch and session co
 
 **How it works, data sources, token use**: see
 [docs/details.md](https://github.com/Gh0st113/sonar/blob/main/docs/details.md#antigravity-plugin).
+
+### Data and privacy
+
+In Antigravity too, Sonar has no telemetry and makes no network request of its own.
+
+- **What it reads**: the local transcripts of your Antigravity conversations (times, token counts, models, compactions), and
+  the date and archived flag of each conversation, to follow the one you have open. It never keeps the text or the title.
+- **Programs it runs**: `git status`, and `agy usage`, Antigravity's own command, to get your limits.
+- **What it writes**: its settings, caches and the list of recent conversations (identifier, folder, transcript path, model)
+  in `~/.gemini/sonar`, and there too the quota log described above, if you turn it on.
 
 ### Commands
 
