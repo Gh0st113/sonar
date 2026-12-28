@@ -102,7 +102,7 @@ names); fix it when you touch it, in a change of its own if it is more than form
 ## Tests
 
 - Tests live outside `plugin/` in `../../test/dashboard/` so they are not bundled in the installed Sonar plugin.
-  Run them with `npm test` from `plugin/dashboard/` (`node --test ../../test/dashboard`).
+  Run them with `npm test` from `plugin/dashboard/` (`cd ../../test/dashboard && node --test`).
 - GitHub Actions (`.github/workflows/dashboard.yml`) runs `npm test` on every PR and on `main` that changes
   `plugin/dashboard/` or `test/dashboard/` (Ubuntu and Windows,
   Node 22 / 24 / 26), on demo data (asserted non-empty so `controles` cannot skip), then fails if the working tree

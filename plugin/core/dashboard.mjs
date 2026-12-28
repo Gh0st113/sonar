@@ -1,5 +1,15 @@
 // Pure dashboard path and browser-opener helpers shared by Claude and Antigravity. No I/O.
 
+function toWinPath(p) {
+  const s = String(p).replace(/\//g, '\\');
+  return s.startsWith('\\\\') ? `\\\\${s.slice(2).replace(/\\+/g, '\\')}` : s.replace(/\\+/g, '\\');
+}
+
+function normalizeBase(p, sep) {
+  const trimmed = p.replace(/[\\/]+$/, '');
+  return sep === '\\' ? toWinPath(trimmed) : trimmed;
+}
+
 /**
  * Extracts the generated dashboard.html path from exporter stdout, falling back to CONSO_TOKENS_DIR or ~/.conso-tokens.
  * @param {string} stdout stdout emitted by `cli.mjs update`
@@ -11,7 +21,7 @@
 export function parseDashboardPath(stdout, home, consoDir, sep = '/') {
   const match = /^dashboard -> (.+)$/m.exec(String(stdout ?? ''));
   if (match?.[1]?.trim()) return match[1].trim();
-  const cleanHome = typeof home === 'string' && home ? home.replace(/[\\/]+$/, '') : undefined;
+  const cleanHome = typeof home === 'string' && home ? normalizeBase(home, sep) : undefined;
   const custom = typeof consoDir === 'string' ? consoDir.trim() : '';
   if (custom) {
     let base = custom;
@@ -20,7 +30,7 @@ export function parseDashboardPath(stdout, home, consoDir, sep = '/') {
     } else if (/^~[\\/]/.test(custom) && cleanHome) {
       base = `${cleanHome}${sep}${custom.slice(2).replace(/[\\/]+/g, sep)}`;
     }
-    return [base.replace(/[\\/]+$/, ''), 'data', 'dashboard.html'].join(sep);
+    return [normalizeBase(base, sep), 'data', 'dashboard.html'].join(sep);
   }
   return cleanHome ? [cleanHome, '.conso-tokens', 'data', 'dashboard.html'].join(sep) : undefined;
 }
@@ -41,11 +51,7 @@ export function browserOpenCommands(
   if (platform === 'win32') {
     const cleanRoot = String(systemRoot || 'C:\\Windows').replace(/[\\/]+$/, '');
     const rundll = `${cleanRoot}\\System32\\rundll32.exe`;
-    const slashes = String(filePath).replace(/\//g, '\\');
-    const winPath = slashes.startsWith('\\\\')
-      ? `\\\\${slashes.slice(2).replace(/\\+/g, '\\')}`
-      : slashes.replace(/\\+/g, '\\');
-    return [[rundll, ['url.dll,FileProtocolHandler', winPath]]];
+    return [[rundll, ['url.dll,FileProtocolHandler', toWinPath(filePath)]]];
   }
   if (platform === 'darwin') {
     return [['open', [filePath]]];

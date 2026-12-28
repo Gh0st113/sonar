@@ -10,8 +10,8 @@
   "bin": { "conso-tokens": "cli.mjs" },
   "engines": { "node": ">=22" },
   "scripts": {
-    "test": "node --test ../../test/dashboard",
-    "prepublishOnly": "node --test ../../test/dashboard"
+    "test": "cd ../../test/dashboard && node --test",
+    "prepublishOnly": "cd ../../test/dashboard && node --test"
   },
   "files": [
     "cli.mjs",

@@ -25,6 +25,14 @@ test('parseDashboardPath & browserOpenCommands: custom CONSO_TOKENS_DIR, Windows
     parseDashboardPath('', '/Users/alice', '', path.sep),
     path.join('/Users/alice', '.conso-tokens', 'data', 'dashboard.html'),
   );
+  assert.equal(
+    parseDashboardPath('', '/Users/alice', '~/my-conso', '\\'),
+    path.win32.join('/Users/alice', 'my-conso', 'data', 'dashboard.html'),
+  );
+  assert.equal(
+    parseDashboardPath('', 'C:/Users/alice', '', '\\'),
+    path.win32.join('C:/Users/alice', '.conso-tokens', 'data', 'dashboard.html'),
+  );
 
   const winCmds = browserOpenCommands('C:/Users/R&D%TEMP%/data/dashboard.html', { platform: 'win32', systemRoot: 'C:\\Windows' });
   assert.deepEqual(winCmds, [[
