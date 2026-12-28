@@ -213,7 +213,7 @@ conversation is a normal message to the model; the panel then refreshes on its o
 <summary>Which systems?</summary>
 
 Windows (Claude Desktop and terminal) and Linux (terminal). macOS should work but has not been tried yet:
-[testers welcome](https://github.com/Gh0st113/sonar/issues/22). In the terminal, the bars are replaced by text.
+[testers welcome](https://github.com/Gh0st113/sonar/issues). In the terminal, the bars are replaced by text.
 </details>
 
 <details>

@@ -67,7 +67,7 @@ claude plugin install sonar@sonar-mods
 The mod is then read **from that folder**: after an edit, `/reload-plugins` in the session is enough.
 
 Systems: Windows (desktop app and terminal) and Linux (terminal, tried on Ubuntu); macOS expected, not tried yet
-([issue #22](https://github.com/Gh0st113/sonar/issues/22)).
+([testers welcome](https://github.com/Gh0st113/sonar/issues)).
 
 ## What is shown
 
