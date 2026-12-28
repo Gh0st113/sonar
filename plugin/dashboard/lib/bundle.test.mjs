@@ -104,4 +104,11 @@ test('construireHtmlAutonome : le bundle JS s\'exécute et charge les tables emb
   assert.equal(lot.jours.status, 'ok');
   assert.deepEqual(lot.jours.data, tables.jours);
   assert.equal(lot.reglages.status, 'ok');
+
+  // JSON embarqué abîmé : pas d'exception synchrone, chargerLot retombe proprement sur l'état d'erreur.
+  const docAbime = { ...doc, getElementById: id => (id === 'conso-data' ? { textContent: '{corrompu' } : null) };
+  win.document = docAbime;
+  const repli = await win.__donnees.chargerLot();
+  assert.equal(fetchAppele, true);
+  assert.ok(Object.values(repli).every(t => t.status === 'error'));
 });

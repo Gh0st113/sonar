@@ -1,0 +1,63 @@
+# Publishes conso-tokens to npm when a conso-tokens-v* tag is pushed, with npm trusted publishing.
+# One-time setup on npmjs.com: package settings, Trusted publisher, GitHub Actions, Gh0st113 / sonar /
+# publish-dashboard.yml.
+name: Publish dashboard to npm
+
+on:
+  push:
+    tags: ['conso-tokens-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-dashboard
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: plugin/dashboard
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Use npm 11
+        run: npm install -g npm@11
+
+      - name: Tag matches package.json
+        run: |
+          version="conso-tokens-v$(node -p "require('./package.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json ($version)" >&2
+            exit 1
+          fi
+
+      - name: Tests on demo data
+        env:
+          DEMO_HOME: ${{ runner.temp }}/demo-home
+          HOME: ${{ runner.temp }}/demo-home
+          USERPROFILE: ${{ runner.temp }}/demo-home
+          CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
+        run: |
+          node demo/generer-demo.mjs "$DEMO_HOME"
+          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node agreger.mjs
+          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node exporter.mjs
+          test -s "$CONSO_TOKENS_DIR/data/donnees.json"
+          test -s "$CONSO_TOKENS_DIR/data/export/_tables.json"
+          test -s "$CONSO_TOKENS_DIR/data/dashboard.html"
+          node --test
+
+      - name: Publish
+        env:
+          DEMO_HOME: ${{ runner.temp }}/demo-home
+          CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
+        run: npm publish

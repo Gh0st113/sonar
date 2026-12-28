@@ -31,8 +31,18 @@ const PLAFONDS = {
 // le test est ignoré plutôt que de compter des fichiers qui ne sont pas ceux du dépôt. Dans un clone, une erreur de
 // git (git absent, safe.directory…) fait échouer : l'avaler sauterait le test en silence et laisserait tout passer.
 // `.git` est un dossier dans un clone et un fichier dans un worktree : existsSync couvre les deux.
+function possedeGit(dossier) {
+  let courant = dossier;
+  for (;;) {
+    if (existsSync(join(courant, '.git'))) return true;
+    const parent = dirname(courant);
+    if (parent === courant) return false;
+    courant = parent;
+  }
+}
+
 function fichiersDeCode() {
-  if (!existsSync(join(ici, '.git'))) return null;
+  if (!possedeGit(ici)) return null;
   const sortie = execFileSync('git', ['ls-files', '-z'], { cwd: ici, encoding: 'utf8' });
   return sortie.split('\0').filter(f => /\.(?:mjs|js|css|html)$/.test(f) && !f.startsWith('page/vendor/'));
 }

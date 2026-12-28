@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Guidance for coding agents (Claude Code through `CLAUDE.md`, Codex, Gemini, others) working in this repository.
-Per-module detail: `docs/ARCHITECTURE.md`; release procedure: `docs/RELEASING.md`.
+Per-module detail: `../../docs/dashboard/ARCHITECTURE.md`; release procedure: `../../docs/dashboard/RELEASING.md`.
 
 Local dashboard of Claude Code usage: API-price cost of the logs, per plan week / day / folder / model / session, plus
 an estimate of the weekly plan cap in dollars. **Code, comments and CLI output are in French**: keep them so.
@@ -50,7 +50,7 @@ Windows and `HOME` on Linux/macOS) and `CONSO_TOKENS_DIR` to its `.conso-tokens`
    it also stores the counters of the Antigravity transcripts (`~/.gemini`, never written to), and the folders and
    parent of each conversation, in `archive-antigravity.json`, then prices them in `donnees-antigravity.json`: never
    mixed with Claude Code's answers, never used by `donnees.json` or the 19 tables (#130).
-2. **`exporter.mjs`** turns `donnees.json` into the dashboard tables (what it computes: `docs/ARCHITECTURE.md`). Tables
+2. **`exporter.mjs`** turns `donnees.json` into the dashboard tables (`export/*.json`) and a self-contained `dashboard.html` via `lib/bundle.mjs` (what it computes: `../../docs/dashboard/ARCHITECTURE.md`). Tables
    hold **codes and numbers, never sentences** (e.g. `etat: 'projete'`, `type: 'cacheRead'`). It uses one `maintenant`
    for the whole run. With Antigravity on, it adds the `…_antigravity` tables; off, it deletes leftover ones. At the end
    it prints `rapport(controler(...))` (`CONTRÔLES : OK` or a list) and, in a clone, a `DÉPÔT` line if the git working
@@ -58,14 +58,14 @@ Windows and `HOME` on Linux/macOS) and `CONSO_TOKENS_DIR` to its `.conso-tokens`
 3. **`page/`** is a standalone, bilingual (FR / EN), 100 % offline ES-module dashboard served by `conso-tokens serve`
    (`lib/serveur.mjs`, `127.0.0.1` only) with a strict CSP: **no inline `<script>` or `<style>`** in `page/index.html`.
    The server injects `<meta name="conso-local-api" content="1">` so the Refresh button exists only on the local server.
-   Files, CSP and language handling: `docs/ARCHITECTURE.md`; adding a language: "Adding a language" in `README.md`.
+   Files, CSP and language handling: `../../docs/dashboard/ARCHITECTURE.md`; adding a language: "Adding a language" in `README.md`.
 
 ## Module boundaries
 
 The scripts at the root (`agreger`, `exporter`, `maj-tarifs`, `servir`, `comparer-ccusage`, `cli`) only parse options,
 read and write files, and print. Everything else is in `lib/`; only `config`, `choix-page`, `tarifs`, `lecture`,
 `sources/*`, `depot` and `serveur` touch the disk or run a process. A new module must also be added to `files` in
-`package.json`, or the npm package breaks. Per-module detail (exports, rules, page files): `docs/ARCHITECTURE.md`.
+`package.json`, or the npm package breaks. Per-module detail (exports, rules, page files): `../../docs/dashboard/ARCHITECTURE.md`.
 
 - `config.mjs` is the only reader of `config.local.json`; `reglages.mjs` holds the pure validators (canonical API).
 - `choix-page.mjs` is the only reader and writer of `page-settings.json` (data folder), the choice made with the "Read
@@ -177,7 +177,7 @@ names); fix it when you touch it, in a change of its own if it is more than form
 
 ## Releasing
 
-Full procedure: `docs/RELEASING.md`. In short: a PR bumps `version` and moves the `[Unreleased]` CHANGELOG entries
+Full procedure: `../../docs/dashboard/RELEASING.md`. In short: a PR bumps `version` and moves the `[Unreleased]` CHANGELOG entries
 (merged on "ok merge"); pushing the tag `conso-tokens-v<version>` runs `.github/workflows/publish-dashboard.yml`
 (npm trusted publishing).
 Never publish from a PC, never move a published tag (any fix to a tracked file means a new version), and verify with

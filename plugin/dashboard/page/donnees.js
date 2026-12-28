@@ -91,7 +91,12 @@ async function chargerLotInterne(fetchFn, tentative) {
 function chargerLotEmbarque() {
   const el = globalThis.document?.getElementById?.('conso-data');
   if (!el) return null;
-  const tables = JSON.parse(el.textContent || '{}');
+  let tables;
+  try {
+    tables = JSON.parse(el.textContent || '{}');
+  } catch {
+    return null;
+  }
   if (!tables || typeof tables !== 'object' || Array.isArray(tables)) return null;
   const brutes = Object.create(null);
   for (const [nom, data] of Object.entries(tables)) {
@@ -101,8 +106,8 @@ function chargerLotEmbarque() {
   return brutes;
 }
 
-export function chargerLot(fetchFn = fetch) {
-  if (fetchFn === fetch) {
+export function chargerLot(fetchFn = globalThis.fetch) {
+  if (fetchFn === globalThis.fetch) {
     const embarque = chargerLotEmbarque();
     if (embarque) return Promise.resolve(embarque);
   }

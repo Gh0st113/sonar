@@ -4,10 +4,18 @@ name: dashboard
 
 on:
   pull_request:
-    paths: ['plugin/dashboard/**']
+    paths:
+      - 'plugin/dashboard/**'
+      - 'plugin/claude/dashboard.ts'
+      - 'plugin/antigravity/lib/dashboard.mjs'
+      - '.github/workflows/dashboard.yml'
   push:
     branches: [main]
-    paths: ['plugin/dashboard/**']
+    paths:
+      - 'plugin/dashboard/**'
+      - 'plugin/claude/dashboard.ts'
+      - 'plugin/antigravity/lib/dashboard.mjs'
+      - '.github/workflows/dashboard.yml'
 
 permissions:
   contents: read
@@ -47,6 +55,8 @@ jobs:
 
       - name: Tests
         env:
+          HOME: ${{ runner.temp }}/demo-home
+          USERPROFILE: ${{ runner.temp }}/demo-home
           CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
         run: |
           test -s "$CONSO_TOKENS_DIR/data/donnees.json"

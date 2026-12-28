@@ -10,7 +10,7 @@ exception : le message de limite atteinte de Claude Code, pour sa date). Aucune 
 
 | Claude Code | Google Antigravity |
 |---|---|
-| <img src="docs/apercu-cockpit-fr.png" alt="Synthèse de la vue Claude Code : jauge de la semaine de forfait et chiffres clés" width="400"> | <img src="docs/apercu-antigravity-fr.png" alt="Synthèse de la vue Antigravity : jauge de la semaine Gemini et chiffres clés" width="400"> |
+| <img src="../../docs/dashboard/apercu-cockpit-fr.png" alt="Synthèse de la vue Claude Code : jauge de la semaine de forfait et chiffres clés" width="400"> | <img src="../../docs/dashboard/apercu-antigravity-fr.png" alt="Synthèse de la vue Antigravity : jauge de la semaine Gemini et chiffres clés" width="400"> |
 
 Un sélecteur passe d'un outil à l'autre : même page, chiffres jamais additionnés. Le menu Réglages dit quels outils
 afficher, dans quel ordre, et lequel ouvrir en premier. En français ou en anglais, en sombre ou en clair.
@@ -19,7 +19,12 @@ afficher, dans quel ordre, et lequel ouvrir en premier. En français ou en angla
 
 ## Démarrage rapide
 
-Il faut [Node.js](https://nodejs.org) 22 ou plus récent. Pour essayer tout de suite, avec des données simulées :
+Il faut [Node.js](https://nodejs.org) 22 ou plus récent.
+
+- **Depuis Sonar** (Claude ou Antigravity) : tapez `/sonar tableau` (ou cliquez sur **Tableau de bord** dans le panneau
+  Sonar) — Sonar met à jour l'archive, génère `~/.conso-tokens/data/dashboard.html` autonome et l'ouvre dans votre
+  navigateur, sans `npm` ni serveur en arrière-plan.
+- **En autonome / avec des données simulées** :
 
 ```bash
 npx conso-tokens serve --demo
@@ -119,10 +124,10 @@ fenêtres de 5 h, l'usage repéré hors de ce PC et les reconstructions du cache
 
 | Commande | Rôle |
 |---|---|
-| `conso-tokens update` | Agrège les journaux puis exporte les 19 tables (27 avec `antigravity` allumée) + `_tables.json` et `CONTRÔLES` (`--full` pour tout relire) |
+| `conso-tokens update` | Agrège les journaux puis exporte les 19 tables (27 avec `antigravity` allumée), `_tables.json`, `dashboard.html` autonome et `CONTRÔLES` (`--full` pour tout relire) |
 | `conso-tokens serve` | Lance le serveur local sur `127.0.0.1:8421` (`--port <n>`, `--no-open`, `--update-timeout <secondes>`, `--demo`) |
 | `conso-tokens aggregate` | Lit les journaux → `donnees.json` (`--logs <dir>`, `--output <file>`, `--quota-log <file>`, `--full`) |
-| `conso-tokens export` | Génère `export/*.json` depuis `donnees.json` + contrôles |
+| `conso-tokens export` | Génère `export/*.json` et `dashboard.html` autonome depuis `donnees.json` + contrôles |
 | `conso-tokens prices` | Met à jour `tarifs.json` depuis la page Pricing officielle (`--page <fichier>`) |
 | `conso-tokens page` | Affiche les chemins de `page/` et `export/`, pour héberger la page ailleurs |
 | `conso-tokens --version` | Affiche la version installée (`conso-tokens help` pour l'aide complète) |
@@ -145,7 +150,7 @@ fenêtres de 5 h, l'usage repéré hors de ce PC et les reconstructions du cache
 
 ```bash
 git clone https://github.com/Gh0st113/sonar
-cd sonar/dashboard
+cd sonar/plugin/dashboard
 node cli.mjs update
 node cli.mjs serve
 ```
@@ -358,7 +363,8 @@ servir avec votre dossier `export/` depuis n'importe quel serveur HTTP statique 
 clone). Sans le serveur Node local, la carte **Actualiser** reste masquée automatiquement.
 
 - Ouvrir `page/index.html` directement en `file://` ne fonctionne pas (les navigateurs bloquent `fetch` sur fichiers
-  locaux) : passez par un serveur HTTP (`conso-tokens serve`, nginx, Caddy, TrueNAS…).
+  locaux) : ouvrez le fichier autonome généré `data/dashboard.html` en `file://`, ou passez par un serveur HTTP
+  (`conso-tokens serve`, nginx, Caddy, TrueNAS…).
 - **Sous-chemin** (ex. `/conso/`) : redirigez `/conso` → `/conso/` (barre oblique finale obligatoire pour
   `./export/_tables.json`).
 - **Exposition minimale** : exposez **uniquement** `export/`, **jamais** le dossier parent (`data/` ou
@@ -452,11 +458,11 @@ CONSO_TOKENS_DIR="$(pwd)/../demo-home/.conso-tokens" HOME="$(pwd)/../demo-home" 
 
 MIT
 
-[semaine-claude]: docs/apercu-semaine-claude-fr.png
-[semaine-antigravity]: docs/apercu-semaine-antigravity-fr.png
-[plafond]: docs/apercu-plafond-fr.png
-[modeles]: docs/apercu-modeles-fr.png
-[tendances]: docs/apercu-tendances-fr.png
-[heures]: docs/apercu-heures-fr.png
-[dossiers]: docs/apercu-dossiers-fr.png
-[sessions]: docs/apercu-sessions-fr.png
+[semaine-claude]: ../../docs/dashboard/apercu-semaine-claude-fr.png
+[semaine-antigravity]: ../../docs/dashboard/apercu-semaine-antigravity-fr.png
+[plafond]: ../../docs/dashboard/apercu-plafond-fr.png
+[modeles]: ../../docs/dashboard/apercu-modeles-fr.png
+[tendances]: ../../docs/dashboard/apercu-tendances-fr.png
+[heures]: ../../docs/dashboard/apercu-heures-fr.png
+[dossiers]: ../../docs/dashboard/apercu-dossiers-fr.png
+[sessions]: ../../docs/dashboard/apercu-sessions-fr.png

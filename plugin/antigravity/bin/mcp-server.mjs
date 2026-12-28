@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Zero-dependency MCP App stdio server for Antigravity Sonar (SEP-1865 + Antigravity UI extensions).
 // Exposes one model-visible tool (`sonar_open`) mounted in both the Side Pane (`aux_pane`) and Global Sidebar (`global`),
-// plus two app-only tools (`sonar_snapshot`, `sonar_set_config`) for zero-token live polling and eager config writes.
+// plus three app-only tools (`sonar_snapshot`, `sonar_set_config`, `sonar_dashboard`) for zero-token live polling, eager config writes, and dashboard launch.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -195,7 +195,9 @@ async function sonarOpen(id, args, { dataDir, homeDir, skipUsageFetch, openFile,
   let message = typeof applied.message === 'function' ? applied.message(snap) : applied.message;
   if (applied.openDashboard) {
     const home = homeDir ?? os.homedir();
-    const res = await buildAndOpenDashboard({ homeDir: home, openFile, runUpdate });
+    const rawCfg = loadUserConfig(dataDir);
+    const quotaLogPath = resolveAgyQuotaLogPath(snap.view.cfg.log ?? rawCfg?.quotaLogPath, home, dataDir);
+    const res = await buildAndOpenDashboard({ homeDir: home, dataDir, quotaLogPath, openFile, runUpdate });
     message = formatDashboardReply(res, snap.view.cfg.language, home).message;
   }
   const structured = formatStructuredSnapshot(snap, message);
@@ -212,9 +214,11 @@ async function sonarOpen(id, args, { dataDir, homeDir, skipUsageFetch, openFile,
 
 async function sonarDashboard(id, { dataDir, homeDir, openFile, runUpdate }) {
   const home = homeDir ?? os.homedir();
-  const lang = readConfig(loadUserConfig(dataDir), detectHostLocale()).language;
-  const res = await buildAndOpenDashboard({ homeDir: home, openFile, runUpdate });
-  const reply = formatDashboardReply(res, lang, home);
+  const rawCfg = loadUserConfig(dataDir);
+  const cfg = readConfig(rawCfg, detectHostLocale());
+  const quotaLogPath = resolveAgyQuotaLogPath(cfg.log ?? rawCfg?.quotaLogPath, home, dataDir);
+  const res = await buildAndOpenDashboard({ homeDir: home, dataDir, quotaLogPath, openFile, runUpdate });
+  const reply = formatDashboardReply(res, cfg.language, home);
   return {
     jsonrpc: '2.0',
     id,

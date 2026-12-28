@@ -10,7 +10,7 @@ Code's "limit reached" message, read for its date). No npm dependencies, no acco
 
 | Claude Code | Google Antigravity |
 |---|---|
-| <img src="docs/apercu-cockpit-en.png" alt="Overview of the Claude Code view: gauge of the plan week and key figures" width="400"> | <img src="docs/apercu-antigravity-en.png" alt="Overview of the Antigravity view: gauge of the Gemini week and key figures" width="400"> |
+| <img src="../../docs/dashboard/apercu-cockpit-en.png" alt="Overview of the Claude Code view: gauge of the plan week and key figures" width="400"> | <img src="../../docs/dashboard/apercu-antigravity-en.png" alt="Overview of the Antigravity view: gauge of the Gemini week and key figures" width="400"> |
 
 A selector switches from one tool to the other: same page, figures never added together. The Settings menu says which
 tools to show, in what order, and which one opens first. In English or French, dark or light.
@@ -19,7 +19,12 @@ tools to show, in what order, and which one opens first. In English or French, d
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org) 22 or later. To try it right away, with simulated data:
+You need [Node.js](https://nodejs.org) 22 or later.
+
+- **From Sonar** (Claude or Antigravity): type `/sonar dashboard` (or click **Dashboard** in the Sonar pane) — Sonar
+  updates your archive, builds a self-contained `~/.conso-tokens/data/dashboard.html` and opens it in your browser,
+  with no `npm` command and no background server.
+- **Standalone / with simulated data**:
 
 ```bash
 npx conso-tokens serve --demo
@@ -119,10 +124,10 @@ rebuilds.
 
 | Command | Purpose |
 |---|---|
-| `conso-tokens update` | Aggregates logs then exports the 19 tables (27 with `antigravity` on) + `_tables.json` and consistency checks (`--full` to re-read all logs) |
+| `conso-tokens update` | Aggregates logs then exports the 19 tables (27 with `antigravity` on), `_tables.json`, self-contained `dashboard.html` and consistency checks (`--full` to re-read all logs) |
 | `conso-tokens serve` | Starts the local server on `127.0.0.1:8421` (`--port <n>`, `--no-open`, `--update-timeout <seconds>`, `--demo`) |
 | `conso-tokens aggregate` | Reads logs → `donnees.json` (`--logs <dir>`, `--output <file>`, `--quota-log <file>`, `--full`) |
-| `conso-tokens export` | Generates `export/*.json` from `donnees.json` + checks |
+| `conso-tokens export` | Generates `export/*.json` and self-contained `dashboard.html` from `donnees.json` + checks |
 | `conso-tokens prices` | Updates `tarifs.json` from Anthropic's official Pricing page (`--page <file>`) |
 | `conso-tokens page` | Prints the paths of `page/` and `export/`, to host the page elsewhere |
 | `conso-tokens --version` | Prints the installed version (`conso-tokens help` for full usage) |
@@ -145,7 +150,7 @@ rebuilds.
 
 ```bash
 git clone https://github.com/Gh0st113/sonar
-cd sonar/dashboard
+cd sonar/plugin/dashboard
 node cli.mjs update
 node cli.mjs serve
 ```
@@ -347,8 +352,9 @@ feeds the gauge but not the caps; `fable` and `fableReset` optional):
 (excluding `page/package.json` in a clone) alongside `export/` from any static HTTP server. Without the local Node
 server, the **Refresh** card stays hidden automatically.
 
-- Opening `page/index.html` directly over `file://` does not work (browsers block `fetch` on local files): use an HTTP
-  server (`conso-tokens serve`, nginx, Caddy, TrueNAS…).
+- Opening `page/index.html` directly over `file://` does not work (browsers block `fetch` on local files): either open
+  the generated self-contained `data/dashboard.html` file over `file://`, or serve `page/` + `export/` over HTTP
+  (`conso-tokens serve`, nginx, Caddy, TrueNAS…).
 - **Sub-path** (e.g. `/conso/`): redirect `/conso` → `/conso/` (trailing slash required so `./export/_tables.json`
   resolves inside the sub-path).
 - **Minimal exposure**: expose **only** `export/`, **never** the parent folder (`data/` or `~/.conso-tokens/`)
@@ -437,11 +443,11 @@ CONSO_TOKENS_DIR="$(pwd)/../demo-home/.conso-tokens" HOME="$(pwd)/../demo-home" 
 
 MIT
 
-[semaine-claude]: docs/apercu-semaine-claude-en.png
-[semaine-antigravity]: docs/apercu-semaine-antigravity-en.png
-[plafond]: docs/apercu-plafond-en.png
-[modeles]: docs/apercu-modeles-en.png
-[tendances]: docs/apercu-tendances-en.png
-[heures]: docs/apercu-heures-en.png
-[dossiers]: docs/apercu-dossiers-en.png
-[sessions]: docs/apercu-sessions-en.png
+[semaine-claude]: ../../docs/dashboard/apercu-semaine-claude-en.png
+[semaine-antigravity]: ../../docs/dashboard/apercu-semaine-antigravity-en.png
+[plafond]: ../../docs/dashboard/apercu-plafond-en.png
+[modeles]: ../../docs/dashboard/apercu-modeles-en.png
+[tendances]: ../../docs/dashboard/apercu-tendances-en.png
+[heures]: ../../docs/dashboard/apercu-heures-en.png
+[dossiers]: ../../docs/dashboard/apercu-dossiers-en.png
+[sessions]: ../../docs/dashboard/apercu-sessions-en.png

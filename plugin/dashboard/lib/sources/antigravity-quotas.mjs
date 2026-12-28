@@ -21,7 +21,9 @@ export function releveDeLaLigne(o) {
 
 // Journal absent (plugin sonar non installé) : aucun relevé, ce n'est pas une erreur
 export function lireQuotas(maison) {
-  const fichier = join(maison, ...JOURNAL);
+  const surcharge = process.env.SONAR_AGY_QUOTA_LOG?.trim();
+  const dossierSonar = process.env.SONAR_DATA_DIR?.trim();
+  const fichier = surcharge || (dossierSonar ? join(dossierSonar, 'quota-log.jsonl') : join(maison, ...JOURNAL));
   let contenu;
   try {
     contenu = readFileSync(fichier, 'utf8');

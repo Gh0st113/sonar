@@ -92,25 +92,26 @@ const STRINGS = {
 // Hand-written in place of @modelcontextprotocol/ext-apps, whose bundle was 95% of the page and needed a build step.
 const PROTOCOL_VERSION = '2026-01-26';
 const REQUEST_TIMEOUT_MS = 60_000;
+const DASHBOARD_TIMEOUT_MS = 130_000;
 const pending = new Map();
 let nextId = 1;
 
 const post = (msg) => window.parent.postMessage({ jsonrpc: '2.0', ...msg }, '*');
 const notify = (method, params) => post({ method, params });
 
-function request(method, params) {
+function request(method, params, timeoutMs = REQUEST_TIMEOUT_MS) {
   const id = nextId++;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error(`${method} timed out`));
-    }, REQUEST_TIMEOUT_MS);
+    }, timeoutMs);
     pending.set(id, { resolve, reject, timer });
     post({ id, method, params });
   });
 }
 
-const callServerTool = (params) => request('tools/call', params);
+const callServerTool = (params, timeoutMs) => request('tools/call', params, timeoutMs);
 
 const root = document.getElementById('root');
 // Its own area: the page around is drawn again at each update, never a field being typed in.
@@ -543,7 +544,7 @@ async function openDashboard() {
   say();
   render();
   try {
-    const res = await callServerTool({ name: 'sonar_dashboard', arguments: {} });
+    const res = await callServerTool({ name: 'sonar_dashboard', arguments: {} }, DASHBOARD_TIMEOUT_MS);
     say(res?.structuredContent?.message ?? res?.content?.[0]?.text);
   } catch (err) {
     say(err.message);

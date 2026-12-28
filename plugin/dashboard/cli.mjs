@@ -8,10 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { lireOptionsAgreger } from './agreger.mjs';
 
 const script = nom => fileURLToPath(new URL(`./${nom}`, import.meta.url));
-const SCRIPTS = { agreger: 'agreger.mjs', exporter: 'exporter.mjs', tarifs: 'maj-tarifs.mjs' };
+const SCRIPTS = { agreger: 'agreger.mjs', exporter: 'exporter.mjs', tarifs: 'maj-tarifs.mjs', servir: 'servir.mjs' };
 // Noms anglais (lot 1, 17/11) → noms français, qui restent acceptés
 const NOM_ANGLAIS = {
-  update: 'maj', aggregate: 'agreger', export: 'exporter', prices: 'tarifs',
+  update: 'maj', aggregate: 'agreger', export: 'exporter', prices: 'tarifs', serve: 'servir',
   help: 'aide', '--help': 'aide', '-h': 'aide',
 };
 // Aide en français, comme toutes les autres sorties de console (issue #54)
@@ -21,15 +21,16 @@ const AIDE = `conso-tokens : coût de l'usage de Claude Code et Antigravity, d'a
   conso-tokens aggregate [options]         journaux → donnees.json (--logs <dossier>, --output <fichier>, --full, …)
   conso-tokens export                      donnees.json → export/ + dashboard.html autonome + la ligne CONTRÔLES
   conso-tokens prices [--page <fichier>]   met à jour les tarifs depuis la page Pricing officielle
+  conso-tokens serve [--port <n>]          tableau de bord local sur 127.0.0.1 (--demo, --no-open, --update-timeout <s>)
   conso-tokens page                        dossiers page/ (autonome) et export/ (pour hébergement statique)
   conso-tokens --version
   conso-tokens help                        ce texte (sans argument : pareil)
 
-Réglages et données : ~/.conso-tokens par défaut ; la variable d'environnement CONSO_TOKENS_DIR
-(chemin absolu ou ~/…) remplace ce dossier. Détails : README.
-Les noms français des commandes (maj, agreger, exporter, tarifs, aide) sont aussi acceptés, de même que
+Réglages et données : dans le dossier du code pour un clone, sinon dans ~/.conso-tokens ; la variable
+d'environnement CONSO_TOKENS_DIR (chemin absolu ou ~/…) remplace ce dossier. Détails : README.
+Les noms français des commandes (maj, agreger, exporter, tarifs, servir, aide) sont aussi acceptés, de même que
 les noms français des options (--journaux pour --logs, --sortie pour --output, --journal-quota pour
---quota-log).`;
+--quota-log, --sans-ouvrir pour --no-open).`;
 
 const AIDE_MAJ = `Usage : conso-tokens update [--logs <dossier>]... [--quota-log <fichier>] [--full]
 

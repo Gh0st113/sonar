@@ -49,7 +49,7 @@ let gitRuns = 0
 let gitBroken = false
 let openPanes: { id: string }[] = []
 // `ownStore`: no mocked store, the test plugs in its own.
-function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo'; pane?: boolean; tail?: string; store?: Record<string, unknown>; ownStore?: boolean; surfaces?: ('desktop' | 'terminal')[] | 'failing'; gitSlow?: boolean; onProcess?: (argv: string[]) => { exitCode: number; stdout: string; stderr: string } | undefined } = {}) {
+function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo'; pane?: boolean; tail?: string; store?: Record<string, unknown>; ownStore?: boolean; surfaces?: ('desktop' | 'terminal')[] | 'failing'; gitSlow?: boolean; onProcess?: (argv: string[]) => Promise<{ exitCode: number; stdout: string; stderr: string } | undefined> | { exitCode: number; stdout: string; stderr: string } | undefined } = {}) {
   const clock = mock.clock(on, { now: T0 })
   // Reset between tests: a call from a previous test must not pass for the current one.
   argvTail = []
@@ -69,7 +69,7 @@ function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo';
   on('session.repo', () => ({ value: opts.git === 'no-repo' ? null : { root: 'C:/Code/projet-a', remote: 'git@github.com:octo/projet-a.git', internal: false, name: null } }))
   on('process.run', async (_, e) => {
     if (opts.onProcess) {
-      const custom = opts.onProcess([...e.argv])
+      const custom = await opts.onProcess([...e.argv])
       if (custom) return { value: { ...custom, isStdoutTruncated: false, isStderrTruncated: false } }
     }
     if (e.argv[0] === 'tail') {
@@ -1225,4 +1225,46 @@ test('/sonar dashboard and Pane button: runs bundled conso-tokens update and ope
   // Node missing: specific Node 22+ message.
   nodeFail = true
   expect(await runSonar($, 'dashboard')).toContain('Node.js 22+')
+})
+
+test('/sonar dashboard on Windows: uses rundll32 opener (&-safe) and distinguishes timeout from missing Node', FR, async ($, on) => {
+  const ran: string[][] = []
+  let timeoutErr = true
+  const clock = mockEngine(on, {
+    git: 'no-repo',
+    pane: true,
+    onProcess: async (argv) => {
+      ran.push(argv)
+      if (argv[0] === 'node' || argv[0].endsWith('node.exe')) {
+        if (timeoutErr) {
+          await clock.advance(120_000)
+          throw new Error('process timed out')
+        }
+        return { exitCode: 0, stdout: 'dashboard -> C:\\Users\\R&D\\data\\dashboard.html\n', stderr: '' }
+      }
+      if (argv[0].toLowerCase().endsWith('rundll32.exe')) {
+        return { exitCode: 0, stdout: '', stderr: '' }
+      }
+      return undefined
+    },
+  })
+  on('env.get', (_, e) => {
+    if (e.name === 'CLAUDE_PLUGIN_ROOT') return { value: 'C:\\plugins\\sonar' }
+    if (e.name === 'USERPROFILE') return { value: 'C:\\Users\\R&D' }
+    if (e.name === 'SystemRoot') return { value: 'C:\\Windows' }
+    return { value: undefined }
+  })
+  await startSession($)
+
+  // Timeout error is reported as generation failure, never confused with missing Node.
+  expect(await runSonar($, 'dashboard')).toBe('Impossible de générer le tableau de bord local.')
+
+  // Windows path with '&' opens via rundll32.exe (never cmd.exe /c start).
+  timeoutErr = false
+  expect(await runSonar($, 'dashboard')).toBe('Tableau de bord ouvert : C:\\Users\\R&D\\data\\dashboard.html')
+  expect(ran.at(-1)).toEqual([
+    'C:\\Windows\\System32\\rundll32.exe',
+    'url.dll,FileProtocolHandler',
+    'C:\\Users\\R&D\\data\\dashboard.html',
+  ])
 })

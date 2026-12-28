@@ -29,6 +29,7 @@ test('cli.mjs : --help et -h sur toutes les commandes (EN et FR) affichent l’a
       ['aggregate', '--help'], ['agreger', '-h'],
       ['export', '--help'], ['exporter', '-h'],
       ['prices', '--help'], ['tarifs', '-h'],
+      ['serve', '--help'], ['servir', '-h'],
       ['page', '--help'], ['page', '-h'],
       ['help'], ['help', '--help'], ['aide', '-h'], ['--help'], ['-h'],
     ];

@@ -120,7 +120,8 @@ async function lireBases(maison) {
 
 // Index du mod sonar (une ligne par changement de dossier) → Map conversation → dernier dossier noté. Absent : aucun.
 function lireIndexSonar(maison) {
-  const fichier = join(maison, '.gemini', 'sonar', 'sessions-index.jsonl');
+  const dossierSonar = process.env.SONAR_DATA_DIR?.trim();
+  const fichier = join(dossierSonar || join(maison, '.gemini', 'sonar'), 'sessions-index.jsonl');
   const index = new Map();
   let contenu;
   try {

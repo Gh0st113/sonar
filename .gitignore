@@ -6,13 +6,13 @@ node_modules/
 # Fichiers du Finder (macOS)
 .DS_Store
 # Dashboard: réglages et données personnels, jamais dans git
-dashboard/config.local.json
-dashboard/config.local.json.*
-dashboard/donnees/
-dashboard/data/
-dashboard/page/index.doc.json
-dashboard/releves.json
-dashboard/readings.json
+plugin/dashboard/config.local.json
+plugin/dashboard/config.local.json.*
+plugin/dashboard/donnees/
+plugin/dashboard/data/
+plugin/dashboard/page/index.doc.json
+plugin/dashboard/releves.json
+plugin/dashboard/readings.json
 # Fichiers temporaires et éditeurs
 *.tmp
 .env*

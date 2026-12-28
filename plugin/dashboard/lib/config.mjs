@@ -151,7 +151,10 @@ function deciderAntigravity({ antigravity }) {
 // Une clé fausse arrête tout, comme les autres réglages. page-settings.json, lui, n'est lu que par agreger et exporter,
 // quand ils demandent `active` : abîmé, il ne doit pas empêcher le serveur de démarrer, seule la page peut le réparer.
 if (c.antigravity !== undefined) deciderAntigravity(c);
-export const ANTIGRAVITY = { get active() { return deciderAntigravity(c).active; } };
+export const ANTIGRAVITY = {
+  get active() { return deciderAntigravity(c).active; },
+  get verrouille() { return deciderAntigravity(c).verrouille; },
+};
 
 // État pour la page, relu à chaque appel : le serveur reste ouvert pendant que les fichiers changent. `active: null` et
 // verrouillé si config.local.json est illisible (on ne sait pas ce qu'il décide) ; éteint si page-settings.json l'est,

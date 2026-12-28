@@ -1,11 +1,11 @@
-// Assemble page/ et les tables exportées en un seul fichier dashboard.html autonome (zéro serveur HTTP, zéro dépendance).
+// Assemble page/ et les tables exportées en un seul dashboard.html autonome (zéro serveur HTTP, zéro dépendance).
 // Les modules ES de page/ sont enveloppés dans un petit registre synchrone pour fonctionner en file:// sans CORS.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MOTIF_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
-const echapperScript = code => String(code).replace(/<\/script/gi, '<\\/script');
-const echapperStyle = css => String(css).replace(/<\/style/gi, '<\\/style');
+const echapperScript = code => String(code).replace(/<\/script/gi, m => `<\\/${m.slice(2)}`);
+const echapperStyle = css => String(css).replace(/<\/style/gi, m => `<\\/${m.slice(2)}`);
 // Échapper « < » dans le JSON empêche toute valeur (nom de dossier, note…) de fermer la balise <script>.
 const serialiserJson = valeur => JSON.stringify(valeur).replace(/</g, '\\u003c');
 
@@ -17,9 +17,13 @@ function lireBindings(liste) {
   });
 }
 
-// Convertit un module ES de page/ en corps de fabrique (exports, req) => { … }.
-// Les fonctions exportées sont rattachées en tête (hoisting JS) pour que les cycles entre modules (ex. tableaux.js ↔
-// graphiques-tendances.js) disposent déjà de leurs fonctions au chargement.
+/**
+ * Convertit un module ES de `page/` en corps de fabrique `(exports, req) => { … }`.
+ * Les fonctions exportées sont rattachées en tête (hoisting JS) pour que les cycles entre modules disposent déjà de
+ * leurs fonctions au chargement.
+ * @param {string} code source ESM du module
+ * @returns {{ deps: string[], corps: string }} dépendances relatives et corps transformé
+ */
 export function transformerModule(code) {
   const deps = [];
   const fonctions = [];
@@ -103,6 +107,7 @@ function assemblerScript(modules, entree = 'app.js') {
     ([nom, corps]) => `${JSON.stringify(nom)}: function(exports, req) {\n${corps}\n}`,
   );
   return `(() => {
+'use strict';
 const _mods = {
 ${entrees.join(',\n')}
 };

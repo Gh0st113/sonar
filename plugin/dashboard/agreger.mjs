@@ -22,6 +22,7 @@ import {
 } from './lib/lecture.mjs';
 import { agreger } from './lib/agregats.mjs';
 import { agregerAntigravity } from './lib/agregats-antigravity.mjs';
+import { ecrireChoixPage, lireChoixPage } from './lib/choix-page.mjs';
 import { quotasHebdo } from './lib/quotas-antigravity.mjs';
 import { avecVerrou, ecrireAtomique } from './lib/fichiers.mjs';
 
@@ -43,11 +44,17 @@ export function lireOptionsAgreger(argv) {
   const dossiersLogs = [];
   let nomLogs = null;
   let complet = false;
+  let activerAntigravity = false;
   let aide = false;
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--help' || a === '-h') { aide = true; continue; }
+    if (a === '--antigravity') {
+      if (activerAntigravity) throw new Error('--antigravity ne peut être donné qu’une fois');
+      activerAntigravity = true;
+      continue;
+    }
     if (a === '--full') {
       if (complet) throw new Error('--full ne peut être donné qu’une fois');
       complet = true;
@@ -88,7 +95,10 @@ export function lireOptionsAgreger(argv) {
     throw new Error(`option inconnue « ${a} »`);
   }
 
-  return { sortie, journalQuota, dossiersLogs, complet, aide };
+  return {
+    sortie, journalQuota, dossiersLogs, complet, aide,
+    ...(activerAntigravity ? { activerAntigravity: true } : {}),
+  };
 }
 
 function verifierDossiersLogs(dossiersLogs, racine, nomOption) {
@@ -191,7 +201,8 @@ async function main(argv) {
     }
   }
 
-  const racine = join(homedir(), '.claude', 'projects');
+  const dossierClaude = process.env.CLAUDE_CONFIG_DIR?.trim() || join(homedir(), '.claude');
+  const racine = join(dossierClaude, 'projects');
   let enPlus;
   try {
     const nomOpt = argv.find(a => a === '--logs' || a === '--journaux');
@@ -215,10 +226,11 @@ async function main(argv) {
     DONNEES, BASE, MODE, TARIFS_ECRITS, TARIFS_LIVRES, REMISE_A_ZERO, RESETS, RESETS_PRECIS, CACHE, FUSEAU, nomProjet,
     PROMOTIONS, CREDITS_FABLE, ANTIGRAVITY,
   } = await import('./lib/config.mjs');
-  if (sansJournal && !ANTIGRAVITY.active) refuserSansJournal();
+  if (sansJournal && !ANTIGRAVITY.active && !opts.activerAntigravity) refuserSansJournal();
 
   const sortie = opts.sortie ?? join(DONNEES, 'donnees.json');
-  const journalQuota = opts.journalQuota ?? join(homedir(), '.claude', 'sonar', 'quota-log.jsonl');
+  const journalQuota = opts.journalQuota ?? join(dossierClaude, 'sonar', 'quota-log.jsonl');
+  const demanderAntigravity = opts.activerAntigravity || process.env.CONSO_TOKENS_ANTIGRAVITY === '1';
   const fichierArchive = join(DONNEES, 'archive-appels.json');
   const fichierArchiveAntigravity = join(DONNEES, 'archive-antigravity.json');
   const sortieAntigravity = join(DONNEES, 'donnees-antigravity.json');
@@ -226,6 +238,11 @@ async function main(argv) {
 
   try {
     await avecVerrou(DONNEES, async () => {
+      // Mémorise l'activation venue de Sonar tant qu'aucun choix explicite n'a été posé : les deux applis voient
+      // ainsi le même dashboard.html sans effacer les tables Antigravity au lancement suivant depuis Claude.
+      if (demanderAntigravity && !ANTIGRAVITY.verrouille && lireChoixPage(DONNEES) === undefined) {
+        ecrireChoixPage(DONNEES, true);
+      }
       const fichierReleves = choisirFichierReleves(DONNEES);
       const archive = lireArchive(fichierArchive);
       // Lue avant toute écriture : illisible, elle arrête le passage comme celle de Claude Code

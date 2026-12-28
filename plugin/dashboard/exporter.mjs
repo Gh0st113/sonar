@@ -11,7 +11,7 @@ import { construireTables, formatAncien } from './lib/tables.mjs';
 import { construireTablesAntigravity, SUFFIXE } from './lib/agregats-antigravity.mjs';
 import { controler, controlerAntigravity, rapport } from './lib/controles.mjs';
 import { etatDepot } from './lib/depot.mjs';
-import { ecrireAtomique } from './lib/fichiers.mjs';
+import { avecVerrou, ecrireAtomique } from './lib/fichiers.mjs';
 import { construireHtmlAutonome } from './lib/bundle.mjs';
 
 export const AIDE = `Usage : conso-tokens export
@@ -73,7 +73,7 @@ function lireAntigravity(dossier, { active }, fuseau) {
   if (lu) {
     // heures : absent des fichiers de la 0.8.0 ; tailles de contexte : absentes jusqu'à la 0.10.3 ; quotas : jusqu'à
     // la 0.12.0
-    const complet = lu.heures && lu.quotas && Object.hasOwn(lu.total, 'sansContexte');
+    const complet = lu.heures && lu.quotas && lu.total && Object.hasOwn(lu.total, 'sansContexte');
     if (!complet) defaut = 'agrégé par une version précédente';
     else if (fuseauIncompatible(lu, fuseau) !== null) defaut = 'agrégé avec un autre fuseau horaire';
     else return lu;
@@ -102,74 +102,97 @@ async function main(argv) {
     PROMOTIONS, CREDITS_FABLE, ANTIGRAVITY,
   } = await import('./lib/config.mjs');
 
-  const donnees = JSON.parse(readFileSync(join(DONNEES, 'donnees.json'), 'utf8'));
-  if (formatAncien(donnees)) {
-    console.error('ERREUR : donnees.json vient d\'une ancienne version d\'agreger.mjs (champs par jour, '
-      + 'compteur des réponses sans tarif par dossier, jour des sessions ou segments de reset absents) : '
-      + 'relancer node agreger.mjs');
-    process.exit(1);
-  }
-  const ancienCycle = cycleIncompatible(donnees, REMISE_A_ZERO);
-  if (ancienCycle) {
-    const nouveauCycle = `${REMISE_A_ZERO.jour} ${REMISE_A_ZERO.heureUTC} UTC`;
-    console.error(
-      `ERREUR : donnees.json a été agrégé avec un autre cycle de reset (${ancienCycle} ≠ ${nouveauCycle}) : `
-      + 'relancer conso-tokens aggregate ou conso-tokens update',
-    );
-    process.exit(1);
-  }
-  const ancienFuseau = fuseauIncompatible(donnees, FUSEAU);
-  if (ancienFuseau !== null) {
-    console.error(
-      `ERREUR : donnees.json a été agrégé avec un autre fuseau horaire (${ancienFuseau} ≠ ${FUSEAU}) : `
-      + 'relancer conso-tokens aggregate ou conso-tokens update',
-    );
-    process.exit(1);
-  }
-  if (promotionsIncompatibles(donnees, PROMOTIONS)) {
-    console.error('ERREUR : donnees.json a été agrégé avec d\'autres promotions que config.local.json : '
-      + 'relancer conso-tokens aggregate ou conso-tokens update');
-    process.exit(1);
-  }
-  if (creditsFableIncompatibles(donnees, CREDITS_FABLE)) {
-    console.error('ERREUR : donnees.json a été agrégé avec d\'autres périodes fableCredits que config.local.json : '
-      + 'relancer conso-tokens aggregate ou conso-tokens update');
-    process.exit(1);
-  }
-
-  const donneesAntigravity = lireAntigravity(DONNEES, ANTIGRAVITY, FUSEAU);
-
   const sortie = join(DONNEES, 'export');
-  mkdirSync(sortie, { recursive: true });
-  // Un seul « maintenant » pour l'export et ses contrôles : sinon, autour de la remise à zéro hebdo, ils pourraient
-  // voir deux semaines différentes
-  const maintenant = Date.now();
+  const fichierHtml = join(DONNEES, 'dashboard.html');
+  let version = '';
+  try {
+    const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+    version = String(pkg.version ?? '');
+  } catch { /* sans package.json, la balise version est omise */ }
 
-  const { tables, series, inconnus } = construireTables(donnees, {
-    cycle: REMISE_A_ZERO, resets: RESETS, resetsPrecis: RESETS_PRECIS, forfaits: FORFAITS, trous: TROUS, maintenant,
-    objectifContexte: OBJECTIF_CONTEXTE, fuseau: FUSEAU,
-  });
-  const tablesAntigravity = donneesAntigravity ? construireTablesAntigravity(donneesAntigravity) : {};
-  const toutes = { ...tables, ...tablesAntigravity };
-  for (const [nom, rows] of Object.entries(toutes)) {
-    ecrireAtomique(join(sortie, `${nom}.json`), JSON.stringify(rows));
-  }
-  // Manifeste : noms des tables écrites à ce passage, triés ; le serveur local et la procédure de maj s'en servent
-  ecrireAtomique(join(sortie, '_tables.json'), JSON.stringify(Object.keys(toutes).sort()));
-  // Source éteinte depuis : ses anciennes tables ne doivent plus être servies (retirées après le manifeste, qui ne les
-  // cite déjà plus)
-  for (const f of readdirSync(sortie)) {
-    if (f.endsWith(`${SUFFIXE}.json`) && !Object.hasOwn(toutes, f.slice(0, -'.json'.length))) rmSync(join(sortie, f));
+  let donnees;
+  let donneesAntigravity;
+  let tables;
+  let tablesAntigravity;
+  let toutes;
+  let series;
+  let inconnus;
+  let maintenant;
+
+  try {
+    await avecVerrou(DONNEES, async () => {
+      donnees = JSON.parse(readFileSync(join(DONNEES, 'donnees.json'), 'utf8'));
+      if (formatAncien(donnees)) {
+        console.error('ERREUR : donnees.json vient d\'une ancienne version d\'agreger.mjs (champs par jour, '
+          + 'compteur des réponses sans tarif par dossier, jour des sessions ou segments de reset absents) : '
+          + 'relancer node agreger.mjs');
+        process.exit(1);
+      }
+      const ancienCycle = cycleIncompatible(donnees, REMISE_A_ZERO);
+      if (ancienCycle) {
+        const nouveauCycle = `${REMISE_A_ZERO.jour} ${REMISE_A_ZERO.heureUTC} UTC`;
+        console.error(
+          `ERREUR : donnees.json a été agrégé avec un autre cycle de reset (${ancienCycle} ≠ ${nouveauCycle}) : `
+          + 'relancer conso-tokens aggregate ou conso-tokens update',
+        );
+        process.exit(1);
+      }
+      const ancienFuseau = fuseauIncompatible(donnees, FUSEAU);
+      if (ancienFuseau !== null) {
+        console.error(
+          `ERREUR : donnees.json a été agrégé avec un autre fuseau horaire (${ancienFuseau} ≠ ${FUSEAU}) : `
+          + 'relancer conso-tokens aggregate ou conso-tokens update',
+        );
+        process.exit(1);
+      }
+      if (promotionsIncompatibles(donnees, PROMOTIONS)) {
+        console.error('ERREUR : donnees.json a été agrégé avec d\'autres promotions que config.local.json : '
+          + 'relancer conso-tokens aggregate ou conso-tokens update');
+        process.exit(1);
+      }
+      if (creditsFableIncompatibles(donnees, CREDITS_FABLE)) {
+        console.error('ERREUR : donnees.json a été agrégé avec d\'autres périodes fableCredits que config.local.json : '
+          + 'relancer conso-tokens aggregate ou conso-tokens update');
+        process.exit(1);
+      }
+
+      donneesAntigravity = lireAntigravity(DONNEES, ANTIGRAVITY, FUSEAU);
+      // Un seul « maintenant » pour l'export et ses contrôles : sinon, autour de la remise à zéro hebdo, ils
+      // pourraient voir deux semaines différentes
+      maintenant = Date.now();
+      ({ tables, series, inconnus } = construireTables(donnees, {
+        cycle: REMISE_A_ZERO, resets: RESETS, resetsPrecis: RESETS_PRECIS, forfaits: FORFAITS, trous: TROUS,
+        maintenant, objectifContexte: OBJECTIF_CONTEXTE, fuseau: FUSEAU,
+      }));
+      tablesAntigravity = donneesAntigravity ? construireTablesAntigravity(donneesAntigravity) : {};
+      toutes = { ...tables, ...tablesAntigravity };
+      const htmlAutonome = construireHtmlAutonome({ dossierPage: join(ici, 'page'), tables: toutes, version });
+
+      mkdirSync(sortie, { recursive: true });
+      for (const [nom, rows] of Object.entries(toutes)) {
+        ecrireAtomique(join(sortie, `${nom}.json`), JSON.stringify(rows));
+      }
+      // Manifeste : noms des tables écrites à ce passage, triés ; le serveur local et la procédure de maj s'en servent
+      ecrireAtomique(join(sortie, '_tables.json'), JSON.stringify(Object.keys(toutes).sort()));
+      // Source éteinte depuis : ses anciennes tables ne doivent plus être servies (retirées après le manifeste)
+      for (const f of readdirSync(sortie)) {
+        if (f.endsWith(`${SUFFIXE}.json`) && !Object.hasOwn(toutes, f.slice(0, -'.json'.length))) {
+          rmSync(join(sortie, f));
+        }
+      }
+      ecrireAtomique(fichierHtml, htmlAutonome);
+    });
+  } catch (e) {
+    if (e?.code === 'EVERROU') {
+      console.error(`conso-tokens export : ${e.message}`);
+      process.exit(3);
+    }
+    throw e;
   }
   console.log(Object.entries(toutes).map(([nom, rows]) => `${nom}: ${rows.length}`).join(', '), '->', sortie);
   if (inconnus.length) {
     console.log(`Info : modèle(s) hors de GROUPES, chacun en série à part sur la page : ${inconnus.join(', ')}`);
   }
-
-  let version = '';
-  try { version = String(JSON.parse(readFileSync(join(ici, 'package.json'), 'utf8')).version ?? ''); } catch {}
-  const fichierHtml = join(DONNEES, 'dashboard.html');
-  ecrireAtomique(fichierHtml, construireHtmlAutonome({ dossierPage: join(ici, 'page'), tables: toutes, version }));
   console.log('dashboard ->', fichierHtml);
 
   // Les contrôles n'empêchent pas l'export (code de retour 0) ; la ligne « CONTRÔLES : … » est à citer telle quelle
