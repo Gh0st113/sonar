@@ -217,7 +217,7 @@ ensuite tout seul, sans lui.
 <summary>Sur quels systèmes ?</summary>
 
 Windows (Claude Desktop et terminal) et Linux (terminal). macOS devrait fonctionner mais n'a pas encore été essayé :
-[testeurs bienvenus](https://github.com/Gh0st113/sonar/issues/22). Dans le terminal, les barres sont remplacées par du
+[testeurs bienvenus](https://github.com/Gh0st113/sonar/issues). Dans le terminal, les barres sont remplacées par du
 texte.
 </details>
 
