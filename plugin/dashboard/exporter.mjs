@@ -64,6 +64,8 @@ export const promotionsIncompatibles = (donnees, promotions) =>
 export const creditsFableIncompatibles = (donnees, creditsFable) =>
   JSON.stringify(donnees?.creditsFable ?? []) !== JSON.stringify(creditsFable);
 
+const echecExport = msg => Object.assign(new Error(msg), { code: 'EEXPORT' });
+
 // Contenu de donnees-antigravity.json, ou null si la source est éteinte
 function lireAntigravity(dossier, { active }, fuseau) {
   if (!active) return null;
@@ -78,9 +80,8 @@ function lireAntigravity(dossier, { active }, fuseau) {
     else if (fuseauIncompatible(lu, fuseau) !== null) defaut = 'agrégé avec un autre fuseau horaire';
     else return lu;
   }
-  console.error(`ERREUR : donnees-antigravity.json ${defaut} alors que la source Antigravity est allumée : `
+  throw echecExport(`ERREUR : donnees-antigravity.json ${defaut} alors que la source Antigravity est allumée : `
     + 'relancer conso-tokens aggregate ou conso-tokens update');
-  process.exit(1);
 }
 
 async function main(argv) {
@@ -123,37 +124,32 @@ async function main(argv) {
     await avecVerrou(DONNEES, async () => {
       donnees = JSON.parse(readFileSync(join(DONNEES, 'donnees.json'), 'utf8'));
       if (formatAncien(donnees)) {
-        console.error('ERREUR : donnees.json vient d\'une ancienne version d\'agreger.mjs (champs par jour, '
+        throw echecExport('ERREUR : donnees.json vient d\'une ancienne version d\'agreger.mjs (champs par jour, '
           + 'compteur des réponses sans tarif par dossier, jour des sessions ou segments de reset absents) : '
           + 'relancer node agreger.mjs');
-        process.exit(1);
       }
       const ancienCycle = cycleIncompatible(donnees, REMISE_A_ZERO);
       if (ancienCycle) {
         const nouveauCycle = `${REMISE_A_ZERO.jour} ${REMISE_A_ZERO.heureUTC} UTC`;
-        console.error(
+        throw echecExport(
           `ERREUR : donnees.json a été agrégé avec un autre cycle de reset (${ancienCycle} ≠ ${nouveauCycle}) : `
           + 'relancer conso-tokens aggregate ou conso-tokens update',
         );
-        process.exit(1);
       }
       const ancienFuseau = fuseauIncompatible(donnees, FUSEAU);
       if (ancienFuseau !== null) {
-        console.error(
+        throw echecExport(
           `ERREUR : donnees.json a été agrégé avec un autre fuseau horaire (${ancienFuseau} ≠ ${FUSEAU}) : `
           + 'relancer conso-tokens aggregate ou conso-tokens update',
         );
-        process.exit(1);
       }
       if (promotionsIncompatibles(donnees, PROMOTIONS)) {
-        console.error('ERREUR : donnees.json a été agrégé avec d\'autres promotions que config.local.json : '
+        throw echecExport('ERREUR : donnees.json a été agrégé avec d\'autres promotions que config.local.json : '
           + 'relancer conso-tokens aggregate ou conso-tokens update');
-        process.exit(1);
       }
       if (creditsFableIncompatibles(donnees, CREDITS_FABLE)) {
-        console.error('ERREUR : donnees.json a été agrégé avec d\'autres périodes fableCredits que config.local.json : '
-          + 'relancer conso-tokens aggregate ou conso-tokens update');
-        process.exit(1);
+        throw echecExport('ERREUR : donnees.json a été agrégé avec d\'autres périodes fableCredits que '
+          + 'config.local.json : relancer conso-tokens aggregate ou conso-tokens update');
       }
 
       donneesAntigravity = lireAntigravity(DONNEES, ANTIGRAVITY, FUSEAU);
@@ -183,6 +179,10 @@ async function main(argv) {
       ecrireAtomique(fichierHtml, htmlAutonome);
     });
   } catch (e) {
+    if (e?.code === 'EEXPORT') {
+      console.error(e.message);
+      process.exit(1);
+    }
     if (e?.code === 'EVERROU') {
       console.error(`conso-tokens export : ${e.message}`);
       process.exit(3);

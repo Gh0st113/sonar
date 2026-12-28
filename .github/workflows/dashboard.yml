@@ -1,20 +1,24 @@
-# Tests for the bundled conso-tokens dashboard, on every PR and push that changes plugin/dashboard/.
-# Runs from plugin/dashboard/; the checks in lib/controles.test.mjs need exported data from the demo generator.
+# Tests for the bundled conso-tokens dashboard, on every PR and push that changes plugin/dashboard/ or test/dashboard/.
+# Runs from plugin/dashboard/; the checks in test/dashboard/lib/controles.test.mjs need exported data from the demo generator.
 name: dashboard
 
 on:
   pull_request:
     paths:
       - 'plugin/dashboard/**'
+      - 'plugin/core/dashboard.mjs'
       - 'plugin/claude/dashboard.ts'
       - 'plugin/antigravity/lib/dashboard.mjs'
+      - 'test/dashboard/**'
       - '.github/workflows/dashboard.yml'
   push:
     branches: [main]
     paths:
       - 'plugin/dashboard/**'
+      - 'plugin/core/dashboard.mjs'
       - 'plugin/claude/dashboard.ts'
       - 'plugin/antigravity/lib/dashboard.mjs'
+      - 'test/dashboard/**'
       - '.github/workflows/dashboard.yml'
 
 permissions:
@@ -62,7 +66,7 @@ jobs:
           test -s "$CONSO_TOKENS_DIR/data/donnees.json"
           test -s "$CONSO_TOKENS_DIR/data/export/_tables.json"
           test -s "$CONSO_TOKENS_DIR/data/dashboard.html"
-          node --test
+          npm test
 
       - name: Working tree unchanged
         run: git diff --exit-code && test -z "$(git status --porcelain)" && test ! -e data && test ! -e donnees

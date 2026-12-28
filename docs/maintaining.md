@@ -1,0 +1,125 @@
+# Maintainer guide
+
+*[Version française](maintaining.fr.md)*
+
+How this repository is laid out, tested, kept clean and released. For user-facing behavior and data sources, see
+[docs/details.md](details.md); for `conso-tokens` internals and npm releases, see
+[docs/dashboard/ARCHITECTURE.md](dashboard/ARCHITECTURE.md) and [docs/dashboard/RELEASING.md](dashboard/RELEASING.md).
+
+## Repository layout
+
+```text
+plugin/                       # Everything installed by Claude Desktop / Code and Antigravity
+  .claude-plugin/plugin.json  # Claude manifest (version must match Antigravity)
+  .antigravity-plugin/        # Antigravity manifest
+  hooks.json, mcp_config.json # Antigravity root wiring
+  core/                       # Shared pure logic, zero I/O (gauge colors, config, texts, dashboard paths)
+  claude/                     # Claude Desktop mod (.ts / .tsx)
+  antigravity/                # Antigravity MCP App, hooks, CLI statusLine, /sonar skill
+  dashboard/                  # Bundled conso-tokens pipeline (also published standalone to npm)
+test/                         # All tests live outside plugin/ so installs stay lean
+  sonar/                      # Node tests for plugin/core/ and plugin/antigravity/
+  claude/                     # Claude mod tests (sonar.test.tsx)
+  run-claude.mjs              # Mounts test/claude/sonar.test.tsx into a temp copy of plugin/
+  dashboard/                  # conso-tokens test suite (unit, DOM, server, style ratchet, npm pack)
+docs/                         # Bilingual docs and screenshots (outside plugin/)
+  dashboard/                  # conso-tokens architecture, releasing guide and PNG screenshots
+.claude-plugin/               # Claude marketplace entry pointing at ./plugin
+```
+
+### Hard boundaries for `plugin/`
+
+- **Never add** `skills/`, `hooks/hooks.json`, or `bin/` directly at `plugin/`: Claude auto-loads the first two (which
+  would leak Antigravity's skill tokens into every Claude session), and `claude.ai` refuses plugins with a top-level
+  `bin/`.
+- **Keep tests, plans, and screenshots out of `plugin/`**: both marketplaces install the whole `plugin/` directory.
+- **Public repo**: never commit personal data, local paths, tokens, `config.local.json`, or logs.
+
+## Running tests and validators
+
+```sh
+# 1. Shared core + Antigravity unit/integration tests (test/sonar/)
+npm test
+
+# 2. Claude mod tests (test/claude/sonar.test.tsx mounted into a temp copy of plugin/)
+npm run test:claude
+
+# 3. Plugin manifest validators (target plugin/ directly)
+claude plugin validate ./plugin
+agy plugin validate plugin --strict
+
+# 4. Bundled conso-tokens dashboard suite (test/dashboard/)
+npm --prefix plugin/dashboard test
+```
+
+### Tradeoff: `npm run test:claude` vs `claude plugin test`
+
+`claude plugin test <dir>` only discovers `*.test.tsx` files inside `<dir>`. Because `test/claude/sonar.test.tsx` is
+kept outside `plugin/` to avoid shipping test files to users, running `claude plugin test ./plugin` directly finds zero
+tests. Use `npm run test:claude` instead — [test/run-claude.mjs](../test/run-claude.mjs) copies `plugin/` (skipping
+local `node_modules`, `.DS_Store`, and `.claude-plugin/types`) plus `sonar.test.tsx` into a temporary directory, runs
+`claude plugin test`, forwards extra CLI flags and the exit code, and deletes the temporary folder in `finally`.
+`claude plugin validate ./plugin` still targets `./plugin` directly.
+
+### Running dashboard consistency checks (`controles.test.mjs`)
+
+`test/dashboard/lib/controles.test.mjs` skips real-data checks unless exported data exist. To run the full suite the
+same way CI does without writing anything inside the repository:
+
+```sh
+DEMO_HOME="$(mktemp -d)"
+CONSO_TOKENS_DIR="$DEMO_HOME/.conso-tokens"
+node plugin/dashboard/demo/generer-demo.mjs "$DEMO_HOME"
+HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" CONSO_TOKENS_DIR="$CONSO_TOKENS_DIR" node plugin/dashboard/cli.mjs update
+HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" CONSO_TOKENS_DIR="$CONSO_TOKENS_DIR" npm --prefix plugin/dashboard test
+rm -rf "$DEMO_HOME"
+```
+
+## Engineering rules and invariants
+
+- **Shared pure code**: put shared logic with zero I/O in `plugin/core/`, one file per topic. Gauge colors live in
+  `plugin/core/gauge.mjs` and nowhere else; shared dashboard path/opener rules live in `plugin/core/dashboard.mjs`.
+- **Privacy and zero-token budget**: never store, log, or return conversation content. In Antigravity, the model-visible
+  tool sheet (`sonar_open`) plus the `/sonar` skill header must stay within the length cap enforced in
+  `test/sonar/mcp-server.test.mjs`.
+- **Documentation comments**: JSDoc with brace types (`@param {number} x`) in `.mjs`, TSDoc without brace types in
+  `.ts`/`.tsx`. Never put the sequence `*/` inside a `/** */` block (it breaks the loader parse).
+- **Dashboard conventions (`plugin/dashboard/` & `test/dashboard/`)**:
+  - Code, comments, and CLI output are in **French**.
+  - Line length is enforced by the 120-character ratchet in `test/dashboard/style.test.mjs` (lower a ceiling in `PLAFONDS`
+    whenever you shorten lines).
+  - Any new runtime module in `plugin/dashboard/lib/` or `page/` must be added to `files` in
+    `plugin/dashboard/package.json` (and `ASSETS_STATIQUES` in `lib/serveur.mjs` for `page/` files).
+    `test/dashboard/paquet.test.mjs` catches missing entries.
+  - Because `plugin/dashboard/README.md` is also published to npmjs.com, screenshots in `plugin/dashboard/README.md` and
+    `docs/dashboard/README.fr.md` must use absolute raw GitHub URLs pointing to `docs/dashboard/`, not relative `../../`
+    paths (`README.fr.md` lives in `docs/dashboard/` outside `plugin/` since npmjs.com only renders `README.md`).
+- **Bilingual docs**: `README`, `plugin/README`, `docs/details`, and `docs/maintaining` exist in English and French —
+  always update both together.
+
+## CI workflows
+
+| Workflow | Triggers | What it checks |
+|---|---|---|
+| [.github/workflows/tests.yml](../.github/workflows/tests.yml) | Every PR and push to `main` | `npm test` on Ubuntu + Windows (Node 22) and `npm run test:claude` with pinned `@anthropic-ai/claude-code` |
+| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push to `main` touching dashboard or shared dashboard code/tests | Generates demo data in temp, runs `npm --prefix plugin/dashboard test` on Ubuntu + Windows (Node 22 / 24 / 26), checks git working tree stays clean |
+| [.github/workflows/publish-dashboard.yml](../.github/workflows/publish-dashboard.yml) | Push of tag `conso-tokens-v*` | Verifies tag matches `plugin/dashboard/package.json`, runs dashboard tests on demo data, publishes `conso-tokens` to npm via trusted publishing |
+
+## Branching and releasing
+
+One branch and one pull request per change; never force-push `main` or move a published tag.
+
+### Releasing Sonar (`vX.Y.Z`)
+
+1. Bump `"version"` to `X.Y.Z` in **both** `plugin/.claude-plugin/plugin.json` and
+   `plugin/.antigravity-plugin/plugin.json` (`test/sonar/mcp-server.test.mjs` checks that they match).
+2. Update bilingual docs (`README*.md`, `plugin/README*.md`, `docs/details*.md`) if user-facing behavior changed.
+3. Merge the PR once all CI checks pass (`tests.yml` and, if touched, `dashboard.yml`).
+4. Create a GitHub release tagged `vX.Y.Z` on the merge commit.
+
+### Releasing standalone `conso-tokens` (`conso-tokens-vX.Y.Z`)
+
+`plugin/dashboard/` keeps its own semver version in `plugin/dashboard/package.json` and changelog in
+`plugin/dashboard/CHANGELOG.md`. Follow the full checklist in [docs/dashboard/RELEASING.md](dashboard/RELEASING.md):
+bump version + changelog in a PR, merge, then tag `conso-tokens-vX.Y.Z` and let `publish-dashboard.yml` publish to npm
+with provenance (never run `npm publish` from a local PC).

@@ -3,6 +3,7 @@
 // self-contained dashboard.html in the default browser.
 import type { EngineInterface } from 'claude-code'
 
+import { browserOpenCommands, parseDashboardPath } from '../core/dashboard.mjs'
 import { needsHome, resolveLogPath } from '../core/quota-log.mjs'
 import { cfg, homeFolder, orUndefined } from './state.ts'
 
@@ -45,26 +46,6 @@ async function resolveDashboardCli($: EngineInterface): Promise<string | undefin
 }
 
 /**
- * Extracts the generated dashboard.html path from exporter stdout, falling back to CONSO_TOKENS_DIR or ~/.conso-tokens.
- * @param stdout output of `cli.mjs update`
- * @param home user home folder, if known
- * @param consoDir custom CONSO_TOKENS_DIR variable, if set
- * @returns path to dashboard.html, undefined if neither is available
- */
-function parseDashboardPath(stdout: string, home: string | undefined, consoDir: string | undefined): string | undefined {
-  const match = /^dashboard -> (.+)$/m.exec(stdout)
-  if (match?.[1]?.trim()) return match[1].trim()
-  const custom = consoDir?.trim()
-  if (custom) {
-    const expanded = (custom === '~' || /^~[\\/]/.test(custom)) && home
-      ? `${home.replace(/[\\/]+$/, '')}/${custom.slice(2)}`
-      : custom
-    return `${expanded.replace(/[\\/]+$/, '')}/data/dashboard.html`
-  }
-  return home ? `${home.replace(/[\\/]+$/, '')}/.conso-tokens/data/dashboard.html` : undefined
-}
-
-/**
  * Detects whether the host environment is Windows from paths or standard environment variables.
  * @param $ engine interface
  * @param samplePath path on the local machine, if known
@@ -78,14 +59,14 @@ async function detectWindows($: EngineInterface, samplePath: string | undefined)
 }
 
 /**
- * Builds candidate Node.js executable paths so GUI launches still find Node when Homebrew, Volta, fnm or nvm is not in PATH.
+ * Builds fallback Node.js executable paths when plain `node` is not in PATH (e.g. GUI launches with Homebrew, Volta, fnm or nvm).
  * @param $ engine interface
  * @param home user home folder, if known
  * @param isWin whether the host OS is Windows
- * @returns ordered list of Node executable names or absolute paths to try
+ * @returns ordered list of existing fallback Node executable paths to try
  */
-async function resolveNodeCandidates($: EngineInterface, home: string | undefined, isWin: boolean): Promise<string[]> {
-  const candidates: string[] = ['node']
+async function resolveNodeFallbacks($: EngineInterface, home: string | undefined, isWin: boolean): Promise<string[]> {
+  const candidates: string[] = []
   const cleanHome = home?.replace(/[\\/]+$/, '')
   const extras: string[] = []
   if (isWin) {
@@ -139,25 +120,24 @@ async function resolveNodeCandidates($: EngineInterface, home: string | undefine
  */
 async function openInBrowser($: EngineInterface, filePath: string): Promise<boolean> {
   const isWin = await detectWindows($, filePath)
-  let commands: string[][]
+  let platform: 'win32' | 'darwin' | 'linux' = 'linux'
+  let systemRoot: string | undefined
+  let isWsl = false
   if (isWin) {
-    const sysRoot = ((await orUndefined(() => $.env.get('SystemRoot'))) || 'C:\\Windows').replace(/[\\/]+$/, '')
-    commands = [[`${sysRoot}\\System32\\rundll32.exe`, 'url.dll,FileProtocolHandler', filePath.replace(/\//g, '\\')]]
+    platform = 'win32'
+    systemRoot = (await orUndefined(() => $.env.get('SystemRoot'))) || 'C:\\Windows'
   } else {
     const isMac = filePath.startsWith('/Users/')
       || Boolean((await orUndefined(() => $.env.get('OSTYPE')))?.startsWith('darwin'))
       || Boolean(await orUndefined(() => $.fs.exists('/System/Library/CoreServices/Finder.app')))
-    if (isMac) {
-      commands = [['open', filePath]]
-    } else {
-      const isWsl = Boolean(await orUndefined(() => $.env.get('WSL_DISTRO_NAME')))
-      commands = isWsl ? [['wslview', filePath], ['xdg-open', filePath]] : [['xdg-open', filePath]]
-    }
+    if (isMac) platform = 'darwin'
+    else isWsl = Boolean(await orUndefined(() => $.env.get('WSL_DISTRO_NAME')))
   }
 
-  for (const argv of commands) {
+  const commands = browserOpenCommands(filePath, { platform, systemRoot, isWsl }) as [string, string[]][]
+  for (const [bin, args] of commands) {
     try {
-      const res = await $.process.run(argv, { timeoutMs: OPEN_TIMEOUT_MS })
+      const res = await $.process.run([bin, ...args], { timeoutMs: OPEN_TIMEOUT_MS })
       if (res.exitCode === 0) return true
     } catch { /* try next opener */ }
   }
@@ -190,8 +170,6 @@ async function runOpenDashboard($: EngineInterface): Promise<DashboardResult> {
   if (cfg.log !== null && cfg.log.trim()) {
     const logPath = resolveLogPath(cfg.log, needsHome(cfg.log) ? home : undefined)
     if (logPath) args.push('--quota-log', logPath)
-  } else if (cfg.log !== null && claudeDir) {
-    args.push('--quota-log', `${claudeDir}/sonar/quota-log.jsonl`)
   }
 
   if (home) {
@@ -199,27 +177,35 @@ async function runOpenDashboard($: EngineInterface): Promise<DashboardResult> {
     const hasGemini = Boolean(
       await orUndefined(() => $.fs.exists(`${cleanHome}/.gemini/sonar`))
       || await orUndefined(() => $.fs.exists(`${cleanHome}/.gemini/antigravity`))
-      || await orUndefined(() => $.fs.exists(`${cleanHome}/.gemini/antigravity-cli`)),
+      || await orUndefined(() => $.fs.exists(`${cleanHome}/.gemini/antigravity-cli`))
+      || await orUndefined(() => $.fs.exists(`${cleanHome}/.gemini/antigravity-ide`)),
     )
     if (hasGemini) args.push('--antigravity')
   }
 
-  const nodeBins = await resolveNodeCandidates($, home, isWin)
-  let res: { exitCode: number; stdout: string; stderr: string } | undefined
+  type RunOut = { exitCode: number; stdout: string; stderr: string }
+  let res: RunOut | undefined
   let timedOut = false
-  for (const bin of nodeBins) {
+  const tryNode = async (bin: string): Promise<boolean> => {
     const startedAt = await orUndefined(() => $.clock.now())
     try {
       res = await $.process.run([bin, ...args], { timeoutMs: UPDATE_TIMEOUT_MS })
-      break
+      return true
     } catch (err) {
       const endedAt = await orUndefined(() => $.clock.now())
       const elapsed = startedAt !== undefined && endedAt !== undefined ? endedAt - startedAt : 0
       const msg = err instanceof Error ? err.message : String(err ?? '')
       if (elapsed >= UPDATE_TIMEOUT_MS * 0.9 || /timed?\s*out|ETIMEDOUT/i.test(msg)) {
         timedOut = true
-        break
+        return true
       }
+      return false
+    }
+  }
+
+  if (!(await tryNode('node'))) {
+    for (const bin of await resolveNodeFallbacks($, home, isWin)) {
+      if (await tryNode(bin)) break
     }
   }
 

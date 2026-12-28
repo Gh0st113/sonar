@@ -1,6 +1,6 @@
 # conso-tokens
 
-**English** · [Français](README.fr.md)
+**English** · [Français](https://github.com/Gh0st113/sonar/blob/main/docs/dashboard/README.fr.md)
 
 A **100 % local** dashboard for your **Claude Code** and **Google Antigravity** usage: where your week stands, what this
 usage would cost at API prices, and what consumes it.
@@ -10,7 +10,7 @@ Code's "limit reached" message, read for its date). No npm dependencies, no acco
 
 | Claude Code | Google Antigravity |
 |---|---|
-| <img src="../../docs/dashboard/apercu-cockpit-en.png" alt="Overview of the Claude Code view: gauge of the plan week and key figures" width="400"> | <img src="../../docs/dashboard/apercu-antigravity-en.png" alt="Overview of the Antigravity view: gauge of the Gemini week and key figures" width="400"> |
+| <img src="https://raw.githubusercontent.com/Gh0st113/sonar/main/docs/dashboard/apercu-cockpit-en.png" alt="Overview of the Claude Code view: gauge of the plan week and key figures" width="400"> | <img src="https://raw.githubusercontent.com/Gh0st113/sonar/main/docs/dashboard/apercu-antigravity-en.png" alt="Overview of the Antigravity view: gauge of the Gemini week and key figures" width="400"> |
 
 A selector switches from one tool to the other: same page, figures never added together. The Settings menu says which
 tools to show, in what order, and which one opens first. In English or French, dark or light.
@@ -339,7 +339,7 @@ feeds the gauge but not the caps; `fable` and `fableReset` optional):
 - **Incremental reading**: unchanged `.jsonl` files (same size and modification time) are skipped on subsequent runs and
   `archive-appels.json` is only rewritten when needed. Pass `--full` (to `update` or `aggregate`) to force re-reading
   all logs and rewriting the archive.
-- **Tests & cross-check** (clone only): `node --test` runs unit, server, i18n and data consistency tests. `node
+- **Tests & cross-check** (clone only): `npm test` runs unit, server, i18n and data consistency tests. `node
   comparer-ccusage.mjs` compares daily totals against [ccusage](https://github.com/ryoppippi/ccusage) via `npx`
   (requires network, read-only).
 
@@ -414,7 +414,7 @@ CONSO_TOKENS_DIR="$(pwd)/../demo-home/.conso-tokens" HOME="$(pwd)/../demo-home" 
 2. `page/libelles.js`: add the same key in `PHRASES` (`types`, `tranches`, `causes`, `fils` and every sentence builder).
 3. `page/index.html`: add `<span lang="zh">…</span>` next to each `<span lang="en">…</span>`.
 4. `page/theme.css`: add `.cc:not(.cc-lang-zh) [lang="zh"]` to the language-hiding rule.
-5. `libelles.test.mjs`: add the code to the expected language list and run `node --test` (any missing string fails the
+5. `../../test/dashboard/libelles.test.mjs`: add the code to the expected language list and run `npm test` (any missing string fails the
    test).
 
 </details>
@@ -443,11 +443,11 @@ CONSO_TOKENS_DIR="$(pwd)/../demo-home/.conso-tokens" HOME="$(pwd)/../demo-home" 
 
 MIT
 
-[semaine-claude]: ../../docs/dashboard/apercu-semaine-claude-en.png
-[semaine-antigravity]: ../../docs/dashboard/apercu-semaine-antigravity-en.png
-[plafond]: ../../docs/dashboard/apercu-plafond-en.png
-[modeles]: ../../docs/dashboard/apercu-modeles-en.png
-[tendances]: ../../docs/dashboard/apercu-tendances-en.png
-[heures]: ../../docs/dashboard/apercu-heures-en.png
-[dossiers]: ../../docs/dashboard/apercu-dossiers-en.png
-[sessions]: ../../docs/dashboard/apercu-sessions-en.png
+[semaine-claude]: https://raw.githubusercontent.com/Gh0st113/sonar/main/docs/dashboard/apercu-semaine-claude-en.png
+[semaine-antigravity]: https://raw.githubusercontent.com/Gh0st113/sonar/main/docs/dashboard/apercu-semaine-antigravity-en.png
+[plafond]: https://raw.githubusercontent.com/Gh0st113/sonar/main/docs/dashboard/apercu-plafond-en.png
+[modeles]: https://raw.githubusercontent.com/Gh0st113/sonar/main/docs/dashboard/apercu-modeles-en.png
+[tendances]: https://raw.githubusercontent.com/Gh0st113/sonar/main/docs/dashboard/apercu-tendances-en.png
+[heures]: https://raw.githubusercontent.com/Gh0st113/sonar/main/docs/dashboard/apercu-heures-en.png
+[dossiers]: https://raw.githubusercontent.com/Gh0st113/sonar/main/docs/dashboard/apercu-dossiers-en.png
+[sessions]: https://raw.githubusercontent.com/Gh0st113/sonar/main/docs/dashboard/apercu-sessions-en.png

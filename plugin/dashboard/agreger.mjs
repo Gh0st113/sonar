@@ -229,7 +229,7 @@ async function main(argv) {
   if (sansJournal && !ANTIGRAVITY.active && !opts.activerAntigravity) refuserSansJournal();
 
   const sortie = opts.sortie ?? join(DONNEES, 'donnees.json');
-  const journalQuota = opts.journalQuota ?? join(dossierClaude, 'sonar', 'quota-log.jsonl');
+  const journalQuota = opts.journalQuota ?? join(homedir(), '.claude', 'sonar', 'quota-log.jsonl');
   const demanderAntigravity = opts.activerAntigravity || process.env.CONSO_TOKENS_ANTIGRAVITY === '1';
   const fichierArchive = join(DONNEES, 'archive-appels.json');
   const fichierArchiveAntigravity = join(DONNEES, 'archive-antigravity.json');

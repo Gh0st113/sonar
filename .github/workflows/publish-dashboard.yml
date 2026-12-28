@@ -54,7 +54,7 @@ jobs:
           test -s "$CONSO_TOKENS_DIR/data/donnees.json"
           test -s "$CONSO_TOKENS_DIR/data/export/_tables.json"
           test -s "$CONSO_TOKENS_DIR/data/dashboard.html"
-          node --test
+          npm test
 
       - name: Publish
         env:

@@ -169,7 +169,28 @@ semaine). Le **bleu** est le chemin que les deux ont déjà fait ensemble. Ensui
 ![Panneau /sonar : limites, cache, branche et coût](docs/panneau.png)
 
 `/sonar` ouvre un panneau qui montre tout le détail : heures de remise à zéro, budget par jour, part du cache relue,
-fichiers modifiés et coût. Il se ferme par sa croix.
+fichiers modifiés, coût et bouton **Tableau de bord**. Il se ferme par sa croix.
+
+## Tableau de bord (`conso-tokens`)
+
+Sonar embarque le tableau de bord complet **conso-tokens** (100 % local, hors ligne, zéro dépendance npm, sans serveur
+d'arrière-plan) : état de la semaine de forfait, coût équivalent API par semaine/jour/dossier/modèle/session,
+reconstructions de cache et historique des quotas pour **Claude Code** et **Google Antigravity** (toujours séparés).
+
+| Claude Code | Google Antigravity |
+|---|---|
+| <img src="docs/dashboard/apercu-cockpit-fr.png" alt="Synthèse du tableau de bord Claude Code" width="400"> | <img src="docs/dashboard/apercu-antigravity-fr.png" alt="Synthèse du tableau de bord Antigravity" width="400"> |
+
+<sub>Données simulées (`plugin/dashboard/demo/generer-demo.mjs`), pas un usage réel.</sub>
+
+- **Depuis Sonar** ([Node.js](https://nodejs.org) 22+ requis) : tapez `/sonar tableau` ou cliquez sur **Tableau de bord**
+  dans le panneau Sonar pour mettre à jour votre archive locale et ouvrir `~/.conso-tokens/data/dashboard.html` dans le
+  navigateur. Seuls les compteurs de jetons, modèles, horodatages et dossiers sont lus (jamais le texte des échanges),
+  ainsi que `quota-log.jsonl` lorsque `quotaLog` est activé.
+- **Autonome / serveur local** : vous pouvez aussi lancer `npx conso-tokens serve --demo` ou l'installer globalement
+  (`npm install -g conso-tokens`) pour profiter du serveur local avec bouton **Actualiser**.
+- **Guide complet du tableau de bord** (tous les graphiques, options `config.local.json`, hébergement statique) : voir
+  [docs/dashboard/README.fr.md](docs/dashboard/README.fr.md).
 
 ## Commandes
 
@@ -234,14 +255,8 @@ Dans Antigravity, elles viennent de la commande `agy` : vérifiez que `agy --ver
 ## Pour aller plus loin
 
 Le fonctionnement complet, les réglages (seuils, langue, branches protégées…), le journal des limites et les tests
-sont décrits dans [docs/details.fr.md](docs/details.fr.md).
-
-Pour visualiser l'historique de votre utilisation et de vos quotas, les tendances et les coûts dans le temps, le
-tableau de bord complet **[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/plugin/dashboard)** est embarqué
-directement dans Sonar (100 % local, hors ligne, zéro dépendance npm, sans serveur local) : tapez `/sonar tableau` ou
-cliquez sur **Tableau de bord** dans le panneau Sonar pour générer et ouvrir `~/.conso-tokens/data/dashboard.html`
-(Node.js 22+ requis). Il exploite aussi `~/.claude/sonar/quota-log.jsonl` et `~/.gemini/sonar/quota-log.jsonl` lorsque
-`quotaLog` est activé.
+sont décrits dans [docs/details.fr.md](docs/details.fr.md). Pour l'organisation du dépôt, la CI et les releases, voir
+[docs/maintaining.fr.md](docs/maintaining.fr.md).
 
 *(Comme le sonar d'un navire : il sonde en continu ce qui vous entoure pour ne jamais toucher le fond par surprise.)*
 

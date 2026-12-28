@@ -101,8 +101,10 @@ names); fix it when you touch it, in a change of its own if it is more than form
 
 ## Tests
 
-- GitHub Actions (`.github/workflows/dashboard.yml`) runs `node --test` on every PR and on `main` that changes
-  `dashboard/` (Ubuntu and Windows,
+- Tests live outside `plugin/` in `../../test/dashboard/` so they are not bundled in the installed Sonar plugin.
+  Run them with `npm test` from `plugin/dashboard/` (`node --test ../../test/dashboard`).
+- GitHub Actions (`.github/workflows/dashboard.yml`) runs `npm test` on every PR and on `main` that changes
+  `plugin/dashboard/` or `test/dashboard/` (Ubuntu and Windows,
   Node 22 / 24 / 26), on demo data (asserted non-empty so `controles` cannot skip), then fails if the working tree
   changed or if git-ignored `data/` or `donnees/` appeared.
 - `paquet.test.mjs` checks that `files` in `package.json` lists every file the command reaches (`tarifs.json`
@@ -168,7 +170,7 @@ names); fix it when you touch it, in a change of its own if it is more than form
   (`page/app.js`) if only Claude Code has the data.
 - Unknown is `null` on the page too, never 0: a model without a price has an unknown cost, not a free one.
 - New or renamed table: update `lib/tables.mjs`, the page, `lib/controles.mjs` if it is checked, and the table
-  count/list in **both** `README.md` and `README.fr.md`. The two READMEs are kept in sync.
+  count/list in **both** `README.md` and `../../docs/dashboard/README.fr.md`. The two READMEs are kept in sync.
 - New weekly state or field: `lib/hebdo.mjs`, `ETATS_HEBDO` in `lib/controles.mjs`, `ETATS` and its sentence in each
   language in `page/libelles.js`, and a case in `libelles.test.mjs`.
 - New `config.local.json` key: add the validator in `lib/reglages.mjs`, read it in `lib/config.mjs`, add an example to

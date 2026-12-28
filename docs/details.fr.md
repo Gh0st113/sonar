@@ -189,12 +189,17 @@ pour les réglages, les textes et le compte de la session, `session-cache.ts` po
 ```sh
 npm test
 claude plugin validate ./plugin
-claude plugin test ./plugin
+npm run test:claude
 agy plugin validate plugin --strict
+npm --prefix plugin/dashboard test
 ```
 
-`npm test` lance les tests de la logique partagée et ceux du plugin Antigravity, tous les `plugin/test/*.test.mjs`. GitHub Actions le lance, ainsi que
-`claude plugin test`, à chaque pull request et à chaque push sur `main`.
+`npm test` lance les tests de la logique partagée et ceux du plugin Antigravity, tous les `test/sonar/*.test.mjs`. `npm run test:claude`
+lance `claude plugin test` sur `test/claude/sonar.test.tsx` dans une copie temporaire de `plugin/` (via `test/run-claude.mjs`), et
+`npm --prefix plugin/dashboard test` lance `test/dashboard/`. Aucun fichier de test ne reste dans `plugin/`, ce qui allège le plugin
+installé ; la contrepartie est que lancer `claude plugin test ./plugin` directement ne trouve aucun test — il faut passer par
+`npm run test:claude` (`claude plugin validate ./plugin` continue en revanche à viser `plugin/` directement). GitHub Actions lance
+l'ensemble des suites à chaque pull request et à chaque push sur `main`. Pour les règles du dépôt, la CI et les releases, voir [docs/maintaining.fr.md](maintaining.fr.md).
 
 ## Plugin Antigravity
 

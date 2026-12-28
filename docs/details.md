@@ -187,12 +187,17 @@ display), loaded as is by the engine: no npm, no build.
 ```sh
 npm test
 claude plugin validate ./plugin
-claude plugin test ./plugin
+npm run test:claude
 agy plugin validate plugin --strict
+npm --prefix plugin/dashboard test
 ```
 
-`npm test` runs the tests of the shared logic and of the Antigravity plugin, every `plugin/test/*.test.mjs`. GitHub Actions runs it, and
-`claude plugin test`, on every pull request and every push to `main`.
+`npm test` runs the tests of the shared logic and of the Antigravity plugin, every `test/sonar/*.test.mjs`. `npm run test:claude`
+runs `claude plugin test` on `test/claude/sonar.test.tsx` against a temporary copy of `plugin/` (via `test/run-claude.mjs`), and
+`npm --prefix plugin/dashboard test` runs `test/dashboard/`. No test files live inside `plugin/`, so marketplace installs stay
+lean; the tradeoff is that running `claude plugin test ./plugin` directly finds no tests — use `npm run test:claude` instead
+(while `claude plugin validate ./plugin` still targets `plugin/` directly). GitHub Actions runs all suites on every pull request
+and every push to `main`. For repository boundaries, CI and releases, see [docs/maintaining.md](maintaining.md).
 
 ## Antigravity plugin
 

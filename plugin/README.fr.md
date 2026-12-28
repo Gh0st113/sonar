@@ -88,7 +88,7 @@ Rythme de vos limites (5 h et semaine), état du cache, branche git et coût de 
 - **Journal des quotas** (désactivé au départ) : `/sonar journal on` écrit les changements de chaque groupe dans
   `~/.gemini/sonar/quota-log.jsonl`. À côté, `sessions-index.jsonl` reçoit l'identifiant, le dossier et le chemin du
   transcript de chaque conversation, jamais son contenu. Les deux servent au tableau de bord
-  [conso-tokens](https://github.com/Gh0st113/sonar/blob/main/plugin/dashboard/README.fr.md) embarqué (`/sonar tableau` ou le bouton **Tableau de bord**), et le panneau trace alors l'historique des quotas.
+  [conso-tokens](https://github.com/Gh0st113/sonar/blob/main/docs/dashboard/README.fr.md) embarqué (`/sonar tableau` ou le bouton **Tableau de bord**), et le panneau trace alors l'historique des quotas.
 
 **Installer, mettre à jour, désinstaller, ligne d'état du CLI** : voir
 [Installer dans Antigravity](https://github.com/Gh0st113/sonar/blob/main/README.fr.md#installer-dans-antigravity) dans le

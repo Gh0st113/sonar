@@ -9,7 +9,10 @@
   "bugs": { "url": "https://github.com/Gh0st113/sonar/issues" },
   "bin": { "conso-tokens": "cli.mjs" },
   "engines": { "node": ">=22" },
-  "scripts": { "test": "node --test", "prepublishOnly": "node --test" },
+  "scripts": {
+    "test": "node --test ../../test/dashboard",
+    "prepublishOnly": "node --test ../../test/dashboard"
+  },
   "files": [
     "cli.mjs",
     "agreger.mjs",

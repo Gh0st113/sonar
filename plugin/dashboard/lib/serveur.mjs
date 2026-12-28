@@ -235,7 +235,7 @@ export async function executerMajParDefaut(dossierCode, { delaiMs = DELAI_MAJ_MS
     const msg = exp.expire
       ? messageExpiration('export', delaiMs)
       : messageErreur(exp.stderr || exp.stdout) || 'Échec export';
-    return { ok: false, etape: 'export', message: msg };
+    return { ok: false, etape: 'export', ...(exp.code === 3 ? { erreur: 'occupe' } : {}), message: msg };
   }
   const { resume, details } = extraireControles(exp.stdout);
   return { ok: true, controles: resume ?? 'inconnu', controlesDetails: details };

@@ -1,0 +1,133 @@
+# Guide de maintenance
+
+*[English version](maintaining.md)*
+
+Organisation du dépôt, exécution des tests, règles techniques et procédure de publication. Pour le comportement
+utilisateur et les sources de données, voir [docs/details.fr.md](details.fr.md) ; pour l'architecture interne et la
+publication npm de `conso-tokens`, voir [docs/dashboard/ARCHITECTURE.md](dashboard/ARCHITECTURE.md) et
+[docs/dashboard/RELEASING.md](dashboard/RELEASING.md).
+
+## Organisation du dépôt
+
+```text
+plugin/                       # Tout ce qu'installent Claude Desktop / Code et Antigravity
+  .claude-plugin/plugin.json  # Manifeste Claude (version identique à Antigravity)
+  .antigravity-plugin/        # Manifeste Antigravity
+  hooks.json, mcp_config.json # Configuration racine Antigravity
+  core/                       # Logique pure partagée, sans I/O (couleurs, config, textes, chemins dashboard)
+  claude/                     # Mod Claude Desktop (.ts / .tsx)
+  antigravity/                # MCP App Antigravity, hooks, statusLine CLI, skill /sonar
+  dashboard/                  # Pipeline conso-tokens embarqué (aussi publié seul sur npm)
+test/                         # Tous les tests sont hors de plugin/ pour alléger l'installation
+  sonar/                      # Tests Node pour plugin/core/ et plugin/antigravity/
+  claude/                     # Tests du mod Claude (sonar.test.tsx)
+  run-claude.mjs              # Monte test/claude/sonar.test.tsx dans une copie temporaire de plugin/
+  dashboard/                  # Suite conso-tokens (unitaire, DOM, serveur, cliquet style, paquet npm)
+docs/                         # Documentation bilingue et captures (hors de plugin/)
+  dashboard/                  # Architecture, guide de release et captures PNG de conso-tokens
+.claude-plugin/               # Entrée du marketplace Claude pointant vers ./plugin
+```
+
+### Limites strictes dans `plugin/`
+
+- **Ne jamais ajouter** `skills/`, `hooks/hooks.json` ou `bin/` directement à la racine de `plugin/` : Claude charge les
+  deux premiers tout seul (ce qui ferait payer le skill Antigravity en jetons à chaque session Claude), et `claude.ai`
+  refuse tout plugin contenant un dossier `bin/` à la racine.
+- **Garder les tests, plans et captures hors de `plugin/`** : les marketplaces installent l'intégralité du dossier
+  `plugin/`.
+- **Dépôt public** : ne jamais commiter de données personnelles, chemins locaux, jetons, `config.local.json` ou
+  journaux.
+
+## Lancer les tests et validateurs
+
+```sh
+# 1. Tests du cœur partagé et du plugin Antigravity (test/sonar/)
+npm test
+
+# 2. Tests du mod Claude (test/claude/sonar.test.tsx monté dans une copie temporaire de plugin/)
+npm run test:claude
+
+# 3. Validateurs des manifestes (visent plugin/ directement)
+claude plugin validate ./plugin
+agy plugin validate plugin --strict
+
+# 4. Suite du tableau de bord conso-tokens embarqué (test/dashboard/)
+npm --prefix plugin/dashboard test
+```
+
+### Contrepartie : `npm run test:claude` vs `claude plugin test`
+
+`claude plugin test <dossier>` ne découvre que les fichiers `*.test.tsx` situés à l'intérieur de `<dossier>`. Comme
+`test/claude/sonar.test.tsx` est gardé hors de `plugin/` pour ne pas livrer de tests aux utilisateurs, lancer
+`claude plugin test ./plugin` directement ne trouve aucun test. Utilisez `npm run test:claude` :
+[test/run-claude.mjs](../test/run-claude.mjs) copie `plugin/` (en excluant `node_modules`, `.DS_Store` et
+`.claude-plugin/types`) avec `sonar.test.tsx` dans un dossier temporaire, lance `claude plugin test`, transmet les
+options supplémentaires et le code de retour, puis supprime le dossier temporaire dans `finally`.
+`claude plugin validate ./plugin` continue à viser `./plugin` directement.
+
+### Lancer les contrôles de cohérence du tableau de bord (`controles.test.mjs`)
+
+`test/dashboard/lib/controles.test.mjs` saute les contrôles sur données réelles s'il n'y a pas d'export. Pour lancer
+toute la suite comme en CI sans rien écrire dans le dépôt :
+
+```sh
+DEMO_HOME="$(mktemp -d)"
+CONSO_TOKENS_DIR="$DEMO_HOME/.conso-tokens"
+node plugin/dashboard/demo/generer-demo.mjs "$DEMO_HOME"
+HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" CONSO_TOKENS_DIR="$CONSO_TOKENS_DIR" node plugin/dashboard/cli.mjs update
+HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" CONSO_TOKENS_DIR="$CONSO_TOKENS_DIR" npm --prefix plugin/dashboard test
+rm -rf "$DEMO_HOME"
+```
+
+## Règles techniques et invariants
+
+- **Logique pure partagée** : toute logique sans I/O va dans `plugin/core/`, un fichier par sujet. Les couleurs des
+  jauges vivent uniquement dans `plugin/core/gauge.mjs` ; les chemins et commandes d'ouverture du tableau de bord dans
+  `plugin/core/dashboard.mjs`.
+- **Confidentialité et budget de jetons** : ne jamais enregistrer, journaliser ou renvoyer le contenu des conversations.
+  Côté Antigravity, la fiche visible du modèle (`sonar_open`) et l'en-tête du skill `/sonar` doivent rester sous le
+  plafond vérifié par `test/sonar/mcp-server.test.mjs`.
+- **Commentaires de documentation** : JSDoc avec types entre accolades (`@param {number} x`) dans les `.mjs`, TSDoc
+  sans accolades dans les `.ts`/`.tsx`. Ne jamais écrire la séquence `*/` dans un bloc `/** */` (elle casse le chargeur).
+- **Conventions du tableau de bord (`plugin/dashboard/` et `test/dashboard/`)** :
+  - Le code, les commentaires et la sortie CLI sont en **français**.
+  - La limite des 120 caractères est vérifiée en cliquet par `test/dashboard/style.test.mjs` (abaisser le plafond dans
+    `PLAFONDS` dès que vous raccourcissez des lignes).
+  - Tout nouveau module runtime dans `plugin/dashboard/lib/` ou `page/` doit être ajouté à `files` dans
+    `plugin/dashboard/package.json` (et à `ASSETS_STATIQUES` dans `lib/serveur.mjs` pour `page/`).
+    `test/dashboard/paquet.test.mjs` bloque tout oubli.
+  - Comme `plugin/dashboard/README.md` est publié sur npmjs.com, les captures dans `plugin/dashboard/README.md` et
+    `docs/dashboard/README.fr.md` doivent utiliser des URL GitHub brutes absolues pointant vers `docs/dashboard/`, et
+    non des chemins relatifs `../../` (`README.fr.md` vit dans `docs/dashboard/` hors de `plugin/` car npmjs.com ne lit
+    que `README.md`).
+- **Documentation bilingue** : `README`, `plugin/README`, `docs/details` et `docs/maintaining` existent en anglais et en
+  français — toujours modifier les deux ensemble.
+
+## Workflows CI
+
+| Workflow | Déclencheur | Vérifications |
+|---|---|---|
+| [.github/workflows/tests.yml](../.github/workflows/tests.yml) | Chaque PR et push sur `main` | `npm test` sous Ubuntu + Windows (Node 22) et `npm run test:claude` avec `@anthropic-ai/claude-code` épinglé |
+| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push sur `main` touchant le dashboard ou ses tests | Génère les données de démo dans un dossier temporaire, lance `npm --prefix plugin/dashboard test` sous Ubuntu + Windows (Node 22 / 24 / 26), vérifie que le dépôt git reste propre |
+| [.github/workflows/publish-dashboard.yml](../.github/workflows/publish-dashboard.yml) | Push d'un tag `conso-tokens-v*` | Vérifie que le tag correspond à `plugin/dashboard/package.json`, lance les tests sur données de démo, publie `conso-tokens` sur npm en publication de confiance (provenance) |
+
+## Branches et releases
+
+Une branche et une pull request par changement ; ne jamais réécrire `main` ni déplacer un tag déjà publié.
+
+### Publier Sonar (`vX.Y.Z`)
+
+1. Incrémenter `"version"` à `X.Y.Z` dans **les deux** manifestes `plugin/.claude-plugin/plugin.json` et
+   `plugin/.antigravity-plugin/plugin.json` (`test/sonar/mcp-server.test.mjs` vérifie qu'ils correspondent).
+2. Mettre à jour la documentation bilingue (`README*.md`, `plugin/README*.md`, `docs/details*.md`) si le comportement
+   change.
+3. Fusionner la PR une fois la CI au vert (`tests.yml` et, si concerné, `dashboard.yml`).
+4. Créer une release GitHub taguée `vX.Y.Z` sur le commit de fusion.
+
+### Publier le paquet autonome `conso-tokens` (`conso-tokens-vX.Y.Z`)
+
+`plugin/dashboard/` garde sa propre version semver dans `plugin/dashboard/package.json` et son journal dans
+`plugin/dashboard/CHANGELOG.md`. Suivre la procédure complète dans
+[docs/dashboard/RELEASING.md](dashboard/RELEASING.md) : PR qui incrémente la version et le changelog, fusion, puis push
+du tag `conso-tokens-vX.Y.Z` pour laisser `publish-dashboard.yml` publier sur npm avec provenance (ne jamais lancer
+`npm publish` depuis un poste local).

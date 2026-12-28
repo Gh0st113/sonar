@@ -1,12 +1,13 @@
 # AGENTS.md — sonar
 
 Short map for coding agents (Claude Code, Codex, Gemini, others). User docs: `README.md` / `README.fr.md`;
-full behaviour, data sources and edge cases: `docs/details.md` / `docs/details.fr.md`.
+full behaviour, data sources and edge cases: `docs/details.md` / `docs/details.fr.md`;
+maintainer and release guide: `docs/maintaining.md` / `docs/maintaining.fr.md`.
 
 - **What it is**: two plugins, a Claude Desktop mod (Code tab) and an Antigravity plugin (Desktop and `agy` CLI), that show usage limits,
   cache state, session cost and git branch. During normal sessions they only read figures the host already has: no model call. The Antigravity
   plugin adds a short fixed text (tool sheet, skill header) to each request: keep it short, a test checks its length.
-  `plugin/dashboard/` bundles the `conso-tokens` dashboard (own `package.json` for standalone npm releases, tests and `AGENTS.md`; screenshots and architecture docs live in `docs/dashboard/` outside `plugin/`): `exporter.mjs` emits both `export/*.json` (for `conso-tokens serve`) and a single self-contained `dashboard.html` opened directly by `/sonar dashboard`
+  `plugin/dashboard/` bundles the `conso-tokens` dashboard (own `package.json` for standalone npm releases and `AGENTS.md`; tests live in `test/dashboard/` and screenshots/architecture docs in `docs/dashboard/`, outside `plugin/`): `exporter.mjs` emits both `export/*.json` (for `conso-tokens serve`) and a single self-contained `dashboard.html` opened directly by `/sonar dashboard`
   or the **Dashboard** button in both apps (requires Node.js 22+).
 - **Layout**: `plugin/` is what users install, for both apps. `plugin/core/` is the logic they share, one file per topic, with no I/O; the gauge colours are in `gauge.mjs`, nowhere else.
   Claude Desktop reads `plugin/.claude-plugin/plugin.json` and `plugin/claude/` (`hooks.json`, `register.tsx` (events),
@@ -18,7 +19,7 @@ full behaviour, data sources and edge cases: `docs/details.md` / `docs/details.f
   `plugin/dashboard/` holds the bundled `conso-tokens` pipeline (`cli.mjs`, `agreger.mjs`, `exporter.mjs`, `lib/bundle.mjs`, `page/`).
   `.claude-plugin/` is the Claude marketplace entry; `docs/` holds the details and screenshots.
 - **Never add** `skills/`, `hooks/hooks.json` or `bin/` directly in `plugin/`: Claude loads the first two by itself, and Antigravity's skill would cost tokens in every Claude session; claude.ai refuses a plugin with a `bin/` there.
-- **Tests** (`plugin/test/` and `plugin/dashboard/`): `npm test` and `claude plugin test plugin` (CI runs both, `.github/workflows/tests.yml`); `claude plugin validate plugin`; `agy plugin validate plugin --strict`; dashboard suite in `plugin/dashboard/` (`.github/workflows/dashboard.yml`).
+- **Tests** (`test/sonar/`, `test/claude/`, and `test/dashboard/` — none inside `plugin/`): `npm test` and `npm run test:claude` (CI runs both, `.github/workflows/tests.yml`; raw `claude plugin test plugin` finds no tests because `test/claude/sonar.test.tsx` is kept outside `plugin/` and mounted in a temp copy by `test/run-claude.mjs`); `claude plugin validate plugin` (still targets `plugin/` directly); `agy plugin validate plugin --strict`; dashboard suite via `npm --prefix plugin/dashboard test` (`.github/workflows/dashboard.yml`).
 - **Version**: Sonar's version lives in `plugin/.claude-plugin/plugin.json` and `plugin/.antigravity-plugin/plugin.json` (a test checks that they match); `plugin/dashboard/package.json` carries the standalone `conso-tokens` npm package version (`conso-tokens-v*` tags).
 - **Bilingual docs**: README, `plugin/README` and docs exist in English and French: change both together.
 - **Documentation comments**: follow the file type — JSDoc in `.mjs` (brace types: `@param {number} x`), TSDoc in `.ts`/`.tsx`
