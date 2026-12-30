@@ -173,7 +173,8 @@ export function lireOptionsServeur(argv) {
 function lancerScript(cheminScript, { delaiMs = DELAI_MAJ_MS, signal, env, args = [] } = {}) {
   return new Promise(resolveProm => {
     if (signal?.aborted) return resolveProm({ code: 1, stdout: '', stderr: 'Arrêt du serveur', expire: false });
-    const opts = { stdio: ['ignore', 'pipe', 'pipe'] };
+    // windowsHide : lancé sans console, le serveur en ouvrirait une par script sous Windows
+    const opts = { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true };
     if (env) opts.env = env;
     const fils = spawn(process.execPath, [cheminScript, ...args], opts);
     const outChunks = [];
