@@ -55,6 +55,10 @@ All notable changes to `conso-tokens` are listed here. The format follows
 - `conso-tokens prices` now keeps a retired model's valid long-context tier alongside its base price (reading both from
   the same prior `tarifs.json`, falling back to the bundled file only when the target is absent or not a JSON object,
   and discarding malformed prior entries or tiers removed from a model still on the Pricing page) (#208).
+- Claude Code logs: `assistant` lines lacking a non-empty string reply identifier (`message.id`, `requestId`, or `uuid`,
+  excluding literal `'undefined'`) are now skipped and counted as unreadable (`illisibles`) instead of colliding under
+  key `'undefined'` (`'undefined:advisor:<n>'`), and any legacy `'undefined'` keys in an existing archive are purged
+  automatically (#210).
 
 ## [0.15.0] - 2026-12-26
 
