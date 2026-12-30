@@ -10,6 +10,8 @@ import { execFileAsync } from './io.mjs';
 const CLI_PATH = fileURLToPath(new URL('../../dashboard/cli.mjs', import.meta.url));
 /** Maximum time (ms) allowed for `cli.mjs update` before aborting. */
 const UPDATE_TIMEOUT_MS = 120_000;
+/** Oldest Node.js major version the dashboard runs on (`engines` in plugin/dashboard/package.json). */
+const MIN_NODE_MAJOR = 22;
 /** Maximum time (ms) allowed for the OS browser opener command. */
 const OPEN_TIMEOUT_MS = 5_000;
 
@@ -37,7 +39,7 @@ export async function openInBrowser(filePath) {
 }
 
 /**
- * Spawns `node plugin/dashboard/cli.mjs update` with Sonar's data and quota-log paths forwarded in the environment.
+ * Spawns `node plugin/dashboard/cli.mjs update --sonar` with Sonar's data and quota-log paths forwarded in the environment.
  * @param {string} homeDir user home directory
  * @param {Object} [env] extra environment variables
  * @returns {Promise<string>} path to the generated dashboard.html
@@ -50,7 +52,7 @@ async function runBundledUpdate(homeDir, env) {
     CONSO_TOKENS_ANTIGRAVITY: '1',
     ...env,
   };
-  const { stdout } = await execFileAsync(process.execPath, [CLI_PATH, 'update'], {
+  const { stdout } = await execFileAsync(process.execPath, [CLI_PATH, 'update', '--sonar'], {
     timeout: UPDATE_TIMEOUT_MS,
     maxBuffer: 8 * 1024 * 1024,
     windowsHide: true,
@@ -68,7 +70,8 @@ async function runBundledUpdate(homeDir, env) {
  * @param {Object} [options.env] extra environment variables for the update process
  * @param {(filePath: string) => Promise<boolean>} [options.openFile] browser opener override (for tests)
  * @param {(homeDir: string, env?: Object) => Promise<string>} [options.runUpdate] update runner override (for tests)
- * @returns {Promise<{ ok: true, opened: boolean, path: string } | { ok: false }>} outcome
+ * @param {string} [options.nodeVersion] version of the Node.js running sonar, which also runs the update (for tests)
+ * @returns {Promise<{ ok: true, opened: boolean, path: string } | { ok: false, noNode?: boolean }>} outcome
  */
 export function buildAndOpenDashboard({
   homeDir = os.homedir(),
@@ -77,7 +80,9 @@ export function buildAndOpenDashboard({
   env,
   openFile = openInBrowser,
   runUpdate = runBundledUpdate,
+  nodeVersion = process.versions.node,
 } = {}) {
+  if (!(Number.parseInt(nodeVersion, 10) >= MIN_NODE_MAJOR)) return Promise.resolve({ ok: false, noNode: true });
   if (activeRun && runUpdate === runBundledUpdate) return activeRun;
   const forwardedEnv = {
     ...(dataDir ? { SONAR_DATA_DIR: dataDir } : {}),

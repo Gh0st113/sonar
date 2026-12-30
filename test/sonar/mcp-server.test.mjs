@@ -173,6 +173,15 @@ test('sonar_dashboard and /sonar dashboard: runs update and opens dashboard.html
     const failed = await callTool('sonar_dashboard', {}, { ...opts, runUpdate: async () => { throw new Error(dir); } });
     assert.equal(failed.isError, true);
     assert.equal(failed.structuredContent.ok, false);
+    // Node.js too old: said as such, and nothing is started.
+    let started = false;
+    const old = { ...opts, nodeVersion: '20.19.4', runUpdate: async () => { started = true; return htmlPath; } };
+    const noNode = await callTool('sonar_dashboard', {}, old);
+    assert.equal(noNode.isError, true);
+    assert.match(noNode.structuredContent.message, /Node\.js 22\+/);
+    assert.match((await callTool('sonar_open', { args: 'dashboard' }, old)).structuredContent.message, /Node\.js 22\+/);
+    assert.equal(started, false);
+    assert.equal((await callTool('sonar_dashboard', {}, { ...opts, nodeVersion: '22.0.0' })).structuredContent.ok, true);
     assert.doesNotMatch(failed.content[0].text, new RegExp(dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   });
 });

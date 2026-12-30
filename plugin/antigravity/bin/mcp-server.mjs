@@ -172,7 +172,7 @@ function shortHomePath(filePath, homeDir) {
 
 function formatDashboardReply(res, language, homeDir) {
   const txt = textsFor(language);
-  if (!res.ok) return { ok: false, opened: false, path: null, message: txt.dashboardFailed };
+  if (!res.ok) return { ok: false, opened: false, path: null, message: res.noNode ? txt.dashboardNoNode : txt.dashboardFailed };
   const displayPath = shortHomePath(res.path, homeDir);
   return {
     ok: true,
@@ -182,7 +182,7 @@ function formatDashboardReply(res, language, homeDir) {
   };
 }
 
-async function sonarOpen(id, args, { dataDir, homeDir, skipUsageFetch, openFile, runUpdate }) {
+async function sonarOpen(id, args, { dataDir, homeDir, skipUsageFetch, openFile, runUpdate, nodeVersion }) {
   const applied = applyCommand(args.args, dataDir, homeDir);
   const snap = await buildLiveSnapshot({
     conversationId: args.conversationId,
@@ -197,7 +197,7 @@ async function sonarOpen(id, args, { dataDir, homeDir, skipUsageFetch, openFile,
     const home = homeDir ?? os.homedir();
     const rawCfg = loadUserConfig(dataDir);
     const quotaLogPath = resolveAgyQuotaLogPath(snap.view.cfg.log ?? rawCfg?.quotaLogPath, home, dataDir);
-    const res = await buildAndOpenDashboard({ homeDir: home, dataDir, quotaLogPath, openFile, runUpdate });
+    const res = await buildAndOpenDashboard({ homeDir: home, dataDir, quotaLogPath, openFile, runUpdate, nodeVersion });
     message = formatDashboardReply(res, snap.view.cfg.language, home).message;
   }
   const structured = formatStructuredSnapshot(snap, message);
@@ -212,12 +212,12 @@ async function sonarOpen(id, args, { dataDir, homeDir, skipUsageFetch, openFile,
   };
 }
 
-async function sonarDashboard(id, { dataDir, homeDir, openFile, runUpdate }) {
+async function sonarDashboard(id, { dataDir, homeDir, openFile, runUpdate, nodeVersion }) {
   const home = homeDir ?? os.homedir();
   const rawCfg = loadUserConfig(dataDir);
   const cfg = readConfig(rawCfg, detectHostLocale());
   const quotaLogPath = resolveAgyQuotaLogPath(cfg.log ?? rawCfg?.quotaLogPath, home, dataDir);
-  const res = await buildAndOpenDashboard({ homeDir: home, dataDir, quotaLogPath, openFile, runUpdate });
+  const res = await buildAndOpenDashboard({ homeDir: home, dataDir, quotaLogPath, openFile, runUpdate, nodeVersion });
   const reply = formatDashboardReply(res, cfg.language, home);
   return {
     jsonrpc: '2.0',
@@ -285,7 +285,7 @@ async function sonarSetConfig(id, args, { dataDir, homeDir, skipUsageFetch }) {
  */
 export async function handleRpcMessage(
   msg,
-  { dataDir = getDataDir(), homeDir, skipUsageFetch = false, openFile, runUpdate } = {},
+  { dataDir = getDataDir(), homeDir, skipUsageFetch = false, openFile, runUpdate, nodeVersion } = {},
 ) {
   if (!msg || typeof msg !== 'object') return null;
   const { id, method, params } = msg;
@@ -354,7 +354,7 @@ export async function handleRpcMessage(
       const { values: args, bad } = tool ? checkArguments(tool.inputSchema, params?.arguments) : {};
       if (bad) return refusalReply(id, bad, dataDir);
 
-      const opts = { dataDir, homeDir, skipUsageFetch, openFile, runUpdate };
+      const opts = { dataDir, homeDir, skipUsageFetch, openFile, runUpdate, nodeVersion };
       // Await inside the try: tool errors become JSON-RPC responses.
       if (name === 'sonar_open') return await sonarOpen(id, args, opts);
       if (name === 'sonar_snapshot') return await sonarSnapshot(id, args, opts);

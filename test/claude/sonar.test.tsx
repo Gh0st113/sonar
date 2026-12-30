@@ -1167,6 +1167,9 @@ test('robustness: synthetic answer ignored, I/O error of the small log fallen ba
   expect(await runSonar($, 'ttl auto')).not.toContain('déduite')
 })
 
+/** Path as the mod gave it: on Windows the engine hands `/Users/…` to the mocks as `C:\\Users\\…`. */
+const enginePath = (p: string) => p.replace(/^[A-Za-z]:/, '').replace(/\\/g, '/')
+
 test('/sonar dashboard and Pane button: runs bundled conso-tokens update and opens dashboard.html', FR, async ($, on) => {
   const ran: string[][] = []
   const toasts: string[] = []
@@ -1180,6 +1183,7 @@ test('/sonar dashboard and Pane button: runs bundled conso-tokens update and ope
       ran.push(argv)
       if (argv[0] === 'node') {
         if (nodeFail) throw new Error('ENOENT')
+        if (argv[1] === '--version') return { exitCode: 0, stdout: 'v22.11.0\n', stderr: '' }
         return { exitCode, stdout: 'dashboard -> /Users/alice/.conso-tokens/data/dashboard.html\n', stderr: '' }
       }
       if (argv[0] === 'open' || argv[0] === 'xdg-open') {
@@ -1199,10 +1203,13 @@ test('/sonar dashboard and Pane button: runs bundled conso-tokens update and ope
   })
   await startSession($)
 
-  // /sonar tableau runs node <plugin>/dashboard/cli.mjs update and opens dashboard.html.
+  // /sonar tableau checks node, runs <plugin>/dashboard/cli.mjs update --sonar and opens dashboard.html.
   expect(await runSonar($, 'tableau')).toBe('Tableau de bord ouvert : /Users/alice/.conso-tokens/data/dashboard.html')
-  expect(ran[0]).toEqual(['node', '/plugins/sonar/dashboard/cli.mjs', 'update'])
-  expect(ran[1]).toEqual(['open', '/Users/alice/.conso-tokens/data/dashboard.html'])
+  expect(ran).toEqual([
+    ['node', '--version'],
+    ['node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar'],
+    ['open', '/Users/alice/.conso-tokens/data/dashboard.html'],
+  ])
 
   // Pane on desktop renders a Dashboard button that runs the same flow and shows a toast.
   const desktopPane = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -1230,17 +1237,19 @@ test('/sonar dashboard and Pane button: runs bundled conso-tokens update and ope
 test('/sonar dashboard on Windows: uses rundll32 opener (&-safe) and distinguishes timeout from missing Node', FR, async ($, on) => {
   const ran: string[][] = []
   let timeoutErr = true
+  let silent = false
   const clock = mockEngine(on, {
     git: 'no-repo',
     pane: true,
     onProcess: async (argv) => {
       ran.push(argv)
       if (argv[0] === 'node' || argv[0].endsWith('node.exe')) {
+        if (argv[1] === '--version') return { exitCode: 0, stdout: 'v24.1.0\r\n', stderr: '' }
         if (timeoutErr) {
           await clock.advance(120_000)
           throw new Error('process timed out')
         }
-        return { exitCode: 0, stdout: 'dashboard -> C:\\Users\\R&D\\data\\dashboard.html\n', stderr: '' }
+        return { exitCode: 0, stdout: silent ? '' : 'dashboard -> C:\\Users\\R&D\\data\\dashboard.html\n', stderr: '' }
       }
       if (argv[0].toLowerCase().endsWith('rundll32.exe')) {
         return { exitCode: 0, stdout: '', stderr: '' }
@@ -1258,6 +1267,7 @@ test('/sonar dashboard on Windows: uses rundll32 opener (&-safe) and distinguish
 
   // Timeout error is reported as generation failure, never confused with missing Node.
   expect(await runSonar($, 'dashboard')).toBe('Impossible de générer le tableau de bord local.')
+  expect(ran.filter(a => a.includes('update'))).toHaveLength(1)
 
   // Windows path with '&' opens via rundll32.exe (never cmd.exe /c start).
   timeoutErr = false
@@ -1267,6 +1277,53 @@ test('/sonar dashboard on Windows: uses rundll32 opener (&-safe) and distinguish
     'url.dll,FileProtocolHandler',
     'C:\\Users\\R&D\\data\\dashboard.html',
   ])
+
+  // No path in the output: the usual one, with Windows separators.
+  silent = true
+  expect(await runSonar($, 'dashboard')).toBe('Tableau de bord ouvert : C:\\Users\\R&D\\.conso-tokens\\data\\dashboard.html')
+})
+
+test('/sonar dashboard: skips a Node.js that is too old, stuck or unreadable, and says so when none is left', FR, async ($, on) => {
+  const NVM = '/Users/alice/.nvm/versions/node'
+  const ran: string[][] = []
+  // Reply of each executable to --version; undefined: missing.
+  let versions: Record<string, string | undefined> = {}
+  const clock = mockEngine(on, {
+    git: 'no-repo',
+    onProcess: async (argv) => {
+      ran.push(argv)
+      if (argv[0] === 'open') return { exitCode: 0, stdout: '', stderr: '' }
+      if (argv[1] !== '--version') return { exitCode: 0, stdout: 'dashboard -> /Users/alice/d.html\n', stderr: '' }
+      const version = versions[argv[0]!]
+      if (version === undefined) throw new Error('ENOENT')
+      if (version === 'stuck') {
+        await clock.advance(5_000)
+        throw new Error('process timed out')
+      }
+      return { exitCode: version === 'broken' ? 1 : 0, stdout: `${version}\n`, stderr: '' }
+    },
+  })
+  on('env.get', (_, e) => {
+    if (e.name === 'CLAUDE_PLUGIN_ROOT') return { value: '/plugins/sonar' }
+    if (e.name === 'HOME') return { value: '/Users/alice' }
+    return { value: undefined }
+  })
+  const known = ['/opt/homebrew/bin/node', '/usr/local/bin/node', `${NVM}/v24.1.0/bin/node`]
+  on('fs.exists', (_, e) => ({ value: known.includes(enginePath(e.path)) }))
+  on('fs.list', (_, e) => ({ value: enginePath(e.path) === NVM ? [{ name: 'v24.1.0', kind: 'dir' }] : [] }))
+  await startSession($)
+  const updates = () => ran.filter(a => a.includes('update')).map(a => a[0])
+
+  // v18 in the PATH, one stuck, one that fails: the nvm one runs the update, once.
+  versions = { node: 'v18.20.0', '/opt/homebrew/bin/node': 'stuck', '/usr/local/bin/node': 'broken', [`${NVM}/v24.1.0/bin/node`]: 'v24.1.0' }
+  expect(await runSonar($, 'dashboard')).toBe('Tableau de bord ouvert : /Users/alice/d.html')
+  expect(updates()).toEqual([`${NVM}/v24.1.0/bin/node`])
+
+  // Only old or unreadable ones: nothing is started.
+  ran.length = 0
+  versions = { node: 'v21.7.3', '/opt/homebrew/bin/node': 'v18.0.0', '/usr/local/bin/node': 'hello', [`${NVM}/v24.1.0/bin/node`]: undefined }
+  expect(await runSonar($, 'dashboard')).toContain('Node.js 22+')
+  expect(updates()).toEqual([])
 })
 
 test('/sonar dashboard: nvm fallback (>=22), CLAUDE_CONFIG_DIR + --antigravity forwarding, and concurrent deduplication', { options: { ...FR.options, quotaLog: true } }, async ($, on) => {
@@ -1282,6 +1339,7 @@ test('/sonar dashboard: nvm fallback (>=22), CLAUDE_CONFIG_DIR + --antigravity f
       ran.push(argv)
       if (argv[0] === 'node') throw new Error('ENOENT')
       if (argv[0] === '/Users/alice/.nvm/versions/node/v24.1.0/bin/node') {
+        if (argv[1] === '--version') return { exitCode: 0, stdout: 'v24.1.0\n', stderr: '' }
         markStarted()
         await updateGate
         return { exitCode: 0, stdout: 'dashboard -> /Users/alice/.conso-tokens/data/dashboard.html\n', stderr: '' }
@@ -1297,13 +1355,15 @@ test('/sonar dashboard: nvm fallback (>=22), CLAUDE_CONFIG_DIR + --antigravity f
     return { value: undefined }
   })
   on('fs.exists', (_, e) => ({
-    value: e.path === '/Users/alice/.claude-alt/projects'
-      || e.path === '/Users/alice/.gemini/antigravity-ide'
-      || e.path === '/Users/alice/.nvm/versions/node/v24.1.0/bin/node'
-      || e.path === '/Users/alice/.nvm/versions/node/v22.9.0/bin/node',
+    value: [
+      '/Users/alice/.claude-alt/projects',
+      '/Users/alice/.gemini/antigravity-ide',
+      '/Users/alice/.nvm/versions/node/v24.1.0/bin/node',
+      '/Users/alice/.nvm/versions/node/v22.9.0/bin/node',
+    ].includes(enginePath(e.path)),
   }))
   on('fs.list', (_, e) => {
-    if (e.path === '/Users/alice/.nvm/versions/node') {
+    if (enginePath(e.path) === '/Users/alice/.nvm/versions/node') {
       return {
         value: [
           { name: 'v20.11.0', kind: 'dir' },
@@ -1325,12 +1385,13 @@ test('/sonar dashboard: nvm fallback (>=22), CLAUDE_CONFIG_DIR + --antigravity f
   expect(r1).toBe('Tableau de bord ouvert : /Users/alice/.conso-tokens/data/dashboard.html')
   expect(r2).toBe(r1)
 
-  const nvmRuns = ran.filter(a => a[0] === '/Users/alice/.nvm/versions/node/v24.1.0/bin/node')
+  const nvmRuns = ran.filter(a => a[0] === '/Users/alice/.nvm/versions/node/v24.1.0/bin/node' && a[1] !== '--version')
   expect(nvmRuns).toHaveLength(1)
   expect(nvmRuns[0]).toEqual([
     '/Users/alice/.nvm/versions/node/v24.1.0/bin/node',
     '/plugins/sonar/dashboard/cli.mjs',
     'update',
+    '--sonar',
     '--logs',
     '/Users/alice/.claude-alt/projects',
     '--antigravity',

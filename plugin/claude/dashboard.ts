@@ -9,6 +9,10 @@ import { cfg, homeFolder, orUndefined } from './state.ts'
 
 /** Maximum time (ms) allowed for `cli.mjs update` before aborting. */
 const UPDATE_TIMEOUT_MS = 120_000
+/** Maximum time (ms) allowed for `node --version`. */
+const PROBE_TIMEOUT_MS = 5_000
+/** Oldest Node.js major version the dashboard runs on (`engines` in plugin/dashboard/package.json). */
+const MIN_NODE_MAJOR = 22
 /** Maximum time (ms) allowed for the OS browser opener command. */
 const OPEN_TIMEOUT_MS = 5_000
 
@@ -112,6 +116,33 @@ async function resolveNodeFallbacks($: EngineInterface, home: string | undefined
 }
 
 /**
+ * Checks that a Node.js executable answers `--version` with a supported version.
+ * @param $ engine interface
+ * @param bin command or path of the executable
+ * @returns true for Node.js 22 or newer, false when it is older, missing, stuck or unreadable
+ */
+async function isSupportedNode($: EngineInterface, bin: string): Promise<boolean> {
+  const res = await orUndefined(() => $.process.run([bin, '--version'], { timeoutMs: PROBE_TIMEOUT_MS }))
+  if (!res || res.exitCode !== 0) return false
+  return Number(/^v(\d+)\./.exec(res.stdout.trim())?.[1] ?? 0) >= MIN_NODE_MAJOR
+}
+
+/**
+ * Finds the Node.js executable that runs the dashboard: `node` from the PATH, then the usual install folders.
+ * @param $ engine interface
+ * @param home user home folder, if known
+ * @param isWin whether the host OS is Windows
+ * @returns command or path of the first supported executable, undefined if there is none
+ */
+async function findNode($: EngineInterface, home: string | undefined, isWin: boolean): Promise<string | undefined> {
+  if (await isSupportedNode($, 'node')) return 'node'
+  for (const bin of await resolveNodeFallbacks($, home, isWin)) {
+    if (await isSupportedNode($, bin)) return bin
+  }
+  return undefined
+}
+
+/**
  * Opens a local HTML file in the system's default browser without invoking cmd.exe (avoids & and % metacharacters)
  * and without falling back to `open` (`openvt`) on Linux.
  * @param $ engine interface
@@ -160,7 +191,10 @@ async function runOpenDashboard($: EngineInterface): Promise<DashboardResult> {
 
   const home = await homeFolder($)
   const isWin = await detectWindows($, cliPath)
-  const args = [cliPath, 'update']
+  const node = await findNode($, home, isWin)
+  if (!node) return { ok: false, noNode: true }
+  // --sonar: always the ~/.conso-tokens archive, even when the mod is loaded from a clone.
+  const args = [cliPath, 'update', '--sonar']
 
   const claudeDir = (await orUndefined(() => $.env.get('CLAUDE_CONFIG_DIR')))?.trim().replace(/[\\/]+$/, '')
   if (claudeDir && await orUndefined(() => $.fs.exists(`${claudeDir}/projects`))) {
@@ -183,44 +217,19 @@ async function runOpenDashboard($: EngineInterface): Promise<DashboardResult> {
     if (hasGemini) args.push('--antigravity')
   }
 
-  type RunOut = { exitCode: number; stdout: string; stderr: string }
-  let res: RunOut | undefined
-  let timedOut = false
-  const tryNode = async (bin: string): Promise<boolean> => {
-    const startedAt = await orUndefined(() => $.clock.now())
-    try {
-      res = await $.process.run([bin, ...args], { timeoutMs: UPDATE_TIMEOUT_MS })
-      return true
-    } catch (err) {
-      const endedAt = await orUndefined(() => $.clock.now())
-      const elapsed = startedAt !== undefined && endedAt !== undefined ? endedAt - startedAt : 0
-      const msg = err instanceof Error ? err.message : String(err ?? '')
-      if (elapsed >= UPDATE_TIMEOUT_MS * 0.9 || /timed?\s*out|ETIMEDOUT/i.test(msg)) {
-        timedOut = true
-        return true
-      }
-      return false
-    }
-  }
-
-  if (!(await tryNode('node'))) {
-    for (const bin of await resolveNodeFallbacks($, home, isWin)) {
-      if (await tryNode(bin)) break
-    }
-  }
-
-  if (!res) return timedOut ? { ok: false } : { ok: false, noNode: true }
-  if (res.exitCode !== 0) return { ok: false }
+  // Started once: a failure or a timeout is never retried with another Node.js.
+  const res = await orUndefined(() => $.process.run([node, ...args], { timeoutMs: UPDATE_TIMEOUT_MS }))
+  if (!res || res.exitCode !== 0) return { ok: false }
 
   const consoDir = await orUndefined(() => $.env.get('CONSO_TOKENS_DIR'))
-  const htmlPath = parseDashboardPath(res.stdout, home, consoDir)
+  const htmlPath = parseDashboardPath(res.stdout, home, consoDir, isWin ? '\\' : '/')
   if (!htmlPath) return { ok: false }
   const opened = await openInBrowser($, htmlPath)
   return { ok: true, opened, path: htmlPath }
 }
 
 /**
- * Runs `node <plugin>/dashboard/cli.mjs update` (deduplicating concurrent clicks) and opens dashboard.html.
+ * Runs `node <plugin>/dashboard/cli.mjs update --sonar` (deduplicating concurrent clicks) and opens dashboard.html.
  * @param $ engine interface
  * @returns result indicating whether dashboard.html was generated and opened
  */
