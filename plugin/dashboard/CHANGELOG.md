@@ -52,6 +52,9 @@ All notable changes to `conso-tokens` are listed here. The format follows
   without taking the data-directory lock or modifying `archive-appels.json`, `page-settings.json`,
   `archive-antigravity.json`, or `donnees-antigravity.json` (refuses when no Claude Code logs are found, and rejects
   any other path inside the data folder with exit code 2).
+- `conso-tokens prices` now keeps a retired model's valid long-context tier alongside its base price (reading both from
+  the same prior `tarifs.json`, falling back to the bundled file only when the target is absent or not a JSON object,
+  and discarding malformed prior entries or tiers removed from a model still on the Pricing page) (#208).
 
 ## [0.15.0] - 2026-12-26
 

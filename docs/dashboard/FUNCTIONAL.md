@@ -266,14 +266,17 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 ### Price updates
 - **Need**: Refresh Claude API prices from Anthropic's page without corrupting rates.
 - **Rule**: `conso-tokens prices [--page <file>]` fetches Anthropic's markdown (`15 s` timeout), checks headers and
-  `1.25×`/`2×` cache-write ratios, refuses on doubt, keeps removed base prices, writes `tarifs.json` atomically.
+  `1.25×`/`2×` cache-write ratios, refuses on doubt, keeps removed models' valid base prices and long-context tiers
+  (from the same prior file, dropping old tiers for models still on the page), writes `tarifs.json` atomically.
   Gemini prices are manual (read 2026-12-30; `gemini-4-hydrogen-tiered` marked `suppose: true`; from `2027-01-12`,
   Gemini 4 cache writes pay `1.25×` input while non-zero `gemini-helium` cache writes have unknown cost and count as
   incomplete).
 - **Left out on purpose**: `prices` never updates Gemini rates (manual table preserves `suppose`).
-- **How to check**: `test/dashboard/maj-tarifs.test.mjs` (malformed page refusals, `15 s` timeout keeps file);
-  `test/dashboard/lib/tarifs-antigravity.test.mjs` (manual Gemini rates, cache write rule).
-- **Code**: `plugin/dashboard/maj-tarifs.mjs`, `plugin/dashboard/lib/tarifs-antigravity.mjs`.
+- **How to check**: `test/dashboard/maj-tarifs.test.mjs` (malformed page refusals, `15 s` timeout keeps file, retired
+  model tiers and prior-file fallback); `test/dashboard/lib/tarifs.test.mjs` (`tarifValide` / `palierValide` and
+  `chargerTarifs` fallback); `test/dashboard/lib/tarifs-antigravity.test.mjs` (manual Gemini rates, cache write rule).
+- **Code**: `plugin/dashboard/maj-tarifs.mjs`, `plugin/dashboard/lib/tarifs.mjs`,
+  `plugin/dashboard/lib/tarifs-antigravity.mjs`.
 
 ### Consistency checks (`CONTRÔLES`)
 - **Need**: Separate certain calculation bugs from plausible warnings after every export.
@@ -407,7 +410,5 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 
 ## Known gaps
 
-- `conso-tokens prices` keeps a removed model's base price but drops its long-prompt tier:
-  https://github.com/Gh0st113/conso-tokens/issues/208
 - Claude `assistant` lines lacking `message.id`, `requestId` and `uuid` share key `'undefined'`:
   https://github.com/Gh0st113/conso-tokens/issues/210
