@@ -6,6 +6,8 @@ All notable changes to `conso-tokens` are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-30
+
 ### Added
 
 - `--antigravity` (`update`, `aggregate`) turns the Antigravity reading on if no choice is saved. `/sonar dashboard` uses
@@ -54,13 +56,14 @@ All notable changes to `conso-tokens` are listed here. The format follows
   any other path inside the data folder with exit code 2).
 - `conso-tokens prices` now keeps a retired model's valid long-context tier alongside its base price (reading both from
   the same prior `tarifs.json`, falling back to the bundled file only when the target is absent or not a JSON object,
-  and discarding malformed prior entries or tiers removed from a model still on the Pricing page) (#208).
+  and discarding malformed prior entries or tiers removed from a model still on the Pricing page)
+  (Gh0st113/conso-tokens#208).
 - Claude Code logs: `assistant` lines lacking a non-empty string reply identifier (`message.id`, `requestId`, or `uuid`,
   excluding literal `'undefined'`) are now skipped and counted as unreadable (`illisibles`) instead of colliding under
   key `'undefined'` (`'undefined:advisor:<n>'`), and any legacy `'undefined'` keys in an existing archive are purged
-  automatically (#210).
+  automatically (Gh0st113/conso-tokens#210).
 - Documentation: both READMEs now note that Sonar's quota log is off by default (`quotaLog: true` in Claude,
-  `/sonar log on` in Antigravity) and include `ordinal` in the `LANGUES` example (#212).
+  `/sonar log on` in Antigravity) and include `ordinal` in the `LANGUES` example (Gh0st113/conso-tokens#212).
 - Antigravity: `conso-tokens aggregate` now prints an unknown cost in its console summary (and on the assumed-price and
   unpriced-cache-write lines) instead of `0.00 $` or "underestimated" when the corresponding cost is `null`
   (Gh0st113/sonar#124).
@@ -598,7 +601,8 @@ All notable changes to `conso-tokens` are listed here. The format follows
 0.1.0 to 0.3.2 (2026-11-17 to 2026-11-24): first npm releases (installable `conso-tokens` command, English names,
 advisor tokens counted from 0.3.1). See the git history for details.
 
-[Unreleased]: https://github.com/Gh0st113/conso-tokens/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/Gh0st113/sonar/compare/conso-tokens-v0.16.0...HEAD
+[0.16.0]: https://github.com/Gh0st113/sonar/releases/tag/conso-tokens-v0.16.0
 [0.15.0]: https://github.com/Gh0st113/conso-tokens/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/Gh0st113/conso-tokens/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/Gh0st113/conso-tokens/compare/v0.12.0...v0.13.0

@@ -1,6 +1,6 @@
 {
   "name": "conso-tokens",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Local dashboard of Claude Code and Google Antigravity usage: API-price cost of the logs, per week, day, folder, model and session, plus the weekly plan limits.",
   "keywords": ["claude-code", "antigravity", "usage", "tokens", "cost", "dashboard"],
   "license": "MIT",
