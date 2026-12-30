@@ -66,8 +66,10 @@ switch on.
 
 ### Recommended: sonar
 
-[sonar](https://github.com/Gh0st113/sonar) records the official percentage of your quotas in both tools. Without it,
-there is no gauge of the week for Antigravity, and the caps of Claude Code are less accurate.
+[sonar](https://github.com/Gh0st113/sonar) records the official percentage of your quotas in both tools. Its quota log
+is **off by default** and must be turned on (`quotaLog: true` — *Usage limit log* option — in Claude, `/sonar log on` in
+Antigravity), otherwise the dashboard has no readings from sonar: there is no gauge of the week for Antigravity, and the
+caps of Claude Code are less accurate.
 
 ## What you see
 
@@ -444,6 +446,7 @@ CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs serve
    zh: {
      nom: '中文', locale: 'zh-CN', decimal: '.', sep: ': ', monnaie: n => '$' + n, heureInfo: s => s,
      heureUTC: (h, m) => `${h}:${m} UTC`, plagePhrase: (d, f) => (f ? `${d}–${f}` : d),
+     ordinal: d => d,
    }
    ```
 2. `page/libelles.js`: add the same key in `PHRASES` (`types`, `tranches`, `causes`, `fils` and every sentence builder).

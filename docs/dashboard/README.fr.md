@@ -67,8 +67,10 @@ rechargez la page, puis allumez l'interrupteur.
 
 ### Conseillé : sonar
 
-[sonar](https://github.com/Gh0st113/sonar) relève le pourcentage officiel de vos quotas dans les deux outils. Sans lui,
-pas de jauge de la semaine pour Antigravity, et des plafonds moins précis pour Claude Code.
+[sonar](https://github.com/Gh0st113/sonar) relève le pourcentage officiel de vos quotas dans les deux outils. Son
+journal de quota est **coupé par défaut** et doit être allumé (`quotaLog: true` — option *Usage limit log* — dans
+Claude, `/sonar log on` dans Antigravity), sinon le tableau de bord n'a aucun relevé de sonar : pas de jauge de la
+semaine pour Antigravity, et des plafonds moins précis pour Claude Code.
 
 ## Ce que vous voyez
 
@@ -459,6 +461,7 @@ CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs serve
    zh: {
      nom: '中文', locale: 'zh-CN', decimal: '.', sep: ': ', monnaie: n => '$' + n, heureInfo: s => s,
      heureUTC: (h, m) => `${h}:${m} UTC`, plagePhrase: (d, f) => (f ? `${d}–${f}` : d),
+     ordinal: d => d,
    }
    ```
 2. `page/libelles.js` : ajouter la même clé dans `PHRASES` (`types`, `tranches`, `causes`, `fils` et toutes les
