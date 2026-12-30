@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APPLIS } from './antigravity.mjs';
+import { dossierSonar } from './antigravity-quotas.mjs';
 import { enregistrer } from './parcours.mjs';
 
 const REQUETE = 'SELECT conversation_id, parent_conversation_id, workspace_uris FROM conversation_summaries';
@@ -120,8 +121,7 @@ async function lireBases(maison) {
 
 // Index du mod sonar (une ligne par changement de dossier) → Map conversation → dernier dossier noté. Absent : aucun.
 function lireIndexSonar(maison) {
-  const dossierSonar = process.env.SONAR_DATA_DIR?.trim();
-  const fichier = join(dossierSonar || join(maison, '.gemini', 'sonar'), 'sessions-index.jsonl');
+  const fichier = join(dossierSonar(maison), 'sessions-index.jsonl');
   const index = new Map();
   let contenu;
   try {

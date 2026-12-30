@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { lireQuotas, releveDeLaLigne } from '../../../../plugin/dashboard/lib/sources/antigravity-quotas.mjs';
+import { isSafeLogPath } from '../../../../plugin/antigravity/lib/settings.mjs';
+import {
+  cheminJournalPermis, dossierSonar, fichierQuotas, lireQuotas, releveDeLaLigne,
+} from '../../../../plugin/dashboard/lib/sources/antigravity-quotas.mjs';
 
 const LIGNE = {
   ts: '2026-12-16T09:00:00.000Z', source: 'antigravity', pool: 'gemini',
@@ -44,4 +47,54 @@ test('journal absent : aucun relevé ; ligne coupée : ignorée et signalée, le
   } finally {
     rmSync(maison, { recursive: true, force: true });
   }
+});
+
+// Maison jetable dont le config.json du plugin sonar contient `contenu` (texte brut) ; rend le fichier choisi
+function choisirAvec(contenu, { env = {}, dossier = ['.gemini', 'sonar'] } = {}) {
+  const maison = mkdtempSync(join(tmpdir(), 'conso-quotas-'));
+  try {
+    mkdirSync(join(maison, ...dossier), { recursive: true });
+    if (contenu !== null) writeFileSync(join(maison, ...dossier, 'config.json'), contenu);
+    const f = fichierQuotas(maison, typeof env === 'function' ? env(maison) : env);
+    return f.replaceAll('\\', '/').replace(maison.replaceAll('\\', '/'), '<maison>');
+  } finally {
+    rmSync(maison, { recursive: true, force: true });
+  }
+}
+const HABITUEL = '<maison>/.gemini/sonar/quota-log.jsonl';
+const reglage = quotaLogPath => JSON.stringify({ language: 'fr', quotaLogPath });
+
+test('journal des quotas : variable, puis réglage du plugin sonar, puis emplacement habituel', () => {
+  const absolu = process.platform === 'win32' ? 'D:/journaux/q.jsonl' : '/journaux/q.jsonl';
+  assert.equal(choisirAvec(reglage(absolu), { env: { SONAR_AGY_QUOTA_LOG: ' /v/q.jsonl ' } }), '/v/q.jsonl');
+  assert.equal(choisirAvec(reglage(absolu)), absolu);
+  assert.equal(choisirAvec(reglage(` ${absolu} `)), absolu);
+  assert.equal(choisirAvec(reglage('~/mes/q.jsonl')), '<maison>/mes/q.jsonl');
+  assert.equal(choisirAvec(reglage('~\\q.jsonl')), '<maison>/q.jsonl');
+  assert.equal(choisirAvec(`\uFEFF${reglage('~/q.jsonl')}`), '<maison>/q.jsonl');
+  assert.equal(choisirAvec(null), HABITUEL);
+  for (const abime of ['', '{', 'null', '[]', '"texte"', '{}']) assert.equal(choisirAvec(abime), HABITUEL, abime);
+  for (const refuse of ['', '  ', 5, null, ['~/q.jsonl'], '//serveur/q.jsonl', '\\\\serveur\\q.jsonl', 'q.jsonl',
+    './q.jsonl', '~', '~autre/q.jsonl', '~/q.txt', '~/q\0.jsonl']) {
+    assert.equal(choisirAvec(reglage(refuse)), HABITUEL, JSON.stringify(refuse));
+  }
+});
+
+test('journal des quotas : SONAR_DATA_DIR déplace réglages et journal, sauf relatif ou plugin_data', () => {
+  const dossier = ['sonar-ailleurs'];
+  const env = maison => ({ SONAR_DATA_DIR: join(maison, ...dossier) });
+  assert.equal(choisirAvec('{}', { env, dossier }), '<maison>/sonar-ailleurs/quota-log.jsonl');
+  assert.equal(choisirAvec(reglage('~/q.jsonl'), { env, dossier }), '<maison>/q.jsonl');
+  for (const ignore of ['', 'relatif', '${PLUGIN_DATA}', join(tmpdir(), 'plugin_data', 'sonar')])
+    assert.equal(dossierSonar('/moi', { SONAR_DATA_DIR: ignore }), join('/moi', '.gemini', 'sonar'), ignore);
+});
+
+test('cheminJournalPermis : mêmes réponses que isSafeLogPath du plugin sonar', () => {
+  const chemins = [
+    '~/q.jsonl', '~\\q.jsonl', '~q.jsonl', '/q.jsonl', '//h/q.jsonl', '\\\\h\\q.jsonl', '/\\h/q.jsonl', 'C:/q.jsonl',
+    'c:\\d\\Q.JSONL', 'C:q.jsonl', 'C:/a.txt:q.jsonl', 'q.jsonl', '../q.jsonl', '/q.txt', '/q.jsonl/', '/a\0.jsonl',
+    '~', '/',
+  ];
+  for (const systeme of ['win32', 'darwin', 'linux']) for (const c of chemins)
+    assert.equal(cheminJournalPermis(c, systeme), isSafeLogPath(c, systeme), `${systeme} ${JSON.stringify(c)}`);
 });

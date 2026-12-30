@@ -120,14 +120,18 @@ test('buildAndOpenDashboard & end-to-end CLI: forwards custom quotaLogPath/SONAR
     assert.ok(Array.isArray(firstJson.jours_antigravity) && firstJson.jours_antigravity.length === 1);
     assert.ok(Array.isArray(firstJson.quotas_antigravity) && firstJson.quotas_antigravity.length >= 1, 'custom quotaLogPath was read');
 
-    // Subsequent update WITHOUT CONSO_TOKENS_ANTIGRAVITY=1 (simulating a Claude-side run) keeps Antigravity tables!
-    const cleanEnv = { ...process.env, HOME: home, USERPROFILE: home, CONSO_TOKENS_DIR: consoDir, SONAR_DATA_DIR: sonarDir, SONAR_AGY_QUOTA_LOG: customQuota };
-    delete cleanEnv.CONSO_TOKENS_ANTIGRAVITY;
-    execFileSync(process.execPath, [CLI_PATH, 'update'], { env: cleanEnv, stdio: 'pipe' });
+    // Subsequent update as Claude runs it: none of sonar's Antigravity variables, only its config.json in the home folder.
+    const sharedDir = path.join(home, '.gemini', 'sonar');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.copyFileSync(path.join(sonarDir, 'config.json'), path.join(sharedDir, 'config.json'));
+    const cleanEnv = { ...process.env, HOME: home, USERPROFILE: home, CONSO_TOKENS_DIR: consoDir };
+    for (const name of ['CONSO_TOKENS_ANTIGRAVITY', 'SONAR_DATA_DIR', 'SONAR_AGY_QUOTA_LOG']) delete cleanEnv[name];
+    execFileSync(process.execPath, [CLI_PATH, 'update', '--sonar'], { env: cleanEnv, stdio: 'pipe' });
 
     const secondHtml = fs.readFileSync(openedPath, 'utf8');
     const secondJson = JSON.parse(/<script id="conso-data" type="application\/json">([\s\S]*?)<\/script>/.exec(secondHtml)[1]);
     assert.ok(Array.isArray(secondJson.jours_antigravity) && secondJson.jours_antigravity.length === 1, 'Claude run did not wipe Antigravity tables');
+    assert.deepEqual(secondJson.quotas_antigravity, firstJson.quotas_antigravity, 'Claude run kept the quotas of a custom quotaLogPath');
 
     // MCP sonar_dashboard forwards dataDir and custom quotaLogPath automatically.
     let forwardedEnv = null;

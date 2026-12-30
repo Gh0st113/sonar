@@ -3,9 +3,8 @@
 // (rien n'a bougé depuis 15 min) sont gardées : le chiffre est ancien, mais il vient d'être revu.
 // Rien n'est écrit sous ~/.gemini, et ce journal ne contient aucun texte de conversation.
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
-const JOURNAL = ['.gemini', 'sonar', 'quota-log.jsonl'];
 const instant = v => {
   const t = typeof v === 'string' ? Date.parse(v) : NaN;
   return Number.isFinite(t) ? t : null;
@@ -19,11 +18,41 @@ export function releveDeLaLigne(o) {
   return { quota: o.pool, t, pct, remise: instant(o.seven_day.resets_at) };
 }
 
+// Dossier du plugin sonar : mêmes règles que son getDataDir (plugin/antigravity/lib/store.mjs), que ce paquet publié
+// seul ne peut pas importer. Un chemin relatif ou le plugin_data d'une application est ignoré.
+export function dossierSonar(maison, env = process.env) {
+  const choisi = env.SONAR_DATA_DIR;
+  if (choisi && isAbsolute(choisi) && !/[\\/]plugin_data([\\/]|$)/.test(choisi)) return choisi;
+  return join(maison, '.gemini', 'sonar');
+}
+
+// Mêmes règles que isSafeLogPath du plugin sonar (plugin/antigravity/lib/settings.mjs), sauf le texte vide : sonar
+// n'écrit que dans un .jsonl à chemin absolu ou en ~/, jamais sur le réseau. Un test compare les deux.
+export function cheminJournalPermis(texte, systeme = process.platform) {
+  if (/^[\\/]{2}/.test(texte) || texte.includes('\0') || !/\.jsonl$/i.test(texte)) return false;
+  return systeme === 'win32' ? /^(~|[a-z]:)[\\/][^:]*$/i.test(texte) : /^(~[\\/]|\/)/.test(texte);
+}
+
+// Journal des quotas : SONAR_AGY_QUOTA_LOG (posé par sonar quand il lance le tableau de bord), sinon le réglage
+// quotaLogPath du plugin, sinon son emplacement habituel. Sans le réglage, une mise à jour lancée d'ailleurs (Claude,
+// npm) viderait les quotas d'un journal déplacé. Réglages absents, abîmés ou refusés : emplacement habituel.
+export function fichierQuotas(maison, env = process.env) {
+  const surcharge = env.SONAR_AGY_QUOTA_LOG?.trim();
+  if (surcharge) return surcharge;
+  const dossier = dossierSonar(maison, env);
+  let regle;
+  try {
+    // BOM : ajouté par certains éditeurs de Windows
+    regle = JSON.parse(readFileSync(join(dossier, 'config.json'), 'utf8').replace(/^\uFEFF/, ''))?.quotaLogPath;
+  } catch { /* plugin sonar absent, ou ses réglages illisibles */ }
+  const texte = typeof regle === 'string' ? regle.trim() : '';
+  if (!texte || !cheminJournalPermis(texte)) return join(dossier, 'quota-log.jsonl');
+  return texte.startsWith('~') ? join(maison, texte.slice(2)) : texte;
+}
+
 // Journal absent (plugin sonar non installé) : aucun relevé, ce n'est pas une erreur
 export function lireQuotas(maison) {
-  const surcharge = process.env.SONAR_AGY_QUOTA_LOG?.trim();
-  const dossierSonar = process.env.SONAR_DATA_DIR?.trim();
-  const fichier = surcharge || (dossierSonar ? join(dossierSonar, 'quota-log.jsonl') : join(maison, ...JOURNAL));
+  const fichier = fichierQuotas(maison);
   let contenu;
   try {
     contenu = readFileSync(fichier, 'utf8');
