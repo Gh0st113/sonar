@@ -142,7 +142,8 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Code**: `plugin/dashboard/lib/hebdo.mjs`, `plugin/dashboard/page/graphiques-plafonds.js`.
 
 ### 5-hour windows (`plafond5h`)
-- **Need**: Track the cap of Claude Code's 5-hour session limit across windows. (to confirm)
+- **Need**: On plans with a 5-hour session limit, see what that limit is worth and whether it changes. Verified Ultra
+  accounts have no such limit.
 - **Rule**: Plots reached limits (solid dot) and projections with `pct >= 50` (hollow). Follows dollars or output
   tokens (tooltip keeps both). When there are many projected dots for the chart width, same-day projections fold into
   min/median/max whiskers; reached limits stay individual. Scrolls past `22 px`/day with overview strip.
@@ -152,7 +153,8 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Code**: `plugin/dashboard/lib/tables.mjs`, `plugin/dashboard/page/graphiques-plafonds.js`.
 
 ### Fable weekly cap (`plafondFable`)
-- **Need**: Measure the separate weekly limit for Fable models (main replies and advisor steps). (to confirm)
+- **Need**: See what the weekly cap on Fable models is worth (main replies and advisor steps). It is a cap inside the
+  weekly limit, not an extra allowance. What Fable costs is in "By model".
 - **Rule**: Uses `fable` banners and readings `>= 10%`, excluding `fableCredits`. Off-PC heuristic is skipped (lower
   cap would false-trigger). `$0` cap reads unknown. Cut windows split per counter with `↺`. Card hides if none exist.
 - **Left out on purpose**: Table spend stays in dollars even in tokens view (stated on the page).
@@ -344,7 +346,8 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Code**: `plugin/dashboard/lib/serveur.mjs`, `plugin/dashboard/cli.mjs`.
 
 ### Page hosted elsewhere
-- **Need**: Host on a static HTTP server (nginx, Caddy, TrueNAS) without Node. (to confirm)
+- **Need**: Optional: read the page from another device through a static web server (nginx, Caddy, TrueNAS), without
+  Node on that server.
 - **Rule**: `conso-tokens page` prints `page/` and `export/`. Expose only `export/` (never archives, readings or
   config). Sub-paths need a trailing slash. Refresh and switch hide without local meta tags.
 - **Known limit**: Opening `page/index.html` over `file://` fails (`fetch` blocked); use `dashboard.html`.
