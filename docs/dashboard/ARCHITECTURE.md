@@ -158,9 +158,10 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `c
   size is unknown, because the input or the cache read is missing. `heures_antigravity` has one row per day, clock hour (`heure`, 0 to 23, same time zone as the days) and
   model, none for an hour without any answer; when clocks go back, both 2 am hours share a row. Costs are rounded to a
   millionth of a dollar, not a cent; days without any answer have no row. A session is a top conversation with its
-  sub-agents. `agreger.mjs` writes the file in the data folder (whatever `--output` says) and deletes it when the source
-  is off; `exporter.mjs` refuses to run if the source is on and the file is missing, uses another time zone or predates
-  `heures` (0.8.0).
+  sub-agents. `agreger.mjs` writes the file in the data folder and deletes it when the source is off, except when
+  `--output` points outside the default `donnees.json` (in-memory Claude-only run that leaves the data folder,
+  archives, lock and Antigravity files untouched); `exporter.mjs` refuses to run if the source is on and the file is
+  missing, uses another time zone or predates `heures` (0.8.0).
 - `hebdo.mjs` is pure: off-PC detection, slopes, the weekly-cap row of each week (`analyserHebdo`) and optional Fable
   weekly-cap rows (`analyserFable`): an `etat` code plus fields (`pct`, `forfait`, `fourchette…`, `coupee…`,
   `indicatif…`, `resetNote`), the same columns in every row (`forfait` carries the active plan for each week, or `null`

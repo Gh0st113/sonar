@@ -254,9 +254,13 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Need**: Keep counted replies past Claude Code's 30-day cleanup and speed up re-runs.
 - **Rule**: Both archives write atomically and stop on unreadable JSON. Unchanged cold files (size/mtime, `±2 s` hot
   guard) are skipped; `--full` forces re-read. Claude keeps highest output; Antigravity keys by conversation, step
-  and time and flags collisions `ambigue`.
-- **How to check**: `test/dashboard/agreger.test.mjs` (incremental skip, `--full`, corrupt archive refusal);
-  `test/dashboard/lib/sources/antigravity.test.mjs` (step collision flag, deleted transcript kept).
+  and time and flags collisions `ambigue`. Passing `--output` outside the default `donnees.json` runs Claude Code
+  in memory only (reading the existing archive if present) without locking or modifying the data folder, archives,
+  `page-settings.json` or `donnees-antigravity.json`, requires Claude logs, and refuses any other path inside the data
+  folder (exit code 2).
+- **How to check**: `test/dashboard/agreger.test.mjs` (incremental skip, `--full`, corrupt archive refusal,
+  off-target `--output` isolation); `test/dashboard/lib/sources/antigravity.test.mjs` (step collision flag, deleted
+  transcript kept).
 - **Code**: `plugin/dashboard/agreger.mjs`, `plugin/dashboard/lib/lecture.mjs`.
 
 ### Price updates
@@ -403,8 +407,6 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 
 ## Known gaps
 
-- `aggregate --output` still writes main archives and touches `donnees-antigravity.json`:
-  https://github.com/Gh0st113/conso-tokens/issues/207
 - `conso-tokens prices` keeps a removed model's base price but drops its long-prompt tier:
   https://github.com/Gh0st113/conso-tokens/issues/208
 - Claude `assistant` lines lacking `message.id`, `requestId` and `uuid` share key `'undefined'`:

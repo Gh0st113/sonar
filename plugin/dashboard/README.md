@@ -128,7 +128,7 @@ rebuilds.
 |---|---|
 | `conso-tokens update` | Aggregates logs then exports the 19 tables (27 with `antigravity` on), `_tables.json`, self-contained `dashboard.html` and consistency checks (`--full` to re-read all logs, `--antigravity` to turn that source on if no choice is saved) |
 | `conso-tokens serve` | Starts the local server on `127.0.0.1:8421` (`--port <n>`, `--no-open`, `--update-timeout <seconds>`, `--demo`) |
-| `conso-tokens aggregate` | Reads logs → `donnees.json` (`--logs <dir>`, `--output <file>`, `--quota-log <file>`, `--antigravity`, `--full`) |
+| `conso-tokens aggregate` | Reads logs → `donnees.json` (`--logs <dir>`, `--output <file>` — a path other than `donnees.json` works in memory without modifying archives or `donnees-antigravity.json`, `--quota-log <file>`, `--antigravity`, `--full`) |
 | `conso-tokens export` | Generates `export/*.json` and self-contained `dashboard.html` from `donnees.json` + checks |
 | `conso-tokens prices` | Updates `tarifs.json` from Anthropic's official Pricing page (`--page <file>`) |
 | `conso-tokens page` | Prints the paths of `page/` and `export/`, to host the page elsewhere |
@@ -359,7 +359,9 @@ feeds the gauge but not the caps; `fable` and `fableReset` optional):
   with `quotaLog` off) or `CLAUDE_CONFIG_DIR` is set in Claude, `/sonar dashboard` remembers whichever is set in
   `sonar-refresh.json` so Antigravity openings and background refreshes (`--auto`) reuse it too. Outside Sonar (npm,
   clone), pass `--quota-log <file>` or `CLAUDE_CONFIG_DIR`: the settings of Claude Code are never read.
-- **Logs from another PC**: `conso-tokens aggregate --logs <path/.claude/projects>` (repeatable).
+- **Logs from another PC**: `conso-tokens aggregate --logs <path/.claude/projects>` (repeatable). Adding
+  `--output <file>` outside the default `donnees.json` works in memory without modifying the archives or
+  `donnees-antigravity.json`.
 - **Incremental reading**: unchanged `.jsonl` files (same size and modification time) are skipped on subsequent runs and
   `archive-appels.json` is only rewritten when needed. Pass `--full` (to `update` or `aggregate`) to force re-reading
   all logs and rewriting the archive.
