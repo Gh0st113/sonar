@@ -853,3 +853,99 @@ test('agreger.mjs (#207) : --output refuse tout autre fichier dans DONNEES et é
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+test('agreger.mjs (#124) : coût console Antigravity inconnu si null, mixte supposé, et vrai 0.00 $', () => {
+  const etape = (step_index, champs) => JSON.stringify({
+    step_index, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE',
+    created_at: '2026-12-20T10:00:00Z', ...champs,
+  });
+  const executerCas = (nom, lignes) => {
+    const base = mkdtempSync(join(tmpdir(), `conso-agr-124-${nom}-`));
+    try {
+      const maison = join(base, 'home');
+      const dataDir = join(base, 'conso');
+      const donnees = join(dataDir, 'data');
+      mkdirSync(dataDir);
+      writeFileSync(join(dataDir, 'config.local.json'), JSON.stringify({ antigravity: { enabled: true } }));
+      const f = join(
+        maison, '.gemini', 'antigravity', 'brain', 'c1', '.system_generated', 'logs', 'transcript.jsonl',
+      );
+      mkdirSync(dirname(f), { recursive: true });
+      ecrireFroid(f, lignes.join('\n') + '\n');
+      const r = spawnSync(process.execPath, [AGREGER], { env: envIsole(maison, dataDir), encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      const agy = JSON.parse(readFileSync(join(donnees, 'donnees-antigravity.json'), 'utf8'));
+      const lignesAgy = r.stdout.split(/\r?\n/).filter(l => l.includes('Antigravity'));
+      return { stdout: r.stdout, lignesAgy, agy };
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  };
+
+  // 1. Uniquement modèle sans tarif : total.cout === null
+  const c1 = executerCas('sans-tarif', [
+    etape(1, { model: 'modele-jamais-vu', input_tokens: 100, cache_read_tokens: 2000, output_tokens: 50 }),
+  ]);
+  assert.equal(c1.agy.total.cout, null);
+  assert.match(c1.stdout, /Antigravity : coût inconnu, compactages non comptés -> /);
+  assert.equal(c1.lignesAgy.some(l => l.includes('0.00 $')), false, c1.lignesAgy.join('\n'));
+
+  // 2. total.cout === null avec écriture cache Helium post-2027-01-12 sans autres compteurs + supposé sans compteurs
+  const c2 = executerCas('helium-suppose', [
+    etape(1, {
+      created_at: '2027-02-01T10:00:00Z',
+      model: 'gemini-helium-high',
+      cache_creation_tokens: 5000,
+    }),
+    etape(2, { model: 'gemini-4-hydrogen-tiered-high' }),
+  ]);
+  assert.equal(c2.agy.total.cout, null);
+  assert.equal(c2.agy.ecrituresSansTarif, 1);
+  assert.match(c2.stdout, /Antigravity : coût inconnu, compactages non comptés -> /);
+  assert.match(
+    c2.stdout,
+    /Antigravity : prix supposé, absent de la page de Google, pour gemini-4-hydrogen-tiered : coût inconnu/,
+  );
+  assert.match(
+    c2.stdout,
+    /ATTENTION : Antigravity : 1 réponse\(s\) dont l'écriture du cache est sans tarif, coût inconnu/,
+  );
+  assert.equal(c2.lignesAgy.some(l => l.includes('0.00 $')), false, c2.lignesAgy.join('\n'));
+
+  // 3. Cas mixte : Neon (cout > 0) + supposé sans compteurs → coût inconnu ; puis avec compteurs → X.XX $ du total
+  const c3a = executerCas('mixte-inconnu', [
+    etape(1, { model: 'gemini-4-neon-high', input_tokens: 100000, cache_read_tokens: 0, output_tokens: 0 }),
+    etape(2, { model: 'gemini-4-hydrogen-tiered-high' }),
+  ]);
+  assert.equal(c3a.agy.total.cout.toFixed(2), '0.30');
+  assert.match(c3a.stdout, /Antigravity : 0\.30 \$ au prix de l'API, compactages non comptés -> /);
+  assert.match(
+    c3a.stdout,
+    /Antigravity : prix supposé, absent de la page de Google, pour gemini-4-hydrogen-tiered : coût inconnu/,
+  );
+  assert.doesNotMatch(c3a.stdout, /0\.00 \$ du total/);
+
+  const c3b = executerCas('mixte-connu', [
+    etape(1, { model: 'gemini-4-neon-high', input_tokens: 100000, cache_read_tokens: 0, output_tokens: 0 }),
+    etape(2, { model: 'gemini-4-hydrogen-tiered-high' }),
+    etape(3, {
+      model: 'gemini-4-hydrogen-tiered-high',
+      input_tokens: 100000,
+      cache_read_tokens: 0,
+      output_tokens: 0,
+    }),
+  ]);
+  assert.equal(c3b.agy.total.cout.toFixed(2), '0.45');
+  assert.match(c3b.stdout, /Antigravity : 0\.45 \$ au prix de l'API, compactages non comptés -> /);
+  assert.match(
+    c3b.stdout,
+    /Antigravity : prix supposé, absent de la page de Google, pour gemini-4-hydrogen-tiered : 0\.15 \$ du total/,
+  );
+
+  // 4. Vrai zéro : modèle tarifé avec compteurs à 0 → total.cout === 0 et 0.00 $ au prix de l'API
+  const c4 = executerCas('vrai-zero', [
+    etape(1, { model: 'gemini-4-neon-high', input_tokens: 0, cache_read_tokens: 0, output_tokens: 0 }),
+  ]);
+  assert.equal(c4.agy.total.cout, 0);
+  assert.match(c4.stdout, /Antigravity : 0\.00 \$ au prix de l'API, compactages non comptés -> /);
+});

@@ -61,6 +61,9 @@ All notable changes to `conso-tokens` are listed here. The format follows
   automatically (#210).
 - Documentation: both READMEs now note that Sonar's quota log is off by default (`quotaLog: true` in Claude,
   `/sonar log on` in Antigravity) and include `ordinal` in the `LANGUES` example (#212).
+- Antigravity: `conso-tokens aggregate` now prints an unknown cost in its console summary (and on the assumed-price and
+  unpriced-cache-write lines) instead of `0.00 $` or "underestimated" when the corresponding cost is `null`
+  (Gh0st113/sonar#124).
 
 ## [0.15.0] - 2026-12-26
 

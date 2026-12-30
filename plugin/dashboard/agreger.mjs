@@ -134,19 +134,24 @@ function afficherDossiers(reponses, basesLues) {
 }
 
 // Coût des réponses d'Antigravity, et ce qui le rend incertain
-function afficherCout({ total, sansTarif, supposes, ecrituresSansTarif = 0 }, sortie) {
-  console.log(`Antigravity : ${(total.cout ?? 0).toFixed(2)} $ au prix de l'API, compactages non comptés -> ${sortie}`);
+function afficherCout({ total, sansTarif, supposes, modeles = [], ecrituresSansTarif = 0 }, sortie) {
+  const resume = total.cout === null
+    ? 'coût inconnu'
+    : `${total.cout.toFixed(2)} $ au prix de l'API`;
+  console.log(`Antigravity : ${resume}, compactages non comptés -> ${sortie}`);
   if (sansTarif.length) {
     console.log('ATTENTION : Antigravity : modèle(s) sans tarif, jetons comptés mais coût inconnu : '
       + sansTarif.join(', '));
   }
   if (supposes.length) {
-    console.log(`Antigravity : prix supposé, absent de la page de Google, pour ${supposes.join(', ')} : `
-      + `${total.coutSuppose.toFixed(2)} $ du total`);
+    const connu = modeles.some(m => supposes.includes(m.modele) && m.cout !== null);
+    const part = connu ? `${total.coutSuppose.toFixed(2)} $ du total` : 'coût inconnu';
+    console.log(`Antigravity : prix supposé, absent de la page de Google, pour ${supposes.join(', ')} : ${part}`);
   }
   if (ecrituresSansTarif > 0) {
+    const effet = total.cout === null ? 'inconnu' : 'sous-estimé';
     console.log(`ATTENTION : Antigravity : ${ecrituresSansTarif} réponse(s) dont l'écriture du cache `
-      + 'est sans tarif, coût sous-estimé');
+      + `est sans tarif, coût ${effet}`);
   }
 }
 
