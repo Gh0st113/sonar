@@ -258,3 +258,52 @@ test('contrôles : chaque défaut est vu', () => {
   const melange = controlerAntigravity(calculer(), tables(), ['mere-000']).anomalies;
   assert.match(melange.join(), /1 session\(s\) comptée\(s\) à la fois/);
 });
+
+test('écriture du cache sans tarif (Helium depuis le 12/01/2027) : comptée incomplète, sans anomalie (#209)', () => {
+  const avecEcriture = (ts, modele, entree, lectureCache, sortie, ecritureCache) => ({
+    ...etape('mere-0001', ts, modele, entree, lectureCache, sortie), ecritureCache,
+  });
+  const verifierCas = (reponses, compactages = []) => {
+    const donnees = calculer(reponses, compactages);
+    const t = construireTablesAntigravity(donnees);
+    assert.deepEqual(controlerAntigravity(donnees, t).anomalies, []);
+    return { donnees, t };
+  };
+  const tablesPrincipales = ['jours', 'projets', 'modeles', 'heures', 'sessions'];
+
+  // 1. Helium post-12/01 avec ecritureCache > 0 et 3 compteurs connus : incomplet partout, 1 écriture sans tarif
+  const c1 = verifierCas([avecEcriture('2027-02-01T10:00:00Z', 'gemini-helium-high', 1000, 2000, 500, 5000)]);
+  assert.equal(c1.donnees.total.appelsIncomplets, 1);
+  assert.equal(c1.donnees.ecrituresSansTarif, 1);
+  for (const nom of tablesPrincipales) {
+    assert.equal(c1.t[`${nom}_antigravity`][0].appelsIncomplets, 1, nom);
+  }
+
+  // 2. Helium post-12/01 avec seul ecritureCache > 0 : coût null (jamais 0), incomplet, 1 écriture sans tarif
+  const c2 = verifierCas([avecEcriture('2027-02-01T11:00:00Z', 'gemini-helium-high', null, null, null, 5000)]);
+  assert.equal(c2.donnees.total.cout, null);
+  assert.equal(c2.donnees.total.appelsIncomplets, 1);
+  assert.equal(c2.donnees.ecrituresSansTarif, 1);
+
+  // 3. Helium post-12/01 avec ecritureCache === 0 : 0 jeton écrit coûte toujours 0 $, connu
+  const c3 = verifierCas([avecEcriture('2027-02-01T12:00:00Z', 'gemini-helium-high', 1000, 2000, 500, 0)]);
+  assert.equal(c3.donnees.total.appelsIncomplets, 0);
+  assert.equal(c3.donnees.ecrituresSansTarif, 0);
+  assert.equal(c3.donnees.total.coutEcriture, 0);
+
+  // 4. Helium avant le 12/01/2027 avec ecritureCache > 0 : écriture gratuite, connue
+  const c4 = verifierCas([avecEcriture('2027-01-11T23:59:59Z', 'gemini-helium-high', 1000, 2000, 500, 5000)]);
+  assert.equal(c4.donnees.total.appelsIncomplets, 0);
+  assert.equal(c4.donnees.ecrituresSansTarif, 0);
+  assert.equal(c4.donnees.total.coutEcriture, 0);
+
+  // 5. Modèle inconnu (sansTarif: true) et compactage (CHECKPOINT) : jamais comptés dans incomplets/ecrituresSansTarif
+  const c5 = verifierCas(
+    [avecEcriture('2027-02-01T10:00:00Z', 'modele-inconnu', 10, 20, 30, 5000)],
+    [avecEcriture('2027-02-01T10:05:00Z', null, 10, 20, 30, 500)],
+  );
+  assert.equal(c5.donnees.total.appelsSansTarif, 1);
+  assert.equal(c5.donnees.total.appelsIncomplets, 0);
+  assert.equal(c5.donnees.ecrituresSansTarif, 0);
+  assert.equal(c5.donnees.compactages.appelsIncomplets, 0);
+});

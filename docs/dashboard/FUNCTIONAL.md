@@ -104,7 +104,8 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 ### Data quality (`qualite`)
 - **Need**: Know what is missing, assumed, incomplete or counted apart across all models.
 - **Rule**: Claude lists unpriced replies/models, gap days, compactions, capped weeks and off-PC points. Antigravity
-  lists compactions (outside totals), assumed-price cost/models, unpriced/incomplete replies and folderless sessions
+  lists compactions (outside totals), assumed-price cost/models, unpriced/incomplete replies (missing expected counter
+  or unpriced cache write, e.g. `gemini-helium` from `2027-01-12`) and folderless sessions
   (`Antigravity (sans dossier)`). Foldable note documents sources, limits and updates.
 - **How to check**: `test/dashboard/antigravity-page.test.mjs` (assumed, unpriced, incomplete, compactions).
 - **Code**: `plugin/dashboard/page/vue-calcul.js`, `plugin/dashboard/page/graphiques-vue.js`.
@@ -257,7 +258,9 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Need**: Refresh Claude API prices from Anthropic's page without corrupting rates.
 - **Rule**: `conso-tokens prices [--page <file>]` fetches Anthropic's markdown (`15 s` timeout), checks headers and
   `1.25×`/`2×` cache-write ratios, refuses on doubt, keeps removed base prices, writes `tarifs.json` atomically.
-  Gemini prices are manual (`gemini-4-hydrogen-tiered` marked `suppose: true`).
+  Gemini prices are manual (read 2026-12-30; `gemini-4-hydrogen-tiered` marked `suppose: true`; from `2027-01-12`,
+  Gemini 4 cache writes pay `1.25×` input while non-zero `gemini-helium` cache writes have unknown cost and count as
+  incomplete).
 - **Left out on purpose**: `prices` never updates Gemini rates (manual table preserves `suppose`).
 - **How to check**: `test/dashboard/maj-tarifs.test.mjs` (malformed page refusals, `15 s` timeout keeps file);
   `test/dashboard/lib/tarifs-antigravity.test.mjs` (manual Gemini rates, cache write rule).
@@ -399,8 +402,6 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
   https://github.com/Gh0st113/conso-tokens/issues/207
 - `conso-tokens prices` keeps a removed model's base price but drops its long-prompt tier:
   https://github.com/Gh0st113/conso-tokens/issues/208
-- Antigravity Helium cache writes from `2027-01-12` count as `$0` without being flagged incomplete:
-  https://github.com/Gh0st113/conso-tokens/issues/209
 - Claude `assistant` lines lacking `message.id`, `requestId` and `uuid` share key `'undefined'`:
   https://github.com/Gh0st113/conso-tokens/issues/210
 - The Antigravity switch saves `page-settings.json` before the update runs and leaves it on if the update fails

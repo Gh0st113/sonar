@@ -132,7 +132,7 @@ function afficherDossiers(reponses, basesLues) {
 }
 
 // Coût des réponses d'Antigravity, et ce qui le rend incertain
-function afficherCout({ total, sansTarif, supposes }, sortie) {
+function afficherCout({ total, sansTarif, supposes, ecrituresSansTarif = 0 }, sortie) {
   console.log(`Antigravity : ${(total.cout ?? 0).toFixed(2)} $ au prix de l'API, compactages non comptés -> ${sortie}`);
   if (sansTarif.length) {
     console.log('ATTENTION : Antigravity : modèle(s) sans tarif, jetons comptés mais coût inconnu : '
@@ -141,6 +141,10 @@ function afficherCout({ total, sansTarif, supposes }, sortie) {
   if (supposes.length) {
     console.log(`Antigravity : prix supposé, absent de la page de Google, pour ${supposes.join(', ')} : `
       + `${total.coutSuppose.toFixed(2)} $ du total`);
+  }
+  if (ecrituresSansTarif > 0) {
+    console.log(`ATTENTION : Antigravity : ${ecrituresSansTarif} réponse(s) dont l'écriture du cache `
+      + 'est sans tarif, coût sous-estimé');
   }
 }
 

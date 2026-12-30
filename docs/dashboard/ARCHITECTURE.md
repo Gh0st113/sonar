@@ -75,8 +75,8 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `c
   })`, which returns a copy with the model without its effort suffix (`sansEffort`), its costs, `sansTarif` and
   `suppose`. Claude models use the Anthropic prices, long-context tier included. Unknown model: cost `null`. Missing
   counter: that part is `null` and the total counts the rest. Cache writes are not provided today; if they are one day,
-  Claude and (from 2027-01-12) Gemini 4 pay 1.25 × input; Helium, which the page does not name, gets an unknown price
-  from that date.
+  Claude and (from 2027-01-12) Gemini 4 pay 1.25 × input; Helium, which the page does not name, gets an unknown write
+  cost (`null`, or `$0` for 0 tokens) from that date, and `cout: null` if no other counter is priced.
 - `lecture.mjs`: archive (`lireArchive` / `ecrireArchive`), the readings file (`choisirFichierReleves`,
   `lireRelevesManuels`), the Antigravity archive (`lireArchiveAntigravity` / `ecrireArchiveAntigravity`, same
   guarantees) and the sonar log (`lireSonar` keeps the lines without `source` or with
@@ -149,7 +149,8 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `c
   from `reglages` so that Claude Code's tables stay the same. The five main tables share the columns `cout`, `appels`,
   `jetons`,
   `entree`, `ecritureCache`, `lectureCache`, `sortie`, `reflexion`, `coutSuppose` (part of `cout` at an assumed price),
-  `appelsSansTarif` and `appelsIncomplets` (answers with a missing counter); `compactages_antigravity` has only the
+  `appelsSansTarif` and `appelsIncomplets` (answers with a missing expected counter or an unpriced cache write);
+  `compactages_antigravity` has only the
   counters. `modeles_antigravity` also has the cost per token type (`coutEntree`, `coutEcriture`, `coutLecture`,
   `coutSortie`) and the replies per context size (same ranges as `details`); `sansContexte` counts the replies whose
   size is unknown, because the input or the cache read is missing. `heures_antigravity` has one row per day, clock hour (`heure`, 0 to 23, same time zone as the days) and

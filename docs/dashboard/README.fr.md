@@ -267,8 +267,8 @@ veut dire « non fourni » ou « inconnu », pas 0. L'éteindre les retire à l'
 **La vue** : la page s'ouvre sur Claude Code la première fois, puis retient votre choix. Les semaines d'Antigravity sont
 celles du calendrier, car chacun de ses quotas a sa propre remise à zéro. Cliquer sur un modèle ne garde que lui
 partout, sauf dans les dossiers, dont la table ne connaît pas le modèle. « Qualité des données » dit quelle part du coût
-est à un prix supposé, combien de réponses n'ont pas de tarif ou ont un compteur manquant, et ce qu'Antigravity ne
-fournit pas.
+est à un prix supposé, combien de réponses n'ont pas de tarif ou sont incomplètes (compteur manquant ou écriture du
+cache sans tarif), et ce qu'Antigravity ne fournit pas.
 
 **Quotas hebdo** : en haut de cette vue, une jauge montre le pourcentage officiel du quota Gemini, et une ligne repliée
 celui des modèles Claude et GPT. Ils viennent du journal du plugin [sonar](https://github.com/Gh0st113/sonar) pour
@@ -284,11 +284,13 @@ Ce que ces coûts ne disent pas :
 - **Jetons de réflexion** : Google les facture dans la sortie, mais rien ne prouve que les `output_tokens` des
   transcripts les contiennent. Sinon, le coût est sous-estimé.
 - **Écriture du cache** : absente des transcripts, donc coût sans doute un peu bas pour les modèles Claude, et aussi
-  pour les modèles Gemini 4 à partir du 12 janvier 2027, quand Google commencera à la facturer.
+  pour les modèles Gemini 4 à partir du 12 janvier 2027, quand Google commencera à la facturer. Si l'écriture du cache
+  est un jour fournie à partir de cette date, une écriture non nulle sur `gemini-helium` (absente de l'annonce de
+  Google) est comptée comme réponse incomplète au lieu de 0 $.
 - **Prix supposé** : `gemini-4-hydrogen-tiered` n'est pas sur la
   [page de prix](https://aistudio.google.com/docs/pricing) de Google ; il prend le prix de Hydrogen. `aggregate` le
   signale, et la colonne `coutSuppose` donne cette part du coût.
-- **Prix Gemini** : saisis à la main (page lue le 22 décembre 2026), `conso-tokens prices` ne les met pas à jour. Un
+- **Prix Gemini** : saisis à la main (page lue le 30 décembre 2026), `conso-tokens prices` ne les met pas à jour. Un
   modèle sans prix connu garde ses jetons, n'a pas de coût et est signalé.
 - **Compactages** : ils ont des jetons mais pas de modèle, donc pas de prix ; ils sont gardés à part, hors de tout
   total.

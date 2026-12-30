@@ -54,7 +54,8 @@ const EVOLUTION_MAX = 999; // en % ; au-delà, les deux montants parlent mieux
 // Évolution en % entier entre deux périodes ; null si l'un des totaux est inconnu, nul au départ ou incomplet
 function evolution(lignesAvant, lignes, champ) {
   const avant = sommer(lignesAvant, champ), total = sommer(lignes, champ);
-  // En jetons, une réponse sans prix compte ; une valeur manquante rend le total trop bas dans les deux unités
+  // En jetons, une réponse sans prix compte ; appelsIncomplets (compteur manquant ou écriture sans tarif) masque
+  // prudemment le % d'évolution dans les deux unités
   const incomplet = r => r[champ] === null || r.appelsIncomplets > 0 || (champ === 'cout' && r.appelsSansTarif > 0);
   if (!avant || total === null || [...lignesAvant, ...lignes].some(incomplet)) return null;
   const pct = Math.round((total / avant - 1) * 100);
