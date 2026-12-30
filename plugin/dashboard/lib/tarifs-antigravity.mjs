@@ -6,7 +6,7 @@ import { couts } from './tarifs.mjs';
 
 // Page officielle de Google, colonne « Paid Tier » standard : un seul prix quelle que soit la taille du contexte ;
 // la sortie y est facturée réflexion comprise
-export const SOURCE_GEMINI = { adresse: 'https://aistudio.google.com/docs/pricing', releveLe: '2026-12-22' };
+export const SOURCE_GEMINI = { adresse: 'https://aistudio.google.com/docs/pricing', releveLe: '2026-12-30' };
 // $ par million de jetons : [entrée, sortie, lecture du cache]. suppose : prix absent de la page, repris d'un modèle
 // voisin, signalé à chaque passage.
 export const GEMINI = {
@@ -32,10 +32,10 @@ function prixDe(modele, tarifs) {
     ? { nom, tarif: tarifs[nom], suppose: false } : null;
 }
 
-// Jetons d'écriture à facturer : 0 si elle est gratuite, null si elle n'est pas fournie ou si son prix est inconnu
+// Jetons d'écriture à facturer : 0 si gratuite ou nulle, null si non fournie ou de prix inconnu
 function ecritureFacturee({ ts, ecritureCache }, modele) {
   if (ecritureCache == null || modele.startsWith('claude-')) return ecritureCache;
-  if (Date.parse(ts) < ECRITURE_FACTUREE_DEPUIS) return 0;
+  if (ecritureCache === 0 || Date.parse(ts) < ECRITURE_FACTUREE_DEPUIS) return 0;
   return modele.startsWith('gemini-4-') ? ecritureCache : null;
 }
 
@@ -58,7 +58,7 @@ export function chiffrer(reponse, { tarifs, paliers }) {
   const siFourni = (compteur, cout) => (compteur == null ? null : cout);
   return {
     ...reponse, modele, sansTarif: false, suppose: prix.suppose,
-    cout: [entree, ecritureCache, lectureCache, sortie].every(v => v == null) ? null : calcules.cout,
+    cout: [entree, ecriture, lectureCache, sortie].every(v => v == null) ? null : calcules.cout,
     coutEntree: siFourni(entree, calcules.coutEntree), coutEcriture: siFourni(ecriture, calcules.coutEcriture),
     coutLecture: siFourni(lectureCache, calcules.coutLecture), coutSortie: siFourni(sortie, calcules.coutSortie),
   };

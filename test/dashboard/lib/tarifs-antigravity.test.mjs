@@ -1,7 +1,7 @@
 // Prix des réponses d'Antigravity : attendus calculés à la main, tarifs de Claude inventés pour le test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chiffrer, sansEffort, GEMINI } from '../../../plugin/dashboard/lib/tarifs-antigravity.mjs';
+import { chiffrer, sansEffort, GEMINI, SOURCE_GEMINI } from '../../../plugin/dashboard/lib/tarifs-antigravity.mjs';
 
 const TARIFS = {
   tarifs: { 'Opus 5.5': [4, 20, 0.2], 'Haiku 5.5': [0.1, 0.5, 0.01] },
@@ -14,7 +14,8 @@ const MILLION = {
 const chiffrerModele = (modele, champs = {}) => chiffrer({ ...MILLION, modele, ...champs }, TARIFS);
 const proche = (lu, attendu) => assert.ok(Math.abs(lu - attendu) < 1e-9, `${lu} ≠ ${attendu}`);
 
-test('prix Gemini de la page officielle, relevés le 22/12/2026', () => {
+test('prix Gemini de la page officielle, relevés le 30/12/2026', () => {
+  assert.equal(SOURCE_GEMINI.releveLe, '2026-12-30');
   proche(chiffrerModele('gemini-4-carbon-medium').cout, 24.20); // 4 + 0,20 + 20
   proche(chiffrerModele('gemini-4-neon-high').cout, 18.15); // 3 + 0,15 + 15
   proche(chiffrerModele('gemini-helium-low').cout, 9.075); // 1,50 + 0,075 + 7,50
@@ -69,11 +70,32 @@ test('compteur non fourni : son coût est null, le reste est compté ; aucun com
 });
 
 test('écriture du cache, si elle est fournie un jour : Claude tout de suite, Gemini 4 depuis le 12/01/2027', () => {
-  const ecriture = (modele, ts) => chiffrerModele(modele, { ts, ecritureCache: 1e6 }).coutEcriture;
+  const ecriture = (modele, ts, ecritureCache = 1e6) => chiffrerModele(modele, { ts, ecritureCache }).coutEcriture;
   proche(ecriture('claude-opus-5-5', '2026-12-20T10:00:00Z'), 5); // 1,25 × 4
   assert.equal(ecriture('gemini-4-carbon', '2027-01-11T23:59:59Z'), 0);
   proche(ecriture('gemini-4-carbon', '2027-01-12T00:00:00Z'), 5);
-  // Helium n'est pas cité par la page : gratuit avant cette date, prix inconnu ensuite
-  assert.equal(ecriture('gemini-helium', '2027-01-11T23:59:59Z'), 0);
+  // Helium n'est pas cité par la page : gratuit avant cette date, prix inconnu ensuite (hors 0 jeton écrit)
+  assert.equal(ecriture('gemini-helium', '2027-01-11T23:59:59Z', 5000), 0);
   assert.equal(ecriture('gemini-helium', '2027-02-01T00:00:00Z'), null);
+
+  const heliumPost = chiffrerModele('gemini-helium-high', {
+    ts: '2027-02-01T00:00:00Z', entree: 1000, lectureCache: 2000, sortie: 500, ecritureCache: 5000,
+  });
+  assert.equal(heliumPost.coutEcriture, null);
+  proche(heliumPost.cout, heliumPost.coutEntree + heliumPost.coutLecture + heliumPost.coutSortie);
+
+  // 0 jeton écrit coûte toujours 0 $, connu
+  const heliumZero = chiffrerModele('gemini-helium-high', {
+    ts: '2027-02-01T00:00:00Z', entree: 1000, lectureCache: 2000, sortie: 500, ecritureCache: 0,
+  });
+  assert.equal(heliumZero.coutEcriture, 0);
+
+  // Seule l'écriture sans tarif est fournie : coût total null (jamais 0), et les 4 parts à null
+  const heliumSeul = chiffrerModele('gemini-helium-high', {
+    ts: '2027-02-01T00:00:00Z', entree: null, lectureCache: null, sortie: null, ecritureCache: 5000,
+  });
+  assert.deepEqual(
+    [heliumSeul.cout, heliumSeul.coutEntree, heliumSeul.coutEcriture, heliumSeul.coutLecture, heliumSeul.coutSortie],
+    [null, null, null, null, null],
+  );
 });

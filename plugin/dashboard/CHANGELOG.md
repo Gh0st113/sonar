@@ -41,6 +41,9 @@ All notable changes to `conso-tokens` are listed here. The format follows
   `dashboard-date.js`) or another tab's tool settings (`cc-outils`, `cc-ouverture`) would switch the displayed tool.
 - `conso-tokens update` and `conso-tokens serve` no longer let an inherited `CONSO_TOKENS_ATTENTE_MS` override their
   lock wait.
+- Antigravity: from `2027-01-12`, non-zero `gemini-helium` cache writes (absent from Google's Gemini 4 cache-write
+  pricing) keep an unknown write cost (`null`, with total cost `null` if no other counter is provided), count as
+  incomplete replies, and emit a console warning during `aggregate` (zero-token writes still cost `$0`).
 
 ## [0.15.0] - 2026-12-26
 

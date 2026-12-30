@@ -15,6 +15,8 @@ export const TAILLES = [...TRANCHES, 'sansContexte'];
 // Champs de toute réponse : sans l'un d'eux, son coût est sous-estimé
 const ATTENDUS = ['entree', 'lectureCache', 'sortie'];
 const CONTEXTE = ['entree', 'ecritureCache', 'lectureCache'];
+// Réponse tarifée dont l'écriture du cache est fournie mais sans prix connu (ex. Helium dès le 12/01/2027)
+const ecritureSansTarif = r => r.sansTarif === false && r.ecritureCache != null && r.coutEcriture === null;
 
 // Somme où null veut dire « non fourni » : elle le reste tant qu'aucune valeur n'est connue (null + 5 vaudrait 5, mais
 // null + null vaudrait 0, donc « aucun jeton »)
@@ -42,7 +44,7 @@ function ajouter(cumul, reponse) {
   for (const champ of [...COMPTEURS, ...COUTS]) cumul[champ] = plus(cumul[champ], reponse[champ]);
   if (reponse.suppose) cumul.coutSuppose += reponse.cout ?? 0;
   if (reponse.sansTarif) cumul.appelsSansTarif++;
-  if (ATTENDUS.some(champ => reponse[champ] == null)) cumul.appelsIncomplets++;
+  if (ATTENDUS.some(champ => reponse[champ] == null) || ecritureSansTarif(reponse)) cumul.appelsIncomplets++;
 }
 
 function comparer(a, b) {
@@ -116,6 +118,7 @@ export function agregerAntigravity({
   const nomsDe = filtre => [...new Set(chiffrees.filter(filtre).map(r => r.modele))].sort();
   return {
     prix: SOURCE_GEMINI, sansTarif: nomsDe(r => r.sansTarif && r.modele !== null), supposes: nomsDe(r => r.suppose),
+    ecrituresSansTarif: chiffrees.filter(ecritureSansTarif).length,
     total, compactages: totalCompactages,
     jours: [...jours.values()], projets: [...projets.values()], modeles: [...modeles.values()],
     heures: [...heures.values()],

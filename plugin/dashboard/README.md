@@ -264,7 +264,8 @@ removes them at the next `update`; the archive stays.
 **The view**: the page opens on Claude Code the first time, then remembers your choice. Antigravity weeks are calendar
 weeks, since each of its quotas has its own reset. Clicking a model keeps only that one everywhere except in the
 folders, whose table does not know the model. "Data quality" says how much of the cost is at an assumed price, how many
-replies have no price or a missing counter, and what Antigravity does not provide.
+replies have no price or are incomplete (missing counter or unpriced cache write), and what Antigravity does not
+provide.
 
 **Weekly quotas**: at the top of this view, a gauge shows the official percentage of the Gemini quota, and a folded line
 the one of the Claude and GPT models. They come from the log of the [sonar](https://github.com/Gh0st113/sonar) plugin
@@ -280,11 +281,13 @@ What these costs cannot tell:
 - **Thinking tokens**: Google bills them as output, but nothing proves that the `output_tokens` of the transcripts
   include them. If they do not, the cost is underestimated.
 - **Cache writes** are not in the transcripts, so the cost is probably a little low for Claude models, and also for
-  Gemini 4 models from January 12, 2027, when Google starts billing them.
+  Gemini 4 models from January 12, 2027, when Google starts billing them. If cache writes are provided from that date,
+  a non-zero cache write on `gemini-helium` (not covered by Google's announcement) is counted as an incomplete reply
+  rather than `$0`.
 - **Assumed price**: `gemini-4-hydrogen-tiered` is not on Google's
   [pricing page](https://aistudio.google.com/docs/pricing); it takes the price of Hydrogen. `aggregate` says so, and the
   `coutSuppose` column holds that part of the cost.
-- **Gemini prices** are entered by hand (page read on December 22, 2026): `conso-tokens prices` does not update them.
+- **Gemini prices** are entered by hand (page read on December 30, 2026): `conso-tokens prices` does not update them.
   A model without a known price keeps its tokens, has no cost, and is reported.
 - **Compactions** carry tokens but no model, so no price: they are kept apart, outside every total.
 - **A quota shared between several people**: use by the others is in the percentage of the quota, but not in the costs.

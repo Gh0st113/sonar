@@ -610,3 +610,44 @@ test('agreger.mjs : CLAUDE_CONFIG_DIR lit les journaux là-bas mais garde le quo
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+test(
+  'agreger.mjs (#209) : écriture du cache Helium sans tarif dès le 12/01/2027 signalée et comptée incomplète',
+  () => {
+    const base = mkdtempSync(join(tmpdir(), 'conso-agr-helium-'));
+    try {
+      const maison = join(base, 'home');
+      const dataDir = join(base, 'conso');
+      const donnees = join(dataDir, 'data');
+      creerJournalMinimal(maison);
+      mkdirSync(dataDir);
+      writeFileSync(join(dataDir, 'config.local.json'), JSON.stringify({ antigravity: { enabled: true } }));
+      const f = join(
+        maison, '.gemini', 'antigravity', 'brain', 'c-helium', '.system_generated', 'logs', 'transcript.jsonl',
+      );
+      mkdirSync(dirname(f), { recursive: true });
+      ecrireFroid(f, etapeAntigravity(1, {
+        created_at: '2027-02-01T10:00:00Z',
+        model: 'gemini-helium-high',
+        input_tokens: 1000,
+        cache_read_tokens: 2000,
+        output_tokens: 500,
+        cache_creation_tokens: 5000,
+      }) + '\n');
+      const env = {
+        ...envIsole(maison, dataDir), APPDATA: maison, LOCALAPPDATA: maison, XDG_CONFIG_HOME: maison,
+      };
+      const r = spawnSync(process.execPath, [AGREGER], { env, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(
+        r.stdout,
+        /ATTENTION : Antigravity : 1 réponse\(s\) dont l'écriture du cache est sans tarif, coût sous-estimé/,
+      );
+      const agy = JSON.parse(readFileSync(join(donnees, 'donnees-antigravity.json'), 'utf8'));
+      assert.equal(agy.total.appelsIncomplets, 1);
+      assert.equal(agy.ecrituresSansTarif, 1);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  },
+);

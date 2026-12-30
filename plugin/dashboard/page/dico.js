@@ -224,7 +224,7 @@ export const DICO = {
   },
   'vue.q.sansTarif': { fr: 'Réponses sans tarif, coût inconnu', en: 'Replies without a price, cost unknown' },
   'vue.q.incomplets': {
-    fr: 'Réponses à compteur manquant, coût sous-estimé', en: 'Replies with a missing counter, cost underestimated',
+    fr: 'Réponses incomplètes, coût sous-estimé', en: 'Incomplete replies, cost underestimated',
   },
   'vue.q.sansDossier': { fr: 'Sessions sans dossier connu', en: 'Sessions without a known folder' },
   'vue.sousAgents': { fr: 'Sous-agents', en: 'Subagents' },
