@@ -1,4 +1,5 @@
 // Runs the bundled conso-tokens pipeline (plugin/dashboard/cli.mjs update) and opens dashboard.html in the browser.
+import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,6 +60,25 @@ async function runBundledUpdate(homeDir, env) {
     env: mergedEnv,
   });
   return parseDashboardPath(stdout, homeDir, mergedEnv.CONSO_TOKENS_DIR, path.sep);
+}
+
+/**
+ * Refreshes the dashboard data after an answer, detached and without opening the browser. `cli.mjs --auto` decides
+ * whether there is anything to do (dashboard opened in the last 7 days, last run at least 3 minutes old).
+ * @param {Object} [options] options
+ * @param {function} [options.start] process starter, injectable for tests
+ * @param {string} [options.nodeVersion] version of the Node.js running sonar, which also runs the update (for tests)
+ */
+export function refreshInBackground({ start = spawn, nodeVersion = process.versions.node } = {}) {
+  if (!(Number.parseInt(nodeVersion, 10) >= MIN_NODE_MAJOR)) return;
+  try {
+    const child = start(process.execPath, [CLI_PATH, 'update', '--sonar', '--auto'], {
+      detached: true, stdio: 'ignore', windowsHide: true,
+    });
+    // A failed start is reported by an event, which would stop the hook if nobody listened.
+    child.on('error', () => {});
+    child.unref();
+  } catch { /* never fail the host */ }
 }
 
 /**

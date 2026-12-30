@@ -28,7 +28,8 @@ node comparer-ccusage.mjs        # optional, clone only (not in `files`): per-da
 
 `agreger.mjs` options: `--logs <projects dir>` (repeatable, logs from another PC), `--output <file>`,
 `--quota-log <sonar quota-log.jsonl>` (old names `--journaux`, `--sortie`, `--journal-quota`), `--antigravity` (turns the
-source on if no choice is saved), `--full`. `cli.mjs update --sonar` is for the two sonar launchers only.
+source on if no choice is saved), `--full`. `cli.mjs update --sonar` is for the two sonar launchers only, and `--auto` for their
+background refresh (`sonar-refresh.json`, read and written by `cli.mjs` alone).
 
 `<data>` is `data/` (git-ignored; an existing `donnees/` is still used) or `dataDir` from `config.local.json`
 (git-ignored; template `config.exemple.json`), in this folder for a clone. For the installed npm package, and for every

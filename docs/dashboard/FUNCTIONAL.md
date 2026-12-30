@@ -336,6 +336,22 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
   `test/sonar/agy-dashboard.test.mjs` (forwards paths and keeps Antigravity enabled across Claude runs).
 - **Code**: `plugin/claude/dashboard.ts`, `plugin/antigravity/lib/dashboard.mjs`.
 
+### Page opened by sonar, kept up to date
+- **Need**: Keep the open `dashboard.html` current without a server, a command or a click.
+- **Rule**: After an answer, sonar starts `cli.mjs update --sonar --auto`. It runs only if sonar opened the dashboard in
+  the last 7 days (`--auto` is not an opening) and the last run is at least 3 minutes old; else it updates nothing. Exit
+  code `3` means "ask again later" (too soon, or data locked). A click waits up to 60 s for the lock. On return to the
+  tab or window, the page reads `dashboard-date.js` and reloads if it is newer. The Reload link always reloads.
+- **Settings**: `sonar-refresh.json` (data folder) keeps `openedAt`, `lastRunAt` and the paths given by each app, so that
+  one app never drops the readings of the other. Deleting it stops the refresh until the next opening.
+- **Not covered**: `--auto` never turns the Antigravity reading on: that takes an opening. With a folder, model or
+  search filter on, the page does not reload by itself (the filter would be lost). In Antigravity, the last answer can
+  be missing until the next one. Safari, macOS and Linux were not tried.
+- **How to check**: `test/dashboard/cli.test.mjs` (delays, paths, lock), `test/dashboard/age-page.test.mjs` (reload),
+  `test/claude/sonar.test.tsx` and `test/sonar/hook.test.mjs` (start after an answer).
+- **Code**: `plugin/dashboard/cli.mjs`, `plugin/dashboard/page/maj.js`, `plugin/claude/dashboard.ts`,
+  `plugin/antigravity/lib/dashboard.mjs`.
+
 ### `conso-tokens serve`
 - **Need**: Serve locally with active Refresh and "Read Antigravity" switch.
 - **Rule**: Binds `127.0.0.1` only (default `8421`, `--port`, `--no-open`, `--update-timeout`). Whitelists static

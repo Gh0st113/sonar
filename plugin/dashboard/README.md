@@ -23,7 +23,8 @@ You need [Node.js](https://nodejs.org) 22 or later.
 
 - **From Sonar** (Claude or Antigravity): type `/sonar dashboard` (or click **Dashboard** in the Sonar pane) — Sonar
   updates your archive, builds a self-contained `~/.conso-tokens/data/dashboard.html` and opens it in your browser,
-  with no `npm` command and no background server.
+  with no `npm` command and no background server. For 7 days after that, Sonar redoes the file after your answers (at
+  most every 3 minutes) and the open page reloads when you come back to its tab.
 - **Standalone / with simulated data**:
 
 ```bash
@@ -378,7 +379,7 @@ server, the **Refresh** card stays hidden automatically.
   resolves inside the sub-path).
 - **Minimal exposure**: expose **only** `export/`, **never** the parent folder (`data/` or `~/.conso-tokens/`)
   containing `donnees.json`, `archive-appels.json`, `donnees-antigravity.json`, `archive-antigravity.json`,
-  `readings.json`, `page-settings.json` and `config.local.json`.
+  `readings.json`, `page-settings.json`, `sonar-refresh.json` and `config.local.json`.
 - **Recommended hardening**: disable directory listing (`autoindex off` in nginx, no `browse` in Caddy), keep access
   private (LAN or authentication), and send:
   - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline';

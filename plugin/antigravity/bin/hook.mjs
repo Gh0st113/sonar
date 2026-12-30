@@ -2,8 +2,10 @@
 // Fast fail-open lifecycle hook for Antigravity (SessionStart, Stop: never on the per-tool critical path).
 // Records active session metadata (conversationId, transcriptPath, cwd, modelName) so the Sonar
 // Side Pane and CLI statusLine know where to read live cache & git status without spending any tokens.
+// After each turn, refreshes the dashboard opened in the last 7 days, in the background (cli.mjs --auto decides).
 // With quotaLog on, also appends the conversation's folder to sessions-index.jsonl for conso-tokens.
 import { appendSessionIndex, recordSession } from '../lib/conversations.mjs';
+import { refreshInBackground } from '../lib/dashboard.mjs';
 import { isMainModule, readStdin, setLockWait } from '../lib/io.mjs';
 import { detectHostLocale, getDataDir, loadUserConfig } from '../lib/store.mjs';
 import { measureInBackground } from '../lib/usage.mjs';
@@ -13,17 +15,19 @@ import { readConfig } from '../../core/config.mjs';
 const STOP_MIN_AGE_MS = 5_000;
 
 /**
- * Records the session metadata of a lifecycle hook payload and, only when quotaLog is on, starts a background quota
- * measurement on SessionStart and Stop. Fail-open: the entry point below swallows any error, the host is unaffected.
+ * Records the session metadata of a lifecycle hook payload, refreshes the dashboard in the background on Stop and, only
+ * when quotaLog is on, starts a background quota measurement on SessionStart and Stop. Fail-open: the entry point below
+ * swallows any error, the host is unaffected.
  * @param {Object} payload hook payload (conversationId, transcriptPath, cwd, workspacePaths, modelName, hookEventName)
  * @param {Object} [options] injectable options
  * @param {string} [options.dataDir] Sonar data folder
  * @param {number} [options.now] current time, in ms
  * @param {function} [options.measure] background measurement starter
+ * @param {function} [options.refresh] background dashboard refresh starter
  * @returns {Object} always {}, the hook answer
  */
 export function processHookPayload(payload, {
-  dataDir = getDataDir(), now = Date.now(), measure = measureInBackground,
+  dataDir = getDataDir(), now = Date.now(), measure = measureInBackground, refresh = refreshInBackground,
 } = {}) {
   if (!payload || typeof payload !== 'object') return {};
 
@@ -39,12 +43,16 @@ export function processHookPayload(payload, {
   }, dataDir);
 
   const cfg = readConfig(loadUserConfig(dataDir), detectHostLocale());
-  if (cfg.log === null) return {};
-  appendSessionIndex({ conversationId: payload.conversationId, cwd, transcriptPath: payload.transcriptPath }, dataDir, now);
+  if (cfg.log !== null) {
+    const { conversationId, transcriptPath } = payload;
+    appendSessionIndex({ conversationId, cwd, transcriptPath }, dataDir, now);
 
-  // Measure where the quota stands before a conversation and after each turn, without blocking the loop.
-  if (payload.hookEventName === 'SessionStart') measure(dataDir, now);
-  if (payload.hookEventName === 'Stop') measure(dataDir, now, STOP_MIN_AGE_MS);
+    // Measure where the quota stands before a conversation and after each turn, without blocking the loop.
+    if (payload.hookEventName === 'SessionStart') measure(dataDir, now);
+    if (payload.hookEventName === 'Stop') measure(dataDir, now, STOP_MIN_AGE_MS);
+  }
+  // Even without the quota log. After the index, which gives the dashboard the folder of the conversation.
+  if (payload.hookEventName === 'Stop') refresh();
 
   return {};
 }

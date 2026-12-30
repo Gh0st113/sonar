@@ -3,6 +3,7 @@ import {
   mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { HEURE_MS } from './temps.mjs';
 
 export const NOM_VERROU = '.agreger.lock';
@@ -11,6 +12,7 @@ export const DUREE_MAX_VERROU_MS = 2 * HEURE_MS;
 // Fenêtre de grâce pour ne pas prendre un fichier tout juste créé en `wx` (0 octet) pour un verrou corrompu
 export const DELAI_CORROMPU_MS = 5_000;
 const ESSAIS_MAX_VERROU = 5;
+const PAUSE_VERROU_MS = 100;
 
 let compteurTmp = 0;
 
@@ -166,8 +168,21 @@ export function acquerirVerrou(
   throw erreurVerrouOccupe(dossier, null);
 }
 
-export async function avecVerrou(dossier, fn, options) {
-  const liberer = acquerirVerrou(dossier, options);
+// attenteMs : patience si le verrou est pris (0 : échec immédiat). CONSO_TOKENS_ATTENTE_MS la donne aux étapes d'une
+// mise à jour demandée d'un clic dans sonar, qui peut tomber pendant celle de l'arrière-plan.
+export async function avecVerrou(
+  dossier, fn, { attenteMs = Number(process.env.CONSO_TOKENS_ATTENTE_MS) || 0, ...options } = {},
+) {
+  const limite = Date.now() + attenteMs;
+  let liberer;
+  while (!liberer) {
+    try {
+      liberer = acquerirVerrou(dossier, options);
+    } catch (e) {
+      if (e.code !== 'EVERROU' || Date.now() >= limite) throw e;
+      await pause(PAUSE_VERROU_MS);
+    }
+  }
   try {
     return await fn();
   } finally {

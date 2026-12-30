@@ -11,7 +11,8 @@ terminal, and **Antigravity** (Desktop and CLI). This folder is the plugin for b
 - **Banner** (off by default): `/sonar banner` adds one bar per limit and one for the cache, above the prompt.
 - **Details**: `/sonar` opens a pane with reset times, daily budget, cache, branch, cost, and a **Dashboard** button.
 - **Usage dashboard**: `/sonar dashboard` (or the **Dashboard** button) updates and opens the bundled self-contained
-  `conso-tokens` HTML dashboard in your browser (requires Node.js 22+, no npm and no background server).
+  `conso-tokens` HTML dashboard in your browser (requires Node.js 22+, no npm and no background server). For 7 days
+  after that, the page keeps itself up to date.
 
 It works with figures Claude Code already has on your computer: nothing is sent to the model. What it reads, runs and
 writes is described in [Data and privacy](#data-and-privacy).
@@ -39,7 +40,7 @@ stays on your computer.
   session's identifier and folder, and its git repository (root and remote address, to show its name).
 - **From the session's local transcript**: when a session opens, Sonar looks for that session's transcript,
   `<session id>.jsonl`, in the project folders of `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`), to know whether
-  its cache is still warm. During normal sessions, it opens no other transcript. The file is read in memory, and only the time, token
+  its cache is still warm. It opens no other transcript, except for the dashboard (see below). The file is read in memory, and only the time, token
   counts, model and cache lifetime of the last response are kept, never the text of the conversation.
 - **When that transcript is over 4 MiB, missing or unreadable**: Sonar reads the end of a big one with `tail`, where that
   exists. Otherwise, in Claude Desktop on Windows, it reads the app's own record of the session, a small file under
@@ -47,10 +48,10 @@ stays on your computer.
 - **From environment variables**: the system language, the home, Claude and local application data folders, and the
   account, organization and session identifiers Claude Desktop sets, which locate that record.
 - **Programs it runs**: `git status` in the session's folder, which may start the filters set in that repository, and `tail`
-  in the case above.
+  in the case above. After an answer, it also looks for Node.js (`node --version`) and starts the dashboard script (see below).
 - **What it keeps**, in the plugin's local storage: your banner and cache lifetime choices, and the last limits seen. When
   Claude Desktop gives the account identifier, it is kept with them, to tell apart the limits of two accounts.
-- **What it writes**: nothing outside that storage by default during normal sessions. With the `quotaLog` option on, it reads its own log,
+- **What it writes**: nothing outside that storage by default, except for the dashboard (see below). With the `quotaLog` option on, it reads its own log,
   `~/.claude/sonar/quota-log.jsonl`, and adds a line when a limit has changed: time, percentages and reset times only. Past
   3 MiB, the full file is kept beside the new one. `quotaLogPath` changes the location. Delete these files whenever you
   like.
@@ -61,8 +62,14 @@ stays on your computer.
   the quota log of Sonar's Antigravity plugin and, in that plugin's `config.json`, the location of this log — keeping only timestamps, models, folder names and token counters (never conversation text), writes aggregated tables, call
   archives and the self-contained `dashboard.html` under `~/.conso-tokens` (or `$CONSO_TOKENS_DIR`), and opens
   `dashboard.html` in your default browser (`rundll32`, `open` or `xdg-open`). It makes no network request.
+- **For 7 days after you open the dashboard**, from either app: when an answer ends, Sonar runs the same script again in
+  the background (`update --sonar --auto`), at most every 3 minutes, without opening the browser: same reads, same files,
+  no network request. The page reads the date in `dashboard-date.js`, beside it, when you come back to it, and
+  reloads if the figures are newer. `sonar-refresh.json`, in the same folder, keeps the time of the last opening and of
+  the last run, and the folders and log locations given by each app. Without an opening in the last 7 days, the script
+  starts, sees that there is nothing to do and stops: it reads no transcript and updates nothing.
 
-Without `cache` in the `segments` option, neither the session transcript nor the record is read at session startup (only an explicit `/sonar dashboard` run reads transcripts).
+Without `cache` in the `segments` option, neither the session transcript nor the record is read at session startup (only the dashboard runs described above read transcripts).
 
 ## Antigravity
 
@@ -100,7 +107,7 @@ command, which may go online.
   model, limits, cost, identifiers), and Sonar's own files.
 - **Programs it runs**: `git` (`status`, the root and the remote address, to show the repository's name; the address is not
   kept; `status` may start the filters set in the repository) and `agy usage --json`. Antigravity starts Sonar's own scripts with Node.js; with the quota log on, they start one
-  more in the background to measure the limits. These programs inherit your environment variables; for
+  more in the background to measure the limits. At the end of a turn, they also start the dashboard script (see below). These programs inherit your environment variables; for
   `agy usage`, Sonar turns the automatic update of `agy` off.
 - **From environment variables**: the system language, colour preference, home and local application data folders, and
   `SONAR_DATA_DIR` and `SONAR_AGY_BIN` if you set them.
@@ -115,6 +122,9 @@ command, which may go online.
   and token counts only, never conversation text), writes aggregated tables, archives and `dashboard.html` under
   `~/.conso-tokens` (or `$CONSO_TOKENS_DIR`), and opens `dashboard.html` in your default browser (`rundll32`, `open` or
   `xdg-open`), with no network request.
+- **For 7 days after you open the dashboard**, from either app: at the end of each turn, Sonar runs the same script again
+  in the background (`update --sonar --auto`), at most every 3 minutes, as described for Claude above. The last answer of
+  a conversation can be missing until the next one: click **Dashboard** for exact figures.
 
 ### Commands
 

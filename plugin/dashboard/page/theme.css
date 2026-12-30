@@ -640,6 +640,7 @@ html, body {
 }
 .cc .cc-age-ancien { color: var(--color-warn); font-weight: 600; }
 .cc-age-ancien i { background: var(--color-warn); }
+.cc-age + a { color: var(--cc-accent); }
 
 .cc-topbar-ctrl {
   display: flex;

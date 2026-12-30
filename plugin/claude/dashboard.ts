@@ -16,8 +16,21 @@ const MIN_NODE_MAJOR = 22
 /** Maximum time (ms) allowed for the OS browser opener command. */
 const OPEN_TIMEOUT_MS = 5_000
 
+/** Shortest time (ms) between two background refreshes: the one `cli.mjs --auto` applies for both apps. */
+const AUTO_INTERVAL_MS = 180_000
+/** Shortest time (ms) before asking again after AUTO_LATER. */
+const AUTO_RETRY_MS = 60_000
+/** Exit code of `cli.mjs --auto` when it must be asked again later (last run too recent, or another one in progress). */
+const AUTO_LATER = 3
+
 /** In-flight dashboard generation promise, shared across concurrent triggers. */
 let activeRun: Promise<DashboardResult> | null = null
+/** True while an answer is not yet known to be in the dashboard. */
+let autoPending = false
+/** Time (ms) before which no background refresh is started. */
+let nextAutoAt = 0
+/** Node.js found for the background refreshes, kept once found: probing it after every answer would be wasteful. */
+let autoNode: string | undefined
 
 /**
  * Converts a file URL into a local filesystem path without Node built-ins.
@@ -240,4 +253,32 @@ export function openDashboard($: EngineInterface): Promise<DashboardResult> {
   })
   activeRun = p
   return p
+}
+
+/**
+ * Refreshes the dashboard data in the background, without opening the browser nor reporting anything.
+ * @remarks
+ * Called after each answer, then by the one-minute timer: an answer given too soon after a refresh is caught up later.
+ * `cli.mjs --auto` decides whether there is anything to do (dashboard opened in the last 7 days, last run at least
+ * 3 minutes old, whichever app made it).
+ * @param $ engine interface
+ * @param answered true when an answer has just ended
+ */
+export async function refreshDashboard($: EngineInterface, answered = false): Promise<void> {
+  if (answered) autoPending = true
+  if (!autoPending) return
+  const now = await $.clock.now()
+  if (!autoPending || activeRun || now < nextAutoAt) return
+  // Set in the same step as the check: concurrent calls never start it twice.
+  nextAutoAt = now + AUTO_INTERVAL_MS
+  autoPending = false
+  const cliPath = await resolveDashboardCli($)
+  if (!cliPath) return
+  autoNode ??= await findNode($, await homeFolder($), await detectWindows($, cliPath))
+  if (!autoNode) return
+  const args = [cliPath, 'update', '--sonar', '--auto']
+  const res = await orUndefined(() => $.process.run([autoNode!, ...args], { timeoutMs: UPDATE_TIMEOUT_MS }))
+  if (res?.exitCode !== AUTO_LATER) return
+  autoPending = true
+  nextAutoAt = now + AUTO_RETRY_MS
 }

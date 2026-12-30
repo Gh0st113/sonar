@@ -9,7 +9,7 @@ import {
 } from './donnees.js';
 import { etat, ctx, formateurCache, ecrireStockage, lireStockage } from './contexte.js';
 import { marquerAbsence } from './graphiques-socle.js';
-import { monterCarteMaj } from './maj.js';
+import { brancherRechargement, monterCarteMaj } from './maj.js';
 import {
   detailAbsentAntigravity, ecrireOutils, outilsAffiches, sourceAffichable, sourceLisible, sourcesPresentes,
   vueAntigravity,
@@ -971,6 +971,7 @@ function demarrer() {
   brancherRedimensionnement();
   brancherScrollspy();
   brancherHorloge();
+  brancherRechargement({ etat });
   chargerDonnees({ rechargement: false });
 }
 

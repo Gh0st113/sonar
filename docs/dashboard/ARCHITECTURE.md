@@ -9,6 +9,14 @@ from `plugin/dashboard/`; the tests are in `test/dashboard/`.
 
 `exporter.mjs` turns `donnees.json` into the dashboard tables: off-PC usage detection (`HORS`), slopes, weekly caps,
 reset segments, plan-change weeks. It writes them to `export/`, and all together in `dashboard.html` (`lib/bundle.mjs`).
+Last, it writes `dashboard-date.js`, one line with the date of the figures (`genereLe`), read by an open `dashboard.html`.
+
+## Pipeline: background refresh
+
+Static page, background regeneration: no server. After an answer, `plugin/claude/dashboard.ts` (`refreshDashboard`) or
+`plugin/antigravity/lib/dashboard.mjs` (`refreshInBackground`) starts `cli.mjs update --sonar --auto`. `cli.mjs`
+(`preparerSonar`) alone decides, under the data lock, from `sonar-refresh.json`; it is the only reader and writer of that
+file. `CONSO_TOKENS_ATTENTE_MS`, set by `cli.mjs` for a click, makes `agreger` and `exporter` wait for the lock.
 
 ## Pipeline: the dashboard page
 
@@ -244,7 +252,9 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `c
     the two scatter plots.
   - `graphiques-vue.js`: the drawings of the shared blocks (`DESSINS_VUE`), on top of `graphiques-socle.js`. What a
     tooltip shows is also in a CSV file. In anonymous mode, a folder used in both tools keeps its Claude number.
-  - `maj.js`: sidebar Refresh card controller (`POST /api/update`, progress bar, status and controls summary).
+  - `maj.js`: sidebar Refresh card controller (`POST /api/update`, progress bar, status and controls summary), and, in
+    `dashboard.html` only, the Reload link and the reload on return to the tab (`brancherRechargement`). The date comes
+    from a `<script>` tag because browsers block `fetch` over `file://`.
   - `reglages-page.js`: tool selector and "Tools shown" (`synchroniserOutils`: one element per tool, never recreated nor
     moved while it has the focus) and Settings menu (open, close, position, and its place in the DOM, which changes at 960 px so that
     Tab follows the screen), theme (`auto` = no `cc-theme` key, so the system decides) and version, read from the `conso-version` meta that the local server injects. Browser choices only: it never

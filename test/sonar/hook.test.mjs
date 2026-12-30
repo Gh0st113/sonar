@@ -18,7 +18,7 @@ test('hook.mjs: records session metadata and fails open on invalid payloads', as
       cwd: '/tmp/my-repo',
       modelName: 'gemini-4-neon-xhigh',
       hookEventName: 'SessionStart',
-    }, { dataDir: dir, homeDir: dir, now: T0, measure: () => assert.fail('quotaLog is off') });
+    }, { dataDir: dir, homeDir: dir, now: T0, measure: () => assert.fail('quotaLog is off'), refresh: () => assert.fail('no answer yet') });
     assert.deepEqual(res, {});
     const sessions = loadSessions(dir);
     assert.equal(sessions.length, 1);
@@ -39,7 +39,7 @@ test('hook.mjs: with quotaLog on, appends sessions-index.jsonl once per conversa
     const transcriptPath = path.join(dir, '.gemini', 'antigravity-cli', 'brain', 'conv-2', 'transcript.jsonl');
     const hook = (event, cwd, now) => processHookPayload(
       { conversationId: 'conv-2', transcriptPath, cwd, hookEventName: event },
-      { dataDir: dir, homeDir: dir, now, measure: (...a) => measured.push(a) },
+      { dataDir: dir, homeDir: dir, now, measure: (...a) => measured.push(a), refresh: () => {} },
     );
     hook('SessionStart', '/tmp/repo-a', T0);
     hook('Stop', '/tmp/repo-a', T0 + 60_000);
@@ -68,5 +68,19 @@ test('status line: the hook no longer creates the legacy root path', async () =>
     // claude.ai refuses a plugin with a bin/ at its root: a checkout must not get one.
     assert.equal(fs.existsSync(path.join(REPO_ROOT, 'plugin/bin')), false);
     assert.equal(fs.existsSync(path.join(installed, 'bin')), false);
+  });
+});
+
+test('hook.mjs: the end of a turn refreshes the dashboard, even with quotaLog off', async () => {
+  await withTempDir((dir) => {
+    let refreshed = 0;
+    const hook = (hookEventName) => processHookPayload(
+      { conversationId: 'conv-3', cwd: '/tmp/repo', hookEventName },
+      { dataDir: dir, now: T0, measure: () => assert.fail('quotaLog is off'), refresh: () => { refreshed++; } },
+    );
+    hook('SessionStart');
+    assert.equal(refreshed, 0);
+    hook('Stop');
+    assert.equal(refreshed, 1);
   });
 });

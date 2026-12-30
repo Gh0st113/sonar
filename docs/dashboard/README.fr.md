@@ -23,7 +23,8 @@ Il faut [Node.js](https://nodejs.org) 22 ou plus récent.
 
 - **Depuis Sonar** (Claude ou Antigravity) : tapez `/sonar tableau` (ou cliquez sur **Tableau de bord** dans le panneau
   Sonar) — Sonar met à jour l'archive, génère `~/.conso-tokens/data/dashboard.html` autonome et l'ouvre dans votre
-  navigateur, sans `npm` ni serveur en arrière-plan.
+  navigateur, sans `npm` ni serveur en arrière-plan. Pendant les 7 jours qui suivent, Sonar refait le fichier après vos
+  réponses (au plus toutes les 3 minutes) et la page ouverte se recharge quand vous revenez sur son onglet.
 - **En autonome / avec des données simulées** :
 
 ```bash
@@ -390,7 +391,7 @@ clone). Sans le serveur Node local, la carte **Actualiser** reste masquée autom
   `./export/_tables.json`).
 - **Exposition minimale** : exposez **uniquement** `export/`, **jamais** le dossier parent (`data/` ou
   `~/.conso-tokens/`) qui contient `donnees.json`, `archive-appels.json`, `donnees-antigravity.json`,
-  `archive-antigravity.json`, `readings.json`, `page-settings.json` et `config.local.json`.
+  `archive-antigravity.json`, `readings.json`, `page-settings.json`, `sonar-refresh.json` et `config.local.json`.
 - **Durcissement recommandé** : désactivez le listing (`autoindex off` sous nginx, sans `browse` sous Caddy), gardez
   l'accès privé (LAN ou authentification), et envoyez :
   - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline';

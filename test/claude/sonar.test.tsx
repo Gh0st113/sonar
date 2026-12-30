@@ -77,6 +77,8 @@ function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo';
       if (opts.tail === undefined) throw new Error('tail not found')
       return { value: { exitCode: 0, stdout: opts.tail, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
+    // The dashboard refresh after an answer looks for Node.js: not found unless `onProcess` provides it.
+    if (e.argv[0] !== 'git') throw new Error(`${e.argv[0]} not found`)
     gitRuns++
     if (opts.gitSlow) await new Promise(r => setTimeout(r, 20))
     if (opts.git === 'failing' || gitBroken) throw new Error('git not found')
@@ -1399,4 +1401,70 @@ test('/sonar dashboard: nvm fallback (>=22), CLAUDE_CONFIG_DIR + --antigravity f
     '/Users/alice/.claude-alt/projects',
     '--antigravity',
   ])
+})
+
+test('dashboard refresh: after an answer, at most every 3 minutes, and caught up by the timer; browser never opened', FR, async ($, on) => {
+  const updates: string[][] = []
+  let probes = 0
+  let opened = 0
+  let exitCode = 0
+  const clock = mockEngine(on, {
+    git: 'no-repo',
+    onProcess: (argv) => {
+      if (argv[0] === 'open' || argv[0] === 'xdg-open') opened++
+      if (argv[0] !== 'node') return undefined
+      if (argv[1] === '--version') {
+        probes++
+        return { exitCode: 0, stdout: 'v22.11.0\n', stderr: '' }
+      }
+      updates.push(argv)
+      return { exitCode, stdout: 'dashboard -> /Users/alice/.conso-tokens/data/dashboard.html\n', stderr: '' }
+    },
+  })
+  on('env.get', (_, e) => ({ value: ({ CLAUDE_PLUGIN_ROOT: '/plugins/sonar', HOME: '/Users/alice' } as Record<string, string>)[e.name] }))
+  await startSession($)
+  const answer = async (agentId?: string) => {
+    await $.turn.complete({ turnId: 't', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false, agentId } as never)
+    await clock.advance(1_000)
+  }
+
+  // Without an answer the timer starts nothing; a sub-agent's end does not count.
+  await clock.advance(60_000)
+  await answer('sub')
+  expect(updates).toEqual([])
+
+  await answer()
+  expect(updates).toEqual([['node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto']])
+
+  // Two answers during the wait: one refresh, from the timer, once the 3 minutes are over.
+  await answer()
+  await answer()
+  await clock.advance(60_000)
+  expect(updates).toHaveLength(1)
+  await clock.advance(180_000)
+  expect(updates).toHaveLength(2)
+  await clock.advance(600_000)
+  expect(updates).toHaveLength(2)
+
+  // Code 3 (the other app has just refreshed): asked again a minute later, until it is accepted.
+  exitCode = 3
+  await answer()
+  await answer()
+  expect(updates).toHaveLength(3)
+  await clock.advance(119_000)
+  expect(updates).toHaveLength(4)
+  exitCode = 0
+  await clock.advance(120_000)
+  expect(updates).toHaveLength(5)
+  await clock.advance(600_000)
+  expect(updates).toHaveLength(5)
+
+  // Any other failure is not retried before the next answer.
+  exitCode = 1
+  await answer()
+  await clock.advance(600_000)
+  expect(updates).toHaveLength(6)
+
+  expect(probes).toBe(1)
+  expect(opened).toBe(0)
 })
