@@ -44,6 +44,10 @@ All notable changes to `conso-tokens` are listed here. The format follows
 - Antigravity: from `2027-01-12`, non-zero `gemini-helium` cache writes (absent from Google's Gemini 4 cache-write
   pricing) keep an unknown write cost (`null`, with total cost `null` if no other counter is provided), count as
   incomplete replies, and emit a console warning during `aggregate` (zero-token writes still cost `$0`).
+- Local server: switching "Read Antigravity" restores the previous `page-settings.json` state (deleting it if it was
+  absent or damaged) if the update fails before `export` (`aggregate` failure, `409` busy, or unexpected error), and
+  keeps the new choice if `export` fails after `aggregate` succeeded; `exporter.mjs` ignores already-removed
+  Antigravity table files when cleaning up.
 
 ## [0.15.0] - 2026-12-26
 

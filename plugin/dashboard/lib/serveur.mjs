@@ -358,7 +358,7 @@ function envoyerJson(res, statut, valeur, extra = {}) {
   res.end(JSON.stringify(valeur));
 }
 
-// `reglages` : { lire, ecrire } de l'interrupteur « Lire Antigravity », absent en démo
+// `reglages` : { lire, ecrire, garder? } de l'interrupteur « Lire Antigravity », absent en démo
 export function creerServeur({ dossierPage, dossierDonnees, executerMaj, reglages = null, port = PORT_DEFAUT }) {
   const racinePage = resolve(dossierPage);
   const dossierExport = resolve(dossierDonnees, 'export');
@@ -427,21 +427,31 @@ export function creerServeur({ dossierPage, dossierDonnees, executerMaj, reglage
     }
   }
 
-  // Rend un refus, ou null une fois le choix écrit. Le verrou de config.local.json est vérifié ici aussi : un onglet
-  // ouvert avant l'ajout de la clé enverrait sinon un choix caché, qui se réveillerait le jour où elle est retirée.
+  // Rend { refus } ou { restaurer } une fois le choix écrit. Le verrou de config.local.json est vérifié ici aussi : un
+  // onglet ouvert avant l'ajout de la clé enverrait sinon un choix caché, qui se réveillerait le jour où elle est
+  // retirée.
   function enregistrerChoix(valeur) {
-    if (!reglages) return { statut: 400, message: 'Lecture d’Antigravity non réglable sur ce serveur' };
+    if (!reglages) return { refus: { statut: 400, message: 'Lecture d’Antigravity non réglable sur ce serveur' } };
     const etat = reglages.lire();
-    if (etat.active === null) return { statut: 403, message: 'config.local.json est illisible : le corriger d’abord' };
+    if (etat.active === null) {
+      return { refus: { statut: 403, message: 'config.local.json est illisible : le corriger d’abord' } };
+    }
     if (etat.verrouille) {
-      return { statut: 403, message: 'Lecture d’Antigravity fixée par la clé antigravity de config.local.json' };
+      return {
+        refus: { statut: 403, message: 'Lecture d’Antigravity fixée par la clé antigravity de config.local.json' },
+      };
     }
     let choix;
     try { choix = lireAntigravity(valeur); }
-    catch (e) { return { statut: 400, message: `antigravity ${e.message}` }; }
-    try { reglages.ecrire(choix.active); }
-    catch (e) { return { statut: 500, message: `Choix impossible à enregistrer (${e.code ?? e.message})` }; }
-    return null;
+    catch (e) { return { refus: { statut: 400, message: `antigravity ${e.message}` } }; }
+    let restaurer;
+    try {
+      restaurer = reglages.garder ? reglages.garder() : () => reglages.ecrire(etat.active);
+      reglages.ecrire(choix.active);
+    } catch (e) {
+      return { refus: { statut: 500, message: `Choix impossible à enregistrer (${e.code ?? e.message})` } };
+    }
+    return { restaurer };
   }
 
   async function traiterMaj(req, res) {
@@ -480,14 +490,22 @@ export function creerServeur({ dossierPage, dossierDonnees, executerMaj, reglage
     let libererMaj;
     majEnCours = new Promise(r => { libererMaj = r; });
     const debut = Date.now();
+    let restaurerChoix = null;
     try {
       // Sous le verrou : la source ne doit pas s'allumer entre agreger et exporter
-      const refusChoix = choix === undefined ? null : enregistrerChoix(choix);
-      if (refusChoix) return repondre(refusChoix.statut, { ok: false, message: refusChoix.message });
+      if (choix !== undefined) {
+        const enreg = enregistrerChoix(choix);
+        if (enreg.refus) return repondre(enreg.refus.statut, { ok: false, message: enreg.refus.message });
+        restaurerChoix = enreg.restaurer;
+      }
       if (lecturesEnCours > 0) await new Promise(r => attenteLectures.push(r));
       const resultat = await executerMaj({ signal: arretCtrl.signal });
       generation++;
       if (!resultat?.ok) {
+        // Si aggregate a déjà créé ou supprimé donnees-antigravity.json, garder le nouveau choix ; sinon restaurer
+        if (resultat?.etape !== 'export') {
+          try { restaurerChoix?.(); } catch { /* la réponse redonne l'état réel sur disque */ }
+        }
         const statut = resultat?.erreur === 'occupe' ? 409 : 500;
         return repondre(statut, {
           ok: false,
@@ -505,6 +523,7 @@ export function creerServeur({ dossierPage, dossierDonnees, executerMaj, reglage
       });
     } catch (e) {
       generation++;
+      try { restaurerChoix?.(); } catch { /* la réponse redonne l'état réel sur disque */ }
       return repondre(500, { ok: false, etape: 'update', message: e?.message || 'Erreur interne' });
     } finally {
       majEnCours = null;

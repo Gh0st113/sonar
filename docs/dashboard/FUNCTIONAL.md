@@ -188,11 +188,16 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 ### "Read Antigravity" switch
 - **Need**: Turn `~/.gemini` reading on/off from the page without editing `config.local.json`.
 - **Rule**: Local server only (absent in demo/static). Writes `page-settings.json` via `POST /api/update`;
-  `config.local.json`'s `antigravity` key locks it (`403`). Turning off confirms (focus on Cancel), keeps
+  `config.local.json`'s `antigravity` key locks it (`403`). If the update fails before `export` (`aggregate` failure,
+  `409` busy, or thrown error), `page-settings.json` is restored to its prior state (deleted if absent or damaged,
+  never writing a damaged file back); if `export` fails after `aggregate` succeeded, the new choice is kept so
+  `page-settings.json` matches the data folder. Turning off confirms (focus on Cancel), keeps
   `archive-antigravity.json`, and blocks during updates or when Claude has no data.
 - **How to check**: `test/dashboard/lecture-antigravity-page.test.mjs` (states, Cancel focus, lock, single tool);
-  `test/dashboard/lib/serveur-lecture.test.mjs` (`403` lock, server-returned state).
-- **Code**: `plugin/dashboard/lib/choix-page.mjs`, `plugin/dashboard/page/lecture-antigravity.js`.
+  `test/dashboard/lib/choix-page.test.mjs` (`garderChoixPage` restore cases);
+  `test/dashboard/lib/serveur-lecture.test.mjs` (`403` lock, rollback on pre-export failure, kept on export failure).
+- **Code**: `plugin/dashboard/lib/choix-page.mjs`, `plugin/dashboard/lib/serveur.mjs`,
+  `plugin/dashboard/page/lecture-antigravity.js`.
 
 ## Page frame
 
@@ -404,5 +409,3 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
   https://github.com/Gh0st113/conso-tokens/issues/208
 - Claude `assistant` lines lacking `message.id`, `requestId` and `uuid` share key `'undefined'`:
   https://github.com/Gh0st113/conso-tokens/issues/210
-- The Antigravity switch saves `page-settings.json` before the update runs and leaves it on if the update fails
-  (`exporter.mjs` now runs under `avecVerrou`): https://github.com/Gh0st113/conso-tokens/issues/211

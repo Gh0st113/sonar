@@ -173,7 +173,7 @@ async function main(argv) {
       // Source éteinte depuis : ses anciennes tables ne doivent plus être servies (retirées après le manifeste)
       for (const f of readdirSync(sortie)) {
         if (f.endsWith(`${SUFFIXE}.json`) && !Object.hasOwn(toutes, f.slice(0, -'.json'.length))) {
-          rmSync(join(sortie, f));
+          rmSync(join(sortie, f), { force: true });
         }
       }
       ecrireAtomique(fichierHtml, htmlAutonome);
