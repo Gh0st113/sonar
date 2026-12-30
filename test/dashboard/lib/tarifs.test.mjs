@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { chargerTarifs, couts, INTEGRES, PALIERS_INTEGRES } from '../../../plugin/dashboard/lib/tarifs.mjs';
+import {
+  chargerTarifs, couts, INTEGRES, PALIERS_INTEGRES, tarifValide, palierValide,
+} from '../../../plugin/dashboard/lib/tarifs.mjs';
 
 const TARIFS_RACINE = new URL('../../../plugin/dashboard/tarifs.json', import.meta.url);
 
@@ -69,5 +71,32 @@ test('Opus 5.6 et Sonnet 5.6 (#131) : présents dans tarifs.json et INTEGRES, h�
     assert.equal(Math.round(unMillionPartout('Sonnet 5.6').cout * 100), 1860);
   } finally {
     rmSync(dossier, { recursive: true, force: true });
+  }
+});
+
+test('tarifValide et palierValide : valident la forme et les bornes numériques', () => {
+  assert.equal(tarifValide([0, 0, 0]), true);
+  assert.equal(tarifValide([0.1, 0.5, 0.01]), true);
+  for (const mauvais of [
+    null, undefined, {}, '1,2,3', [], [1, 2], [1, 2, 3, 4],
+    [-0.1, 1, 1], [1, NaN, 1], [1, Infinity, 1], [1, '2', 3],
+  ]) {
+    assert.equal(tarifValide(mauvais), false, `tarif=${JSON.stringify(mauvais)}`);
+  }
+
+  assert.equal(palierValide({ seuil: 100000, tarif: [0.5, 2.5, 0.05] }), true);
+  assert.equal(palierValide({ seuil: 1, tarif: [0, 0, 0] }), true);
+  for (const mauvais of [
+    null, undefined, [], 'palier', {},
+    { seuil: 0, tarif: [0.5, 2.5, 0.05] },
+    { seuil: -100, tarif: [0.5, 2.5, 0.05] },
+    { seuil: NaN, tarif: [0.5, 2.5, 0.05] },
+    { seuil: Infinity, tarif: [0.5, 2.5, 0.05] },
+    { seuil: '100000', tarif: [0.5, 2.5, 0.05] },
+    { seuil: 100000, tarif: [0.5, 2.5] },
+    { seuil: 100000, tarif: null },
+    { seuil: 100000 },
+  ]) {
+    assert.equal(palierValide(mauvais), false, `palier=${JSON.stringify(mauvais)}`);
   }
 });

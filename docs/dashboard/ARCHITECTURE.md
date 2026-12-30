@@ -71,7 +71,7 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `c
   `Europe/Paris`).
 - `temps.mjs`: durations (`JOUR_MS`, `SEMAINE_MS`…), `jourParis`, `parisVersUtc`, `dateHeureParisVersUtc`
   (parameterized by `fuseau = 'Europe/Paris'`). Use it instead of writing `864e5` or a new date formatter.
-- `tarifs.mjs`: built-in prices, `chargerTarifs` (reads `tarifs.json`), `couts(appel)`.
+- `tarifs.mjs`: built-in prices, `tarifValide`, `palierValide`, `chargerTarifs` (reads `tarifs.json`), `couts(appel)`.
 - `tarifs-antigravity.mjs` is pure: the Gemini prices (`GEMINI`, entered by hand with their source and date in
   `SOURCE_GEMINI`; `suppose: true` marks a price that is not on Google's page) and `chiffrer(answer, { tarifs, paliers
   })`, which returns a copy with the model without its effort suffix (`sansEffort`), its costs, `sansTarif` and

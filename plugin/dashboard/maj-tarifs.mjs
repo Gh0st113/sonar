@@ -10,6 +10,9 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { choisirBase, racineSonar, refusDansDepot } from './lib/reglages.mjs';
 import { ecrireAtomique, relatifReel } from './lib/fichiers.mjs';
+import { tarifValide, palierValide } from './lib/tarifs.mjs';
+
+const estObjet = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 const AIDE = `Usage : conso-tokens prices [--page <fichier>]
 
@@ -123,13 +126,26 @@ export async function majTarifs({
   const sortie = join(dossier, 'tarifs.json');
   const texte = page ? lirePageLocale(page) : await telechargerPage(url, { delaiMs, recuperer });
   const { tarifs, paliers } = lireTarifs(texte);
-  // Modèle retiré de la page : son ancien tarif est GARDÉ (sinon son historique tomberait à 0 $), et signalé
-  let avant = {};
-  for (const f of [sortie, livre].filter(Boolean)) {
-    try { avant = JSON.parse(readFileSync(f, 'utf8')).tarifs ?? {}; break; } catch {}
+  // Modèle retiré de la page : tarif de base et palier sont gardés (sinon son historique tomberait à 0 $ ou au tarif
+  // bas), depuis le même ancien fichier pour ne pas mélanger tarifs de sortie et paliers du fichier livré.
+  let avantTarifs = {};
+  let avantPaliers = {};
+  for (const f of [...new Set([sortie, livre].filter(Boolean))]) {
+    try {
+      const lu = JSON.parse(readFileSync(f, 'utf8'));
+      if (!estObjet(lu)) continue;
+      avantTarifs = estObjet(lu.tarifs) ? lu.tarifs : {};
+      avantPaliers = estObjet(lu.paliers) ? lu.paliers : {};
+      break;
+    } catch {}
   }
-  const partis = Object.keys(avant).filter(m => !tarifs[m]);
-  for (const m of partis) tarifs[m] = avant[m];
+  const partis = Object.keys(avantTarifs).filter(m => !tarifs[m] && tarifValide(avantTarifs[m]));
+  for (const m of partis) {
+    tarifs[m] = [...avantTarifs[m]];
+    if (palierValide(avantPaliers[m])) {
+      paliers[m] = { seuil: avantPaliers[m].seuil, tarif: [...avantPaliers[m].tarif] };
+    }
+  }
   mkdirSync(dossier, { recursive: true });
   const contenu = JSON.stringify({ source: url, luLe: new Date().toISOString(), tarifs, paliers }, null, 1);
   ecrireAtomique(sortie, contenu);

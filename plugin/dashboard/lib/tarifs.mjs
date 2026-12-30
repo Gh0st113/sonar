@@ -15,9 +15,11 @@ export const INTEGRES = {
 // tarif haut, même la partie lue du cache (chaque requête est tarifée seule)
 export const PALIERS_INTEGRES = { 'Haiku 5.5': { seuil: 100000, tarif: [0.50, 2.50, 0.05] } };
 
-// Entrée valide = 3 nombres finis ≥ 0
-const tarifValide = t => Array.isArray(t) && t.length === 3 && t.every(v => Number.isFinite(v) && v >= 0);
 const estObjet = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+// Entrée valide = 3 nombres finis ≥ 0
+export const tarifValide = t => Array.isArray(t) && t.length === 3 && t.every(v => Number.isFinite(v) && v >= 0);
+// Palier valide = seuil fini > 0 et tarif valide
+export const palierValide = p => estObjet(p) && Number.isFinite(p.seuil) && p.seuil > 0 && tarifValide(p.tarif);
 
 // Premier fichier lisible de la liste, fusionné avec les tarifs intégrés. Une entrée invalide est ignorée (le tarif
 // intégré reste) et signalée.
@@ -59,7 +61,7 @@ export function chargerTarifs(fichiers) {
   }
   const paliersFichier = estObjet(fichier.paliers) ? fichier.paliers : {};
   for (const [modele, p] of Object.entries(paliersFichier)) {
-    if (estObjet(p) && Number.isFinite(p.seuil) && p.seuil > 0 && tarifValide(p.tarif)) paliers[modele] = p;
+    if (palierValide(p)) paliers[modele] = p;
     else console.log(`ATTENTION : tarifs.json, palier invalide pour ${modele} : ignoré`);
   }
   return { tarifs, paliers };
