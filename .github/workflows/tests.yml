@@ -1,4 +1,4 @@
-# Tests de sonar : node (Linux et Windows), logique du mod et plugin Antigravity ; mod dans Claude Code (Linux).
+# Tests de sonar : logique du mod et plugin Antigravity dans node, mod dans Claude Code ; les deux sous Linux et Windows.
 # L'extension Windows / macOS et ses jobs sont retirés (0.7.0).
 name: tests
 
@@ -28,7 +28,11 @@ jobs:
         run: npm test
 
   mod:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -37,4 +41,4 @@ jobs:
       - name: Installer Claude Code (version épinglée)
         run: npm install -g @anthropic-ai/claude-code@2.1.356
       - name: Tests du mod dans Claude Code (sans connexion)
-        run: claude plugin test plugin
+        run: npm run test:claude

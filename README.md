@@ -166,14 +166,36 @@ the distance both have already covered together. After that, the colour tells wh
 
 ![/sonar pane: limits, cache, branch and cost](docs/panneau.en.png)
 
-`/sonar` opens a pane with every detail: reset times, daily budget, share of the cache reused, changed files and cost.
-Close it with its cross.
+`/sonar` opens a pane with every detail: reset times, daily budget, share of the cache reused, changed files, cost, and
+a **Dashboard** button. Close it with its cross.
+
+## Usage dashboard (`conso-tokens`)
+
+Sonar bundles the full **conso-tokens** dashboard (100 % local, offline, zero npm dependencies, no background server):
+where your plan week stands, API-equivalent cost by week/day/folder/model/session, cache rebuilds, and quota history for
+both **Claude Code** and **Google Antigravity** (kept strictly separate).
+
+| Claude Code | Google Antigravity |
+|---|---|
+| <img src="docs/dashboard/apercu-cockpit-en.png" alt="Claude Code dashboard overview" width="400"> | <img src="docs/dashboard/apercu-antigravity-en.png" alt="Antigravity dashboard overview" width="400"> |
+
+<sub>Simulated data (`plugin/dashboard/demo/generer-demo.mjs`), not real usage.</sub>
+
+- **From Sonar** (requires [Node.js](https://nodejs.org) 22+): run `/sonar dashboard` or click **Dashboard** in the
+  Sonar pane/panel to update your local archive and open `~/.conso-tokens/data/dashboard.html` in your browser. It reads
+  local transcripts (token counts, models, timestamps and folders only — never conversation text) plus Sonar's
+  `quota-log.jsonl` when `quotaLog` is enabled.
+- **Standalone / local server**: you can also run `npx conso-tokens serve --demo` or install it globally
+  (`npm install -g conso-tokens`) for the live local server with the in-page **Refresh** button.
+- **Full dashboard guide** (all charts, `config.local.json` options, static hosting): see
+  [plugin/dashboard/README.md](plugin/dashboard/README.md).
 
 ## Commands
 
 | Type | To |
 |---|---|
 | `/sonar` | open the details |
+| `/sonar dashboard` | update and open the bundled usage dashboard in your browser (needs Node.js 22+) |
 | `/sonar banner` | add the banner |
 | `/sonar banner off` | remove the banner (in the desktop app, its × top right does the same) |
 | `/sonar ttl` | say how long the cache lasts, and whether that is forced |
@@ -228,12 +250,8 @@ In Antigravity, they come from the `agy` command: check that `agy --version` ans
 ## Going further
 
 How it all works, the settings (thresholds, language, protected branches…), the usage limit log and the tests are
-described in [docs/details.md](docs/details.md).
-
-To visualize your usage and quota history, trends and costs over time, the companion dashboard
-**[conso-tokens](https://github.com/Gh0st113/conso-tokens)** runs 100% locally and offline with zero npm
-dependencies. Among other local data, it reads `~/.claude/sonar/quota-log.jsonl` once `quotaLog: true` is enabled in
-sonar.
+described in [docs/details.md](docs/details.md). For repository layout, CI and releases, see
+[docs/maintaining.md](docs/maintaining.md).
 
 *(Like a ship's sonar: it keeps sounding what lies around you so you never hit bottom by surprise.)*
 

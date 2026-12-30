@@ -9,7 +9,9 @@ terminal, and **Antigravity** (Desktop and CLI). This folder is the plugin for b
 
 - **Footer**: cache state and session cost below the prompt, with the git branch in the terminal.
 - **Banner** (off by default): `/sonar banner` adds one bar per limit and one for the cache, above the prompt.
-- **Details**: `/sonar` opens a pane with reset times, daily budget, cache, branch and cost.
+- **Details**: `/sonar` opens a pane with reset times, daily budget, cache, branch, cost, and a **Dashboard** button.
+- **Usage dashboard**: `/sonar dashboard` (or the **Dashboard** button) updates and opens the bundled self-contained
+  `conso-tokens` HTML dashboard in your browser (requires Node.js 22+, no npm and no background server).
 
 It works with figures Claude Code already has on your computer: nothing is sent to the model. What it reads, runs and
 writes is described in [Data and privacy](#data-and-privacy).
@@ -37,7 +39,7 @@ stays on your computer.
   session's identifier and folder, and its git repository (root and remote address, to show its name).
 - **From the session's local transcript**: when a session opens, Sonar looks for that session's transcript,
   `<session id>.jsonl`, in the project folders of `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`), to know whether
-  its cache is still warm. It opens no other transcript. The file is read in memory, and only the time, token
+  its cache is still warm. During normal sessions, it opens no other transcript. The file is read in memory, and only the time, token
   counts, model and cache lifetime of the last response are kept, never the text of the conversation.
 - **When that transcript is over 4 MiB, missing or unreadable**: Sonar reads the end of a big one with `tail`, where that
   exists. Otherwise, in Claude Desktop on Windows, it reads the app's own record of the session, a small file under
@@ -48,12 +50,19 @@ stays on your computer.
   in the case above.
 - **What it keeps**, in the plugin's local storage: your banner and cache lifetime choices, and the last limits seen. When
   Claude Desktop gives the account identifier, it is kept with them, to tell apart the limits of two accounts.
-- **What it writes**: nothing outside that storage by default. With the `quotaLog` option on, it reads its own log,
+- **What it writes**: nothing outside that storage by default during normal sessions. With the `quotaLog` option on, it reads its own log,
   `~/.claude/sonar/quota-log.jsonl`, and adds a line when a limit has changed: time, percentages and reset times only. Past
   3 MiB, the full file is kept beside the new one. `quotaLogPath` changes the location. Delete these files whenever you
   like.
+- **When you run `/sonar dashboard` (or click Dashboard)**: Sonar checks `node --version`, then starts `node` on its
+  bundled `dashboard/cli.mjs update --sonar` script (reading `CLAUDE_PLUGIN_ROOT`, `CONSO_TOKENS_DIR`, `CLAUDE_CONFIG_DIR`, `USERPROFILE` and `HOME` when set). That
+  on-demand run scans local transcripts in `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`) — and Antigravity
+  transcripts plus its local `conversation_summaries.db` SQLite index when Antigravity logs are present or enabled, with
+  the quota log of Sonar's Antigravity plugin and, in that plugin's `config.json`, the location of this log — keeping only timestamps, models, folder names and token counters (never conversation text), writes aggregated tables, call
+  archives and the self-contained `dashboard.html` under `~/.conso-tokens` (or `$CONSO_TOKENS_DIR`), and opens
+  `dashboard.html` in your default browser (`rundll32`, `open` or `xdg-open`). It makes no network request.
 
-Without `cache` in the `segments` option, neither the transcript nor the record is read.
+Without `cache` in the `segments` option, neither the session transcript nor the record is read at session startup (only an explicit `/sonar dashboard` run reads transcripts).
 
 ## Antigravity
 
@@ -67,7 +76,7 @@ Usage limits pace (5h and weekly), prompt cache state, git branch and session co
   5h and weekly limits of the current model's pool, and the cache.
 - **Quota log** (off by default): `/sonar log on` writes every pool's changes to `~/.gemini/sonar/quota-log.jsonl`. Beside it,
   `sessions-index.jsonl` gets each conversation's identifier, folder and transcript path, never its content. Both serve
-  [conso-tokens](https://github.com/Gh0st113/conso-tokens), and the panel then draws the quota history.
+  the bundled [conso-tokens](https://github.com/Gh0st113/sonar/blob/main/plugin/dashboard/README.md) dashboard (`/sonar dashboard` or the **Dashboard** button), and the panel then draws the quota history.
 
 **Install, update, uninstall, CLI status line**: see
 [Install in Antigravity](https://github.com/Gh0st113/sonar#install-in-antigravity) in the main README.
@@ -100,12 +109,19 @@ command, which may go online.
   files described above; `quotaLogPath` can place the log elsewhere, and past 3 MiB the full file is kept beside the new one.
 - **Older versions**: the first time, it copies the settings and conversation list that versions up to 0.10.0 kept in
   `~/.gemini/<app>/plugin_data/sonar`, and leaves those folders as they are.
+- **When you run `/sonar dashboard` (or click Dashboard)**: Sonar runs `node` on its bundled `dashboard/cli.mjs update --sonar`
+  script, reads your local Claude Code (`~/.claude/projects` or `$CLAUDE_CONFIG_DIR/projects`) and Antigravity transcripts
+  plus Antigravity's local `conversation_summaries.db` SQLite index and Sonar's quota logs: Claude's at its default place, Antigravity's where `config.json` puts it (timestamps, models, folder names
+  and token counts only, never conversation text), writes aggregated tables, archives and `dashboard.html` under
+  `~/.conso-tokens` (or `$CONSO_TOKENS_DIR`), and opens `dashboard.html` in your default browser (`rundll32`, `open` or
+  `xdg-open`), with no network request.
 
 ### Commands
 
 | Type | To |
 |---|---|
 | `/sonar` | open or refresh the panel, with a summary in the conversation |
+| `/sonar dashboard` | update and open the bundled self-contained usage dashboard in your browser |
 | `/sonar banner` / `banner off` | add or remove the gauges in the CLI status line |
 | `/sonar ttl` | say how long the cache lasts, and whether that is forced |
 | `/sonar ttl 5m` / `1h` / `auto` | set the cache lifetime (`auto` infers it, except for Gemini) |
@@ -115,4 +131,4 @@ command, which may go online.
 | `/sonar log on` / `off` | turn the quota log on or off |
 | `/sonar refresh` | measure the quotas again now |
 
-The French words work too: `bandeau`, `masquer`, `afficher`, `langue`, `horloge`, `journal`, `actualiser`.
+The French words work too: `tableau`, `bandeau`, `masquer`, `afficher`, `langue`, `horloge`, `journal`, `actualiser`.

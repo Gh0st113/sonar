@@ -2,6 +2,7 @@
   "private": true,
   "engines": { "node": ">=22" },
   "scripts": {
-    "test": "cd plugin/test && node --test"
+    "test": "cd test/sonar && node --test",
+    "test:claude": "node test/run-claude.mjs"
   }
 }

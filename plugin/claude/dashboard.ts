@@ -1,0 +1,243 @@
+/// <reference path="./mjs.d.ts" />
+// Runs the bundled conso-tokens pipeline (plugin/dashboard/cli.mjs update) via Node.js and opens the generated
+// self-contained dashboard.html in the default browser.
+import type { EngineInterface } from 'claude-code'
+
+import { browserOpenCommands, parseDashboardPath } from '../core/dashboard.mjs'
+import { needsHome, resolveLogPath } from '../core/quota-log.mjs'
+import { cfg, homeFolder, orUndefined } from './state.ts'
+
+/** Maximum time (ms) allowed for `cli.mjs update` before aborting. */
+const UPDATE_TIMEOUT_MS = 120_000
+/** Maximum time (ms) allowed for `node --version`. */
+const PROBE_TIMEOUT_MS = 5_000
+/** Oldest Node.js major version the dashboard runs on (`engines` in plugin/dashboard/package.json). */
+const MIN_NODE_MAJOR = 22
+/** Maximum time (ms) allowed for the OS browser opener command. */
+const OPEN_TIMEOUT_MS = 5_000
+
+/** In-flight dashboard generation promise, shared across concurrent triggers. */
+let activeRun: Promise<DashboardResult> | null = null
+
+/**
+ * Converts a file URL into a local filesystem path without Node built-ins.
+ * @param url file URL string
+ * @returns local filesystem path, undefined if not a file URL
+ */
+function fileUrlToPath(url: string): string | undefined {
+  if (!url.startsWith('file://')) return undefined
+  let raw = decodeURIComponent(url.slice('file://'.length))
+  // file://localhost/... -> /...
+  if (raw.startsWith('localhost/')) raw = raw.slice('localhost'.length)
+  // Windows file:///C:/... -> C:/...
+  return /^\/[A-Za-z]:\//.test(raw) ? raw.slice(1) : raw
+}
+
+/**
+ * Resolves the bundled dashboard CLI script path from CLAUDE_PLUGIN_ROOT or this module's location.
+ * @param $ engine interface
+ * @returns path to plugin/dashboard/cli.mjs, undefined if neither source is available
+ */
+async function resolveDashboardCli($: EngineInterface): Promise<string | undefined> {
+  const root = await orUndefined(() => $.env.get('CLAUDE_PLUGIN_ROOT'))
+  if (root) return `${root.replace(/[\\/]+$/, '')}/dashboard/cli.mjs`
+  try {
+    const metaUrl = (import.meta as { url?: string }).url
+    return metaUrl ? fileUrlToPath(new URL('../dashboard/cli.mjs', metaUrl).href) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Detects whether the host environment is Windows from paths or standard environment variables.
+ * @param $ engine interface
+ * @param samplePath path on the local machine, if known
+ * @returns true on Windows
+ */
+async function detectWindows($: EngineInterface, samplePath: string | undefined): Promise<boolean> {
+  if (samplePath && /^[A-Za-z]:[\\/]/.test(samplePath)) return true
+  const sysRoot = await orUndefined(() => $.env.get('SystemRoot'))
+  if (sysRoot && /^[A-Za-z]:[\\/]/.test(sysRoot)) return true
+  return Boolean(await orUndefined(() => $.env.get('USERPROFILE')) && !(await orUndefined(() => $.env.get('HOME'))))
+}
+
+/**
+ * Builds fallback Node.js executable paths when plain `node` is not in PATH (e.g. GUI launches with Homebrew, Volta, fnm or nvm).
+ * @param $ engine interface
+ * @param home user home folder, if known
+ * @param isWin whether the host OS is Windows
+ * @returns ordered list of existing fallback Node executable paths to try
+ */
+async function resolveNodeFallbacks($: EngineInterface, home: string | undefined, isWin: boolean): Promise<string[]> {
+  const candidates: string[] = []
+  const cleanHome = home?.replace(/[\\/]+$/, '')
+  const extras: string[] = []
+  if (isWin) {
+    const progFiles = ((await orUndefined(() => $.env.get('ProgramFiles'))) || 'C:\\Program Files').replace(/[\\/]+$/, '')
+    const nvmSymlink = (await orUndefined(() => $.env.get('NVM_SYMLINK')))?.replace(/[\\/]+$/, '')
+    const appData = (await orUndefined(() => $.env.get('APPDATA')))?.replace(/[\\/]+$/, '')
+    const localApp = (await orUndefined(() => $.env.get('LOCALAPPDATA')))?.replace(/[\\/]+$/, '')
+    extras.push(`${progFiles}\\nodejs\\node.exe`)
+    if (nvmSymlink) extras.push(`${nvmSymlink}\\node.exe`)
+    if (appData) extras.push(`${appData}\\fnm\\aliases\\default\\node.exe`)
+    if (localApp) {
+      extras.push(`${localApp}\\Volta\\bin\\node.exe`, `${localApp}\\fnm\\aliases\\default\\node.exe`)
+    }
+    if (cleanHome) {
+      extras.push(
+        `${cleanHome}\\.volta\\bin\\node.exe`,
+        `${cleanHome}\\.local\\share\\fnm\\aliases\\default\\node.exe`,
+      )
+    }
+  } else {
+    extras.push('/opt/homebrew/bin/node', '/usr/local/bin/node')
+    if (cleanHome) {
+      extras.push(
+        `${cleanHome}/.volta/bin/node`,
+        `${cleanHome}/.local/share/fnm/aliases/default/bin/node`,
+      )
+      const nvmDir = `${cleanHome}/.nvm/versions/node`
+      const nvmEntries = await orUndefined(() => $.fs.list(nvmDir))
+      if (nvmEntries) {
+        const sorted = nvmEntries
+          .filter(d => d.kind === 'dir' && /^v\d+\./.test(d.name))
+          .map(d => ({ name: d.name, parts: d.name.slice(1).split('.').map(n => Number(n) || 0) }))
+          .filter(v => (v.parts[0] ?? 0) >= 22)
+          .sort((a, b) => (b.parts[0]! - a.parts[0]!) || ((b.parts[1] ?? 0) - (a.parts[1] ?? 0)) || ((b.parts[2] ?? 0) - (a.parts[2] ?? 0)))
+        for (const v of sorted) extras.push(`${nvmDir}/${v.name}/bin/node`)
+      }
+    }
+  }
+  for (const p of extras) {
+    if (await orUndefined(() => $.fs.exists(p))) candidates.push(p)
+  }
+  return candidates
+}
+
+/**
+ * Checks that a Node.js executable answers `--version` with a supported version.
+ * @param $ engine interface
+ * @param bin command or path of the executable
+ * @returns true for Node.js 22 or newer, false when it is older, missing, stuck or unreadable
+ */
+async function isSupportedNode($: EngineInterface, bin: string): Promise<boolean> {
+  const res = await orUndefined(() => $.process.run([bin, '--version'], { timeoutMs: PROBE_TIMEOUT_MS }))
+  if (!res || res.exitCode !== 0) return false
+  return Number(/^v(\d+)\./.exec(res.stdout.trim())?.[1] ?? 0) >= MIN_NODE_MAJOR
+}
+
+/**
+ * Finds the Node.js executable that runs the dashboard: `node` from the PATH, then the usual install folders.
+ * @param $ engine interface
+ * @param home user home folder, if known
+ * @param isWin whether the host OS is Windows
+ * @returns command or path of the first supported executable, undefined if there is none
+ */
+async function findNode($: EngineInterface, home: string | undefined, isWin: boolean): Promise<string | undefined> {
+  if (await isSupportedNode($, 'node')) return 'node'
+  for (const bin of await resolveNodeFallbacks($, home, isWin)) {
+    if (await isSupportedNode($, bin)) return bin
+  }
+  return undefined
+}
+
+/**
+ * Opens a local HTML file in the system's default browser without invoking cmd.exe (avoids & and % metacharacters)
+ * and without falling back to `open` (`openvt`) on Linux.
+ * @param $ engine interface
+ * @param filePath absolute path to dashboard.html
+ * @returns true when the OS opener exited cleanly
+ */
+async function openInBrowser($: EngineInterface, filePath: string): Promise<boolean> {
+  const isWin = await detectWindows($, filePath)
+  let platform: 'win32' | 'darwin' | 'linux' = 'linux'
+  let systemRoot: string | undefined
+  let isWsl = false
+  if (isWin) {
+    platform = 'win32'
+    systemRoot = (await orUndefined(() => $.env.get('SystemRoot'))) || 'C:\\Windows'
+  } else {
+    const isMac = filePath.startsWith('/Users/')
+      || Boolean((await orUndefined(() => $.env.get('OSTYPE')))?.startsWith('darwin'))
+      || Boolean(await orUndefined(() => $.fs.exists('/System/Library/CoreServices/Finder.app')))
+    if (isMac) platform = 'darwin'
+    else isWsl = Boolean(await orUndefined(() => $.env.get('WSL_DISTRO_NAME')))
+  }
+
+  const commands = browserOpenCommands(filePath, { platform, systemRoot, isWsl }) as [string, string[]][]
+  for (const [bin, args] of commands) {
+    try {
+      const res = await $.process.run([bin, ...args], { timeoutMs: OPEN_TIMEOUT_MS })
+      if (res.exitCode === 0) return true
+    } catch { /* try next opener */ }
+  }
+  return false
+}
+
+/** Result returned by openDashboard. */
+export type DashboardResult =
+  | { ok: true; opened: boolean; path: string }
+  | { ok: false; noNode?: boolean }
+
+/**
+ * Internal runner that builds the self-contained dashboard.html via Node.js and opens it in the browser.
+ * @param $ engine interface
+ * @returns result indicating whether dashboard.html was generated and opened
+ */
+async function runOpenDashboard($: EngineInterface): Promise<DashboardResult> {
+  const cliPath = await resolveDashboardCli($)
+  if (!cliPath) return { ok: false }
+
+  const home = await homeFolder($)
+  const isWin = await detectWindows($, cliPath)
+  const node = await findNode($, home, isWin)
+  if (!node) return { ok: false, noNode: true }
+  // --sonar: always the ~/.conso-tokens archive, even when the mod is loaded from a clone.
+  const args = [cliPath, 'update', '--sonar']
+
+  const claudeDir = (await orUndefined(() => $.env.get('CLAUDE_CONFIG_DIR')))?.trim().replace(/[\\/]+$/, '')
+  if (claudeDir && await orUndefined(() => $.fs.exists(`${claudeDir}/projects`))) {
+    args.push('--logs', `${claudeDir}/projects`)
+  }
+
+  if (cfg.log !== null && cfg.log.trim()) {
+    const logPath = resolveLogPath(cfg.log, needsHome(cfg.log) ? home : undefined)
+    if (logPath) args.push('--quota-log', logPath)
+  }
+
+  if (home) {
+    const cleanHome = home.replace(/[\\/]+$/, '')
+    const hasGemini = Boolean(
+      await orUndefined(() => $.fs.exists(`${cleanHome}/.gemini/sonar`))
+      || await orUndefined(() => $.fs.exists(`${cleanHome}/.gemini/antigravity`))
+      || await orUndefined(() => $.fs.exists(`${cleanHome}/.gemini/antigravity-cli`))
+      || await orUndefined(() => $.fs.exists(`${cleanHome}/.gemini/antigravity-ide`)),
+    )
+    if (hasGemini) args.push('--antigravity')
+  }
+
+  // Started once: a failure or a timeout is never retried with another Node.js.
+  const res = await orUndefined(() => $.process.run([node, ...args], { timeoutMs: UPDATE_TIMEOUT_MS }))
+  if (!res || res.exitCode !== 0) return { ok: false }
+
+  const consoDir = await orUndefined(() => $.env.get('CONSO_TOKENS_DIR'))
+  const htmlPath = parseDashboardPath(res.stdout, home, consoDir, isWin ? '\\' : '/')
+  if (!htmlPath) return { ok: false }
+  const opened = await openInBrowser($, htmlPath)
+  return { ok: true, opened, path: htmlPath }
+}
+
+/**
+ * Runs `node <plugin>/dashboard/cli.mjs update --sonar` (deduplicating concurrent clicks) and opens dashboard.html.
+ * @param $ engine interface
+ * @returns result indicating whether dashboard.html was generated and opened
+ */
+export function openDashboard($: EngineInterface): Promise<DashboardResult> {
+  if (activeRun) return activeRun
+  const p = runOpenDashboard($).finally(() => {
+    if (activeRun === p) activeRun = null
+  })
+  activeRun = p
+  return p
+}

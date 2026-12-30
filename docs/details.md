@@ -121,6 +121,7 @@ without an age and give way to any kept reading.
 | Command | Effect |
 |---|---|
 | `/sonar` | opens the detail pane; answers with what is shown (footer, or footer + banner), cache lifetime and help |
+| `/sonar dashboard` (`tableau`) | updates and opens the bundled self-contained `conso-tokens` HTML dashboard (`~/.conso-tokens/data/dashboard.html`, requires Node.js 22+) |
 | `/sonar banner` (`bandeau`) | adds the banner (limits and cache as gauges) above the prompt; the footer keeps the rest |
 | `/sonar banner off` (`bandeau off`) | removes the banner: footer only (default) |
 | `/sonar ttl` | says the current cache lifetime: forced, detected or not known yet |
@@ -162,8 +163,11 @@ Past 3 MiB its content moves to an archive next to it (`quota-log.<date>.jsonl`)
 "pluginConfigs": { "sonar@sonar-mods": { "options": { "quotaLog": true } } }
 ```
 
-The companion dashboard **[conso-tokens](https://github.com/Gh0st113/conso-tokens)** (100% local, offline, zero npm
-dependencies) reads this JSONL file alongside Claude Code session logs to chart quota history, trends and costs.
+The **[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/plugin/dashboard)** dashboard (100% local, offline,
+zero npm dependencies, no background HTTP server) is bundled directly under `plugin/dashboard/`. Running
+`/sonar dashboard` or clicking **Dashboard** in either app runs `node <plugin>/dashboard/cli.mjs update --sonar`
+(requiring Node.js 22+; `--sonar` keeps settings and archive in `~/.conso-tokens`, or `CONSO_TOKENS_DIR` if set, even when the plugin runs from a clone), emits one self-contained `~/.conso-tokens/data/dashboard.html` with all tables, CSS, JS and D3 inlined,
+and opens it in the default browser.
 
 ## How it works
 
@@ -183,18 +187,23 @@ display), loaded as is by the engine: no npm, no build.
 ```sh
 npm test
 claude plugin validate ./plugin
-claude plugin test ./plugin
+npm run test:claude
 agy plugin validate plugin --strict
+npm --prefix plugin/dashboard test
 ```
 
-`npm test` runs the tests of the shared logic and of the Antigravity plugin, every `plugin/test/*.test.mjs`. GitHub Actions runs it, and
-`claude plugin test`, on every pull request and every push to `main`.
+`npm test` runs the tests of the shared logic and of the Antigravity plugin, every `test/sonar/*.test.mjs`. `npm run test:claude`
+runs `claude plugin test` on `test/claude/sonar.test.tsx` against a temporary copy of `plugin/` (via `test/run-claude.mjs`), and
+`npm --prefix plugin/dashboard test` runs `test/dashboard/`. No test files live inside `plugin/`, so marketplace installs stay
+lean; the tradeoff is that running `claude plugin test ./plugin` directly finds no tests — use `npm run test:claude` instead
+(while `claude plugin validate ./plugin` still targets `plugin/` directly). GitHub Actions runs the first two on every pull
+request and every push to `main`, and the dashboard suite when the dashboard or a file it depends on changes. For repository boundaries, CI and releases, see [docs/maintaining.md](maintaining.md).
 
 ## Antigravity plugin
 
 Antigravity does not expose prompt footer / above-prompt JSX slots in the desktop app, so the Antigravity port adapts sonar to Antigravity's native primitives while sharing `plugin/core/` with the Claude mod. The files named below are in `plugin/antigravity/`, except `hooks.json`, which Antigravity reads in `plugin/` only:
 
-- **MCP App (`bin/mcp-server.mjs` + `ui/app.js`, `ui/styles.css`)**: zero-dependency Node.js stdio MCP server exposing one model-visible tool (`sonar_open`, mounted on both `aux_pane` and `global` entrypoints) plus two app-only tools (`sonar_snapshot`, `sonar_set_config`) so the dashboard auto-refreshes and persists settings with zero model tokens. The UI is plain source with no npm and no build: the server inlines the script and the stylesheet into a single CSP-clean HTML page each time the panel opens, and the script speaks the MCP Apps protocol itself. The version comes from `plugin/.antigravity-plugin/plugin.json` alone.
+- **MCP App (`bin/mcp-server.mjs` + `ui/app.js`, `ui/styles.css`)**: zero-dependency Node.js stdio MCP server exposing one model-visible tool (`sonar_open`, mounted on both `aux_pane` and `global` entrypoints) plus three app-only tools (`sonar_snapshot`, `sonar_set_config`, `sonar_dashboard`) so the panel auto-refreshes, persists settings, and opens the bundled dashboard with zero model tokens. The UI is plain source with no npm and no build: the server inlines the script and the stylesheet into a single CSP-clean HTML page each time the panel opens, and the script speaks the MCP Apps protocol itself. The version comes from `plugin/.antigravity-plugin/plugin.json` alone.
 - **What the model reads**: the sheet of `sonar_open` and the header of the `/sonar` skill, about 700 characters in all (180 tokens by estimate; what Antigravity really sends was not measured). The list of commands is in the body of the skill, read only when it is used, and an unknown command is answered with it.
 - **Conversation shown**: Antigravity does not tell a panel which conversation is open, so the list starts with **Auto**, which names the one it follows. Auto takes the conversation you looked at last in Antigravity Desktop, archived ones aside, and catches up in about 10 seconds while the panel is visible. The date comes from Antigravity's own `annotations` files, an undocumented format: sonar reads the date and the archived flag, never keeps or shows the title stored beside them, and without a date falls back on the Desktop conversation written last, sub-agents left out, then on the terminal. A conversation picked by hand stays until you pick Auto again, type `/sonar` in Desktop or reopen the panel. Below Auto come the last 8 Desktop conversations sonar has seen running, then the last 3 from the terminal, where `agy -p` runs cannot be told from interactive sessions. Typed as a command, `/sonar` answers for the conversation in the current folder, or for the latest one when Desktop and the terminal both work there.
 - **Settings and messages**: each setting is saved as soon as you leave its field. The figures above go on updating without touching the field you are typing in, and a refused value gives way to the saved one, with the reason at the top. That message, like the answer to a `/sonar` command, stays for a minute, or until you refresh, change a setting or the conversation, or open or close Settings. Turning the banner on also brings back a status line hidden by `/sonar hide`.

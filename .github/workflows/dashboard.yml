@@ -1,0 +1,83 @@
+# Tests for the bundled conso-tokens dashboard, on every PR and push that changes plugin/dashboard/, test/dashboard/
+# or a file they depend on.
+# Runs from plugin/dashboard/; the checks in test/dashboard/lib/controles.test.mjs need exported data from the demo generator.
+name: dashboard
+
+on:
+  pull_request:
+    paths:
+      - 'plugin/dashboard/**'
+      - 'plugin/core/dashboard.mjs'
+      - 'plugin/claude/dashboard.ts'
+      - 'plugin/antigravity/lib/dashboard.mjs'
+      - 'plugin/antigravity/lib/settings.mjs'
+      - 'plugin/antigravity/lib/store.mjs'
+      - 'test/dashboard/**'
+      - '.github/workflows/dashboard.yml'
+      - '.github/workflows/publish-dashboard.yml'
+      - '.gitattributes'
+      - '.gitignore'
+  push:
+    branches: [main]
+    paths:
+      - 'plugin/dashboard/**'
+      - 'plugin/core/dashboard.mjs'
+      - 'plugin/claude/dashboard.ts'
+      - 'plugin/antigravity/lib/dashboard.mjs'
+      - 'plugin/antigravity/lib/settings.mjs'
+      - 'plugin/antigravity/lib/store.mjs'
+      - 'test/dashboard/**'
+      - '.github/workflows/dashboard.yml'
+      - '.github/workflows/publish-dashboard.yml'
+      - '.gitattributes'
+      - '.gitignore'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dashboard-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [22, 24, 26]
+    defaults:
+      run:
+        shell: bash
+        working-directory: plugin/dashboard
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+
+      - name: Build demo data
+        env:
+          DEMO_HOME: ${{ runner.temp }}/demo-home
+          CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
+        run: |
+          node demo/generer-demo.mjs "$DEMO_HOME"
+          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node agreger.mjs
+          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node exporter.mjs
+
+      - name: Tests
+        env:
+          HOME: ${{ runner.temp }}/demo-home
+          USERPROFILE: ${{ runner.temp }}/demo-home
+          CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
+        run: |
+          test -s "$CONSO_TOKENS_DIR/data/donnees.json"
+          test -s "$CONSO_TOKENS_DIR/data/export/_tables.json"
+          test -s "$CONSO_TOKENS_DIR/data/dashboard.html"
+          npm test
+
+      - name: Working tree unchanged
+        run: git diff --exit-code && test -z "$(git status --porcelain)" && test ! -e data && test ! -e donnees

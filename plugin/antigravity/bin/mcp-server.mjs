@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Zero-dependency MCP App stdio server for Antigravity Sonar (SEP-1865 + Antigravity UI extensions).
 // Exposes one model-visible tool (`sonar_open`) mounted in both the Side Pane (`aux_pane`) and Global Sidebar (`global`),
-// plus two app-only tools (`sonar_snapshot`, `sonar_set_config`) for zero-token live polling and eager config writes.
+// plus three app-only tools (`sonar_snapshot`, `sonar_set_config`, `sonar_dashboard`) for zero-token live polling, eager config writes, and dashboard launch.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +10,9 @@ import { fileURLToPath } from 'node:url';
 
 import { readConfig } from '../../core/config.mjs';
 import { PALETTE } from '../../core/gauge.mjs';
+import { textsFor } from '../../core/texts.mjs';
 import { applyCommand, refusal } from '../lib/commands.mjs';
+import { buildAndOpenDashboard } from '../lib/dashboard.mjs';
 import { isMainModule, readJsonFile } from '../lib/io.mjs';
 import { readQuotaLogText, resolveAgyQuotaLogPath } from '../lib/quota-log.mjs';
 import { checkArguments } from '../lib/settings.mjs';
@@ -101,6 +103,19 @@ export const TOOLS = [
       ui: { visibility: ['app'] },
     },
   },
+  {
+    name: 'sonar_dashboard',
+    title: 'Open Usage Dashboard',
+    description: 'Update and open the bundled self-contained usage dashboard HTML in the browser (app-only).',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: { visibility: ['app'] },
+    },
+  },
 ];
 
 /** The single UI resource: the Sonar dashboard page. */
@@ -147,7 +162,27 @@ function refusalReply(id, field, dataDir) {
   return { jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: refusal(field, dataDir) }] } };
 }
 
-async function sonarOpen(id, args, { dataDir, homeDir, skipUsageFetch }) {
+function shortHomePath(filePath, homeDir) {
+  if (typeof filePath !== 'string') return filePath;
+  const home = `${homeDir.split(path.sep).join('/').replace(/\/+$/, '')}/`;
+  const full = filePath.trim().split(path.sep).join('/');
+  const same = process.platform === 'win32' ? full.toLowerCase().startsWith(home.toLowerCase()) : full.startsWith(home);
+  return same ? `~/${full.slice(home.length)}` : filePath;
+}
+
+function formatDashboardReply(res, language, homeDir) {
+  const txt = textsFor(language);
+  if (!res.ok) return { ok: false, opened: false, path: null, message: res.noNode ? txt.dashboardNoNode : txt.dashboardFailed };
+  const displayPath = shortHomePath(res.path, homeDir);
+  return {
+    ok: true,
+    opened: res.opened,
+    path: displayPath,
+    message: res.opened ? txt.dashboardOpened(displayPath) : txt.dashboardWritten(displayPath),
+  };
+}
+
+async function sonarOpen(id, args, { dataDir, homeDir, skipUsageFetch, openFile, runUpdate, nodeVersion }) {
   const applied = applyCommand(args.args, dataDir, homeDir);
   const snap = await buildLiveSnapshot({
     conversationId: args.conversationId,
@@ -157,7 +192,14 @@ async function sonarOpen(id, args, { dataDir, homeDir, skipUsageFetch }) {
     dataDir,
     homeDir,
   });
-  const message = typeof applied.message === 'function' ? applied.message(snap) : applied.message;
+  let message = typeof applied.message === 'function' ? applied.message(snap) : applied.message;
+  if (applied.openDashboard) {
+    const home = homeDir ?? os.homedir();
+    const rawCfg = loadUserConfig(dataDir);
+    const quotaLogPath = resolveAgyQuotaLogPath(snap.view.cfg.log ?? rawCfg?.quotaLogPath, home, dataDir);
+    const res = await buildAndOpenDashboard({ homeDir: home, dataDir, quotaLogPath, openFile, runUpdate, nodeVersion });
+    message = formatDashboardReply(res, snap.view.cfg.language, home).message;
+  }
   const structured = formatStructuredSnapshot(snap, message);
   const text = buildTextSummary(snap, message);
   return {
@@ -166,6 +208,24 @@ async function sonarOpen(id, args, { dataDir, homeDir, skipUsageFetch }) {
     result: {
       content: [{ type: 'text', text }],
       structuredContent: structured,
+    },
+  };
+}
+
+async function sonarDashboard(id, { dataDir, homeDir, openFile, runUpdate, nodeVersion }) {
+  const home = homeDir ?? os.homedir();
+  const rawCfg = loadUserConfig(dataDir);
+  const cfg = readConfig(rawCfg, detectHostLocale());
+  const quotaLogPath = resolveAgyQuotaLogPath(cfg.log ?? rawCfg?.quotaLogPath, home, dataDir);
+  const res = await buildAndOpenDashboard({ homeDir: home, dataDir, quotaLogPath, openFile, runUpdate, nodeVersion });
+  const reply = formatDashboardReply(res, cfg.language, home);
+  return {
+    jsonrpc: '2.0',
+    id,
+    result: {
+      ...(reply.ok ? {} : { isError: true }),
+      content: [{ type: 'text', text: reply.message }],
+      structuredContent: reply,
     },
   };
 }
@@ -223,7 +283,10 @@ async function sonarSetConfig(id, args, { dataDir, homeDir, skipUsageFetch }) {
  * @param {boolean} [options.skipUsageFetch] reuse the cached measurement instead of running `agy usage`
  * @returns {Promise<Object | null>} the JSON-RPC reply, null for notifications
  */
-export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, skipUsageFetch = false } = {}) {
+export async function handleRpcMessage(
+  msg,
+  { dataDir = getDataDir(), homeDir, skipUsageFetch = false, openFile, runUpdate, nodeVersion } = {},
+) {
   if (!msg || typeof msg !== 'object') return null;
   const { id, method, params } = msg;
 
@@ -291,11 +354,12 @@ export async function handleRpcMessage(msg, { dataDir = getDataDir(), homeDir, s
       const { values: args, bad } = tool ? checkArguments(tool.inputSchema, params?.arguments) : {};
       if (bad) return refusalReply(id, bad, dataDir);
 
-      const opts = { dataDir, homeDir, skipUsageFetch };
+      const opts = { dataDir, homeDir, skipUsageFetch, openFile, runUpdate, nodeVersion };
       // Await inside the try: tool errors become JSON-RPC responses.
       if (name === 'sonar_open') return await sonarOpen(id, args, opts);
       if (name === 'sonar_snapshot') return await sonarSnapshot(id, args, opts);
       if (name === 'sonar_set_config') return await sonarSetConfig(id, args, opts);
+      if (name === 'sonar_dashboard') return await sonarDashboard(id, opts);
 
       return {
         jsonrpc: '2.0',

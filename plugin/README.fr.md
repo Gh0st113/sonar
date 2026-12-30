@@ -10,8 +10,10 @@ Limites d'utilisation, état du cache, coût de la session et branche git, dans 
 - **Pied** : état du cache et coût de la session sous la zone de saisie, avec la branche git dans le terminal.
 - **Bandeau** (désactivé au départ) : `/sonar bandeau` ajoute une barre par limite et une pour le cache, au-dessus de la
   zone de saisie.
-- **Détail** : `/sonar` ouvre un panneau avec les heures de remise à zéro, le budget par jour, le cache, la branche et le
-  coût.
+- **Détail** : `/sonar` ouvre un panneau avec les heures de remise à zéro, le budget par jour, le cache, la branche, le
+  coût et un bouton **Tableau de bord**.
+- **Tableau de bord** : `/sonar tableau` (ou le bouton **Tableau de bord**) met à jour et ouvre dans votre navigateur le
+  tableau de bord HTML autonome `conso-tokens` embarqué (Node.js 22+ requis, sans npm ni serveur local).
 
 Il travaille avec des chiffres que Claude Code a déjà sur votre ordinateur : rien n'est envoyé au modèle. Ce qu'il lit,
 lance et écrit est décrit dans [Données et confidentialité](#données-et-confidentialité).
@@ -43,7 +45,7 @@ d'accès. Tout reste sur votre ordinateur.
   afficher son nom).
 - **Depuis le transcript local de la session** : à l'ouverture d'une session, Sonar cherche le transcript de cette
   session, `<id de session>.jsonl`, dans les dossiers de projet de `~/.claude/projects` (ou de
-  `$CLAUDE_CONFIG_DIR/projects`), pour savoir si son cache est encore chaud. Il n'ouvre aucun autre transcript. Le fichier est lu en
+  `$CLAUDE_CONFIG_DIR/projects`), pour savoir si son cache est encore chaud. En cours de session normale, il n'ouvre aucun autre transcript. Le fichier est lu en
   mémoire, et seuls l'heure, le nombre de jetons, le modèle et la durée du cache de la dernière réponse sont gardés, jamais
   le texte de la conversation.
 - **Quand ce transcript dépasse 4 Mio, manque ou est illisible** : Sonar lit la fin d'un gros transcript avec `tail`, là où
@@ -57,12 +59,21 @@ d'accès. Tout reste sur votre ordinateur.
 - **Ce qu'il garde**, dans le stockage local du plugin : vos choix de bandeau et de durée du cache, et les dernières limites
   vues. Quand Claude Desktop donne l'identifiant du compte, il est gardé avec elles, pour distinguer les limites de deux
   comptes.
-- **Ce qu'il écrit** : rien en dehors de ce stockage au départ. Avec l'option `quotaLog`, il lit son propre journal,
+- **Ce qu'il écrit** : rien en dehors de ce stockage au départ en cours de session normale. Avec l'option `quotaLog`, il lit son propre journal,
   `~/.claude/sonar/quota-log.jsonl`, et y ajoute une ligne quand une limite a changé : heure, pourcentages et heures de remise
   à zéro seulement. Au-delà de 3 Mio, le fichier plein est gardé à côté du nouveau. `quotaLogPath` change l'emplacement.
   Vous pouvez supprimer ces fichiers quand vous voulez.
+- **Quand vous lancez `/sonar tableau` (ou cliquez sur Tableau de bord)** : Sonar vérifie `node --version`, puis lance `node` sur
+  son script embarqué `dashboard/cli.mjs update --sonar` (en lisant `CLAUDE_PLUGIN_ROOT`, `CONSO_TOKENS_DIR`, `CLAUDE_CONFIG_DIR`, `USERPROFILE` et
+  `HOME` s'ils sont définis). Cette exécution à la demande parcourt les transcripts locaux de `~/.claude/projects` (ou
+  `$CLAUDE_CONFIG_DIR/projects`) — ainsi que ceux d'Antigravity et sa base SQLite locale `conversation_summaries.db` quand
+  des journaux Antigravity sont présents ou activés, avec le journal de quotas du plugin Sonar pour Antigravity et, dans le
+  `config.json` de ce plugin, l'emplacement de ce journal — en ne gardant que les horodatages, modèles, noms de dossiers et
+  compteurs de jetons (jamais le texte des échanges), écrit les tables agrégées, les archives de compteurs et le fichier
+  autonome `dashboard.html` dans `~/.conso-tokens` (ou `$CONSO_TOKENS_DIR`), puis ouvre `dashboard.html` dans votre
+  navigateur par défaut (`rundll32`, `open` ou `xdg-open`), sans aucune requête réseau.
 
-Sans `cache` dans l'option `segments`, ni le transcript ni la fiche ne sont lus.
+Sans `cache` dans l'option `segments`, ni le transcript de session ni la fiche ne sont lus à l'ouverture (seul un appel explicite à `/sonar tableau` parcourt les transcripts).
 
 ## Antigravity
 
@@ -77,8 +88,8 @@ Rythme de vos limites (5 h et semaine), état du cache, branche git et coût de 
   jauges : limites de 5 h et de la semaine du groupe du modèle en cours, et cache.
 - **Journal des quotas** (désactivé au départ) : `/sonar journal on` écrit les changements de chaque groupe dans
   `~/.gemini/sonar/quota-log.jsonl`. À côté, `sessions-index.jsonl` reçoit l'identifiant, le dossier et le chemin du
-  transcript de chaque conversation, jamais son contenu. Les deux servent à
-  [conso-tokens](https://github.com/Gh0st113/conso-tokens), et le panneau trace alors l'historique des quotas.
+  transcript de chaque conversation, jamais son contenu. Les deux servent au tableau de bord
+  [conso-tokens](https://github.com/Gh0st113/sonar/blob/main/docs/dashboard/README.fr.md) embarqué (`/sonar tableau` ou le bouton **Tableau de bord**), et le panneau trace alors l'historique des quotas.
 
 **Installer, mettre à jour, désinstaller, ligne d'état du CLI** : voir
 [Installer dans Antigravity](https://github.com/Gh0st113/sonar/blob/main/README.fr.md#installer-dans-antigravity) dans le
@@ -114,12 +125,19 @@ commande d'Antigravity, qui peut aller en ligne.
   ailleurs, et au-delà de 3 Mio le fichier plein est gardé à côté du nouveau.
 - **Anciennes versions** : la première fois, il copie les réglages et la liste de conversations que les versions jusqu'à la
   0.10.0 gardaient dans `~/.gemini/<appli>/plugin_data/sonar`, et laisse ces dossiers tels quels.
+- **Quand vous lancez `/sonar tableau` (ou cliquez sur Tableau de bord)** : Sonar lance `node` sur son script embarqué
+  `dashboard/cli.mjs update --sonar`, lit vos transcripts locaux Claude Code (`~/.claude/projects` ou `$CLAUDE_CONFIG_DIR/projects`)
+  et Antigravity ainsi que l'index SQLite local `conversation_summaries.db` d'Antigravity et les journaux de quotas de Sonar :
+  celui de Claude à son emplacement habituel, celui d'Antigravity là où `config.json` le place (horodatages, modèles, noms de dossiers et compteurs de jetons uniquement, jamais le texte des échanges), écrit les tables
+  agrégées, archives et `dashboard.html` dans `~/.conso-tokens` (ou `$CONSO_TOKENS_DIR`), puis ouvre `dashboard.html` dans
+  votre navigateur par défaut (`rundll32`, `open` ou `xdg-open`), sans requête réseau.
 
 ### Commandes
 
 | Tapez | Pour |
 |---|---|
 | `/sonar` | ouvrir ou actualiser le panneau, avec un résumé dans la conversation |
+| `/sonar tableau` | mettre à jour et ouvrir le tableau de bord autonome embarqué dans le navigateur |
 | `/sonar bandeau` / `bandeau off` | ajouter ou retirer les jauges dans la ligne d'état du CLI |
 | `/sonar ttl` | dire combien de temps dure le cache, et si cette durée est forcée |
 | `/sonar ttl 5m` / `1h` / `auto` | régler la durée de vie du cache (`auto` la déduit, sauf pour Gemini) |
@@ -129,4 +147,4 @@ commande d'Antigravity, qui peut aller en ligne.
 | `/sonar journal on` / `off` | activer ou désactiver le journal des quotas |
 | `/sonar actualiser` | mesurer de nouveau les quotas |
 
-Les mots anglais marchent aussi : `banner`, `hide`, `show`, `lang`, `clock`, `log`, `refresh`.
+Les mots anglais marchent aussi : `dashboard`, `banner`, `hide`, `show`, `lang`, `clock`, `log`, `refresh`.

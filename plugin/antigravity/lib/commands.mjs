@@ -33,6 +33,7 @@ export function parseAgyCommand(args) {
 const AGY_HELP = {
   fr: [
     '/sonar — ouvre ou actualise le panneau Sonar',
+    '/sonar tableau — met à jour et ouvre le tableau de bord complet dans le navigateur',
     '/sonar bandeau | bandeau off — active ou retire le bandeau dans la statusLine CLI',
     '/sonar ttl | ttl 5m | 1h | auto — dit ou règle la durée de vie du cache (auto : déduite des réponses, sauf pour Gemini)',
     '/sonar masquer | afficher — masque ou affiche la statusLine CLI',
@@ -42,6 +43,7 @@ const AGY_HELP = {
   ].join('\n'),
   en: [
     '/sonar — open or refresh the Sonar panel',
+    '/sonar dashboard — update and open the full usage dashboard in your browser',
     '/sonar banner | banner off — toggle the pace-gauge banner in CLI statusLine',
     '/sonar ttl | ttl 5m | 1h | auto — say or set the prompt cache lifetime (auto: inferred from responses, except for Gemini)',
     '/sonar hide | show — hide or show CLI statusLine',
@@ -84,6 +86,7 @@ export function applyCommand(argsStr, dataDir, homeDir = os.homedir()) {
     return { message: `${txt.unknown(cmd.error)}\n${AGY_HELP[curCfg.language] ?? AGY_HELP.en}`, forceRefresh: false };
   }
   if (cmd.help) return { forceRefresh: false };
+  if (cmd.dashboard) return { forceRefresh: false, openDashboard: true };
   const [done, failed] = curCfg.language === 'fr' ? ['Mesures actualisées.', 'Quotas non actualisés :'] : ['Readings refreshed.', 'Limits not refreshed:'];
   if (cmd.refresh) return { forceRefresh: true, message: ({ usage }) => (usage?.error ? `${failed} ${usage.error}.` : done) };
   if (cmd.showTtl) return { forceRefresh: false, message: ({ view }) => view.ttlLine };

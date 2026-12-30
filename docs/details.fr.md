@@ -123,6 +123,7 @@ inconnue ; ils s'affichent sans âge et cèdent à tout relevé gardé.
 | Commande | Effet |
 |---|---|
 | `/sonar` | ouvre le panneau de détail ; répond par l'affichage actuel (pied, ou pied + bandeau), la durée du cache et l'aide |
+| `/sonar tableau` (`dashboard`) | met à jour et ouvre le tableau de bord HTML autonome `conso-tokens` embarqué (`~/.conso-tokens/data/dashboard.html`, Node.js 22+ requis) |
 | `/sonar bandeau` (`banner`) | ajoute le bandeau (quotas et cache en jauges) au-dessus de la saisie ; le pied garde le reste |
 | `/sonar bandeau off` (`banner off`) | retire le bandeau : le pied seul (par défaut) |
 | `/sonar ttl` | dit la durée du cache en cours : forcée, détectée ou inconnue pour l'instant |
@@ -164,9 +165,12 @@ utilisé. Au-delà de 3 Mio, son contenu part dans une archive à côté (`quota
 "pluginConfigs": { "sonar@sonar-mods": { "options": { "quotaLog": true } } }
 ```
 
-Le tableau de bord compagnon **[conso-tokens](https://github.com/Gh0st113/conso-tokens)** (100 % local, hors ligne, zéro
-dépendance npm) lit ce fichier JSONL en plus des journaux de session de Claude Code pour afficher l'historique des quotas,
-les tendances et les coûts.
+Le tableau de bord **[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/plugin/dashboard)** (100 % local, hors
+ligne, zéro dépendance npm, sans serveur HTTP d'arrière-plan) est embarqué directement sous `plugin/dashboard/`. Taper
+`/sonar tableau` ou cliquer sur **Tableau de bord** dans l'une ou l'autre appli lance
+`node <plugin>/dashboard/cli.mjs update --sonar` (Node.js 22+ requis ; `--sonar` garde réglages et archive dans
+`~/.conso-tokens`, ou `CONSO_TOKENS_DIR` si elle est définie, même quand le plugin tourne depuis un clone), génère un unique fichier autonome
+`~/.conso-tokens/data/dashboard.html` (tables JSON, CSS, JS et D3 embarqués) et l'ouvre dans le navigateur.
 
 ## Fonctionnement
 
@@ -186,18 +190,23 @@ pour les réglages, les textes et le compte de la session, `session-cache.ts` po
 ```sh
 npm test
 claude plugin validate ./plugin
-claude plugin test ./plugin
+npm run test:claude
 agy plugin validate plugin --strict
+npm --prefix plugin/dashboard test
 ```
 
-`npm test` lance les tests de la logique partagée et ceux du plugin Antigravity, tous les `plugin/test/*.test.mjs`. GitHub Actions le lance, ainsi que
-`claude plugin test`, à chaque pull request et à chaque push sur `main`.
+`npm test` lance les tests de la logique partagée et ceux du plugin Antigravity, tous les `test/sonar/*.test.mjs`. `npm run test:claude`
+lance `claude plugin test` sur `test/claude/sonar.test.tsx` dans une copie temporaire de `plugin/` (via `test/run-claude.mjs`), et
+`npm --prefix plugin/dashboard test` lance `test/dashboard/`. Aucun fichier de test ne reste dans `plugin/`, ce qui allège le plugin
+installé ; la contrepartie est que lancer `claude plugin test ./plugin` directement ne trouve aucun test — il faut passer par
+`npm run test:claude` (`claude plugin validate ./plugin` continue en revanche à viser `plugin/` directement). GitHub Actions lance
+les deux premières à chaque pull request et à chaque push sur `main`, et celle du tableau de bord quand il change ou qu'un fichier dont il dépend change. Pour les règles du dépôt, la CI et les releases, voir [docs/maintaining.fr.md](maintaining.fr.md).
 
 ## Plugin Antigravity
 
 L'appli de bureau Antigravity n'offre pas d'emplacements JSX sous ou au-dessus de la zone de saisie ; le portage adapte sonar aux mécanismes natifs d'Antigravity en partageant `plugin/core/` avec le mod Claude. Les fichiers nommés ci-dessous sont dans `plugin/antigravity/`, sauf `hooks.json`, qu'Antigravity ne lit que dans `plugin/` :
 
-- **MCP App (`bin/mcp-server.mjs` + `ui/app.js`, `ui/styles.css`)** : serveur MCP stdio en Node.js sans dépendance, exposant un seul outil visible du modèle (`sonar_open`, monté dans `aux_pane` et `global`) ainsi que deux outils réservés à l'interface (`sonar_snapshot`, `sonar_set_config`) afin que le tableau de bord s'actualise et enregistre ses réglages à zéro token. L'interface est en source simple, sans npm ni build : le serveur insère le script et la feuille de style dans une seule page HTML compatible CSP à chaque ouverture du panneau, et le script parle lui-même le protocole MCP Apps. Le numéro de version vient du seul `plugin/.antigravity-plugin/plugin.json`.
+- **MCP App (`bin/mcp-server.mjs` + `ui/app.js`, `ui/styles.css`)** : serveur MCP stdio en Node.js sans dépendance, exposant un seul outil visible du modèle (`sonar_open`, monté dans `aux_pane` et `global`) ainsi que trois outils réservés à l'interface (`sonar_snapshot`, `sonar_set_config`, `sonar_dashboard`) afin que le panneau s'actualise, enregistre ses réglages et ouvre le tableau de bord embarqué à zéro token. L'interface est en source simple, sans npm ni build : le serveur insère le script et la feuille de style dans une seule page HTML compatible CSP à chaque ouverture du panneau, et le script parle lui-même le protocole MCP Apps. Le numéro de version vient du seul `plugin/.antigravity-plugin/plugin.json`.
 - **Ce que lit le modèle** : la fiche de `sonar_open` et l'en-tête du skill `/sonar`, environ 700 caractères en tout (180 tokens selon une estimation ; ce qu'Antigravity envoie vraiment n'a pas été mesuré). La liste des commandes est dans le corps du skill, lu seulement quand il sert, et une commande inconnue la reçoit en réponse.
 - **Conversation affichée** : Antigravity ne dit pas au panneau quelle conversation est ouverte ; la liste commence donc par **Auto**, qui indique celle qu'il suit. Auto prend la dernière conversation que vous avez regardée dans Antigravity Desktop, sauf les archivées, et se met à jour en 10 secondes environ tant que le panneau est visible. La date vient des fichiers `annotations` d'Antigravity, un format non documenté : sonar en lit la date et l'indication d'archivage, ne garde ni n'affiche jamais le titre rangé à côté, et se rabat sans date sur la dernière conversation Desktop écrite, sous-agents exclus, puis sur le terminal. Une conversation choisie à la main reste affichée jusqu'à ce que vous repreniez Auto, tapiez `/sonar` dans Desktop ou rouvriez le panneau. Sous Auto viennent les 8 dernières conversations Desktop que sonar a vues tourner, puis les 3 dernières du terminal, où rien ne distingue un `agy -p` d'une session interactive. Tapé comme commande, `/sonar` répond pour la conversation du dossier courant, ou pour la plus récente quand Desktop et le terminal y travaillent tous les deux.
 - **Réglages et messages** : chaque réglage est enregistré dès que vous quittez son champ. Les chiffres au-dessus continuent de se mettre à jour sans toucher au champ que vous remplissez, et une valeur refusée laisse la place à celle enregistrée, avec la raison en haut. Ce message, comme la réponse à une commande `/sonar`, reste une minute, ou jusqu'à ce que vous actualisiez, changiez un réglage ou de conversation, ou ouvriez ou fermiez Réglages. Activer le bandeau réaffiche aussi une ligne d'état masquée par `/sonar masquer`.

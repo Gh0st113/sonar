@@ -20,6 +20,7 @@ import { SEP_FOOTER, toText } from '../core/view.mjs'
 import { updateLog } from './quota-log.mjs'
 import { KEPT_KEY, account, cfg, configure, homeFolder, isTtlForced, orUndefined, setAccount, txt } from './state.ts'
 import { restoreCache } from './session-cache.ts'
+import { openDashboard } from './dashboard.ts'
 import { block, currentFooter, currentGauges, drawBanner, isBannerOn, phrase, setBanner, svgOf } from './draw.tsx'
 
 // File plan: state (atoms, then module variables) → constants → reads (measure, readings) → git and timer → /sonar
@@ -226,8 +227,8 @@ async function onSessionStart(
     // The menu offers no subcommands: `argumentHint` recalls them in grey after the name.
     await $.command.register({
       name: 'sonar',
-      description: cfg.language === 'fr' ? 'Sonar : détail complet, bandeau, durée du cache, masquer / afficher' : 'Sonar: full detail, banner, cache lifetime, hide / show',
-      argumentHint: cfg.language === 'fr' ? '[bandeau | bandeau off | ttl [5m|1h|auto] | masquer | afficher]' : '[banner | banner off | ttl [5m|1h|auto] | hide | show]',
+      description: cfg.language === 'fr' ? 'Sonar : détail complet, tableau de bord, bandeau, durée du cache, masquer / afficher' : 'Sonar: full detail, dashboard, banner, cache lifetime, hide / show',
+      argumentHint: cfg.language === 'fr' ? '[tableau | bandeau | bandeau off | ttl [5m|1h|auto] | masquer | afficher]' : '[dashboard | banner | banner off | ttl [5m|1h|auto] | hide | show]',
     })
     // The /sonar banner choice, kept from one session to the next: without a kept choice, the plugin option decides.
     const kept = await orUndefined(() => $.store.get('bandeau'))
@@ -304,6 +305,11 @@ async function onCommandRun($: Parameters<RunHook>[0], e: Parameters<RunHook>[1]
     if (!opened) await git
     const detail = opened ? '' : toText(await currentGauges($), '\n') || txt.empty
     return { text: `${detail ? `${detail}\n` : ''}${await notes($)}\n${txt.help}` }
+  }
+  if (c.dashboard) {
+    const res = await openDashboard($)
+    if (!res.ok) return { text: res.noNode ? txt.dashboardNoNode : txt.dashboardFailed }
+    return { text: res.opened ? txt.dashboardOpened(res.path) : txt.dashboardWritten(res.path) }
   }
   // parseCommand returns `banner` as a boolean: true for "bandeau" or "bandeau on", false for "bandeau off".
   if (c.banner !== undefined) {
@@ -444,9 +450,18 @@ export const register: Register = (on, options) => {
     const js = await currentGauges($)
     const u = $.ui.resolve(e)
     const { Box, Text } = u
+    const Button = e.surface === 'desktop' && 'Button' in u ? u.Button : undefined
     return (
       <Box flexDirection="column" rowGap={1}>
         {js.length > 0 ? js.map(el => block(u, el, svgOf(u, e.surface))) : <Text dimColor>{txt.empty}</Text>}
+        {Button ? (
+          <Box flexDirection="row">
+            <Button key="dashboard" label={txt.dashboardLabel} onPress={async () => {
+              const res = await openDashboard($)
+              $.ui.toast(res.ok ? (res.opened ? txt.dashboardOpened(res.path) : txt.dashboardWritten(res.path)) : (res.noNode ? txt.dashboardNoNode : txt.dashboardFailed))
+            }} />
+          </Box>
+        ) : null}
         <Text dimColor size="caption">{await notes($)}</Text>
       </Box>
     )
