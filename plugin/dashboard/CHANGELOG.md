@@ -26,6 +26,7 @@ All notable changes to `conso-tokens` are listed here. The format follows
 - Antigravity quotas: a log moved with sonar's `quotaLogPath` is found whichever app starts the update.
 - With no Claude Code log and Antigravity turned off, `--antigravity` says that there is nothing to read instead of
   writing an empty page.
+- Windows: Refresh no longer flashes console windows when `conso-tokens serve` runs without a console.
 
 ## [0.15.0] - 2026-12-26
 

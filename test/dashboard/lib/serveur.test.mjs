@@ -7,7 +7,8 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, writeFileSync, readFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawn } from 'node:child_process';
+import childProcess, { spawn } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import {
   creerServeur, injecterApiLocale, extraireControles, lireOptionsServeur, lireVersion, nomExportValide, validerHote,
   validerOrigine,
@@ -1309,5 +1310,30 @@ test('#105 : serve --demo isole les données, sert la démo, gère /api/update e
       else process.env[k] = v;
     }
     rmSync(vraiDossier, { recursive: true, force: true });
+  }
+});
+
+test('mise à jour : agreger et exporter sont lancés avec windowsHide (pas de fenêtre sous Windows)', async t => {
+  // Un serveur sans console (lancé en arrière-plan) en ferait sinon apparaître une par script, à chaque Actualiser
+  const fauxCode = mkdtempSync(join(tmpdir(), 'conso-fenetres-'));
+  const lances = [];
+  const vraiSpawn = childProcess.spawn;
+  const simule = t.mock.method(childProcess, 'spawn', (commande, args, options) => {
+    lances.push({ script: args[0], windowsHide: options?.windowsHide });
+    return vraiSpawn(commande, args, options);
+  });
+  try {
+    syncBuiltinESMExports();
+    writeFileSync(join(fauxCode, 'agreger.mjs'), '');
+    writeFileSync(join(fauxCode, 'exporter.mjs'), '');
+    assert.equal((await executerMajParDefaut(fauxCode)).ok, true);
+    assert.deepEqual(lances, [
+      { script: join(fauxCode, 'agreger.mjs'), windowsHide: true },
+      { script: join(fauxCode, 'exporter.mjs'), windowsHide: true },
+    ]);
+  } finally {
+    simule.mock.restore();
+    syncBuiltinESMExports();
+    rmSync(fauxCode, { recursive: true, force: true });
   }
 });
