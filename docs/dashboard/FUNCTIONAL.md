@@ -253,15 +253,18 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 ### Archive and history
 - **Need**: Keep counted replies past Claude Code's 30-day cleanup and speed up re-runs.
 - **Rule**: Both archives write atomically and stop on unreadable JSON. Unchanged cold files (size/mtime, `±2 s` hot
-  guard) are skipped; `--full` forces re-read. Claude keeps highest output; Antigravity keys by conversation, step
-  and time and flags collisions `ambigue`. Passing `--output` outside the default `donnees.json` runs Claude Code
-  in memory only (reading the existing archive if present) without locking or modifying the data folder, archives,
+  guard) are skipped; `--full` forces re-read. Claude keeps highest output, skips `assistant` lines lacking a
+  non-empty string identifier (`message.id`, `requestId`, `uuid`, excluding literal `'undefined'`) as `illisibles`, and
+  purges any legacy `'undefined'` (`'undefined:advisor:<n>'`) archive keys; Antigravity keys by conversation, step and
+  time and flags collisions `ambigue`. Passing `--output` outside the default `donnees.json` runs Claude Code in memory
+  only (reading the existing archive if present) without locking or modifying the data folder, archives,
   `page-settings.json` or `donnees-antigravity.json`, requires Claude logs, and refuses any other path inside the data
   folder (exit code 2).
 - **How to check**: `test/dashboard/agreger.test.mjs` (incremental skip, `--full`, corrupt archive refusal,
-  off-target `--output` isolation); `test/dashboard/lib/sources/antigravity.test.mjs` (step collision flag, deleted
-  transcript kept).
-- **Code**: `plugin/dashboard/agreger.mjs`, `plugin/dashboard/lib/lecture.mjs`.
+  off-target `--output` isolation); `test/dashboard/lib/lecture.test.mjs` (missing/invalid Claude reply IDs counted
+  as `illisibles`); `test/dashboard/lib/sources/antigravity.test.mjs` (step collision flag, deleted transcript kept).
+- **Code**: `plugin/dashboard/agreger.mjs`, `plugin/dashboard/lib/lecture.mjs`,
+  `plugin/dashboard/lib/sources/claude-code.mjs`.
 
 ### Price updates
 - **Need**: Refresh Claude API prices from Anthropic's page without corrupting rates.
@@ -410,5 +413,4 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 
 ## Known gaps
 
-- Claude `assistant` lines lacking `message.id`, `requestId` and `uuid` share key `'undefined'`:
-  https://github.com/Gh0st113/conso-tokens/issues/210
+None.

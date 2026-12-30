@@ -79,12 +79,17 @@ function compteurs(v, detail) {
   };
 }
 
+const identifiant = v => (typeof v === 'string' && v.trim() && v.trim() !== 'undefined' ? v : null);
+
 // Réponses d'une ligne « assistant » : celle du modèle principal (compteurs du haut de usage), puis une par étape du
 // conseiller (usage.iterations, type advisor_message), avec son propre modèle et la clé « <id>:advisor:<n> » de
-// ccusage. Les étapes « message » sont déjà dans les compteurs du haut : jamais ajoutées une seconde fois.
+// ccusage. Les étapes « message » sont déjà dans les compteurs du haut : jamais ajoutées une seconde fois. Sans
+// identifiant chaîne non vide (message.id, requestId ou uuid), renvoie [] pour ne jamais créer de clé undefined.
 export function appelsDeLaLigne(o, { projet, cleProjet, session, sousAgent, agent = null }) {
-  const m = o.message, u = m.usage;
-  const id = m.id || o.requestId || o.uuid;
+  const m = o?.message, u = m?.usage;
+  if (!m || !u) return [];
+  const id = identifiant(m.id) ?? identifiant(o.requestId) ?? identifiant(o.uuid);
+  if (!id) return [];
   // agent : nom du fichier du sous-agent (24/11, fil de son cache) ; null pour la conversation principale.
   // cleProjet : clé brute du dossier dans ~/.claude/projects (null pour Cowork), gardée dans l'archive (#69)
   // afin que renommerProjets et motifProjet restent rétroactifs et réversibles.
@@ -269,7 +274,12 @@ async function lireFichierJournal({ f, racine, cowork }, etat, nomProjet) {
         illisibles++;
         continue;
       }
-      const [[id, principal], ...conseiller] = appelsDeLaLigne(o, { projet, cleProjet, session, sousAgent, agent });
+      const lus = appelsDeLaLigne(o, { projet, cleProjet, session, sousAgent, agent });
+      if (!lus.length) { // sans identifiant : la clé undefined écraserait les réponses entre elles
+        illisibles++;
+        continue;
+      }
+      const [[id, principal], ...conseiller] = lus;
       if (garder(appels, id, principal)) modifiee = true;
       const principalGarde = appels.get(id);
       for (const [idConseiller, appel] of conseiller) {
@@ -321,6 +331,18 @@ export function detecterDeriveFormat({
   return null;
 }
 
+const CLE_UNDEFINED = /^undefined(?::advisor:\d+)?$/;
+function purgerClesUndefined(appels) {
+  let purgee = false;
+  for (const cle of appels.keys()) {
+    if (cle === undefined || (typeof cle === 'string' && CLE_UNDEFINED.test(cle))) {
+      appels.delete(cle);
+      purgee = true;
+    }
+  }
+  return purgee;
+}
+
 // Lit les journaux [{ f, racine, cowork }] nouveaux ou modifiés (parcourir) et complète les Map de l'archive (tables)
 export async function lireJournaux(fichiers, tables, nomProjet, { complet = false, maintenant = Date.now() } = {}) {
   const etat = {
@@ -331,9 +353,12 @@ export async function lireJournaux(fichiers, tables, nomProjet, { complet = fals
     formes: tables.formes ?? new Map(),
     fichiers: tables.fichiers ?? new Map(),
   };
+  const purgee = purgerClesUndefined(etat.appels);
+  if (purgee) etat.fichiers.clear(); // force la relecture des journaux froids pour recalculer illisibles (#210)
   const bilan = await parcourir(
     fichiers, etat.fichiers, entree => lireFichierJournal(entree, etat, nomProjet), { complet, maintenant },
   );
+  if (purgee) bilan.modifiee = true;
   const derive = detecterDeriveFormat({ ...etat, maintenant });
   if (derive) console.error(derive);
   return bilan;

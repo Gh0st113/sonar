@@ -91,9 +91,12 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `c
   "never conversation content" rule lives there).
   `appelsDeLaLigne` (pure) turns one log line into answers: the main model's (top-level `usage`), then one per advisor
   step (`usage.iterations` of type `advisor_message`, own model, key `<id>:advisor:<n>`, as ccusage does); `message`
-  steps are already in the top-level counters. At equal output, a known answer takes the counters of the line read
-  but keeps its time, folder, session and sub-agent flag (a resumed session copies the original's messages); an
-  advisor step follows its main answer. `archive-appels.json` also stores an optional `fichiers` incremental index
+  steps are already in the top-level counters. If no non-empty string identifier (`message.id`, `requestId`, `uuid`,
+  excluding literal `'undefined'`) is present, `appelsDeLaLigne` returns `[]` and the line is counted as `illisibles`;
+  on read, `lireJournaux` also purges any legacy `'undefined'` (`'undefined:advisor:<n>'`) archive keys and clears the
+  `fichiers` cache when it does so. At equal output, a known answer takes the counters of the line read but keeps its
+  time, folder, session and sub-agent flag (a resumed session copies the original's messages); an advisor step follows
+  its main answer. `archive-appels.json` also stores an optional `fichiers` incremental index
   (`taille`, `mtimeMs`, `lignes`, `illisibles` keyed by resolved path): unchanged cold files are skipped (with a ±2 s
   hot-file guard to avoid racing active writes), vanished file entries are pruned without dropping archived counters,
   `parcourir` reports `modifiee` so `agreger.mjs` skips rewriting the archive when unchanged, and `--full` forces a

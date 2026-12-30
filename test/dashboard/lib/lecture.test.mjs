@@ -900,3 +900,95 @@ test('archive Antigravity (#130) : aller-retour, absente → nouvelle, illisible
     rmSync(dossier, { recursive: true, force: true });
   }
 });
+
+test('appelsDeLaLigne (#210) : sans identifiant chaîne non vide → [], sinon repli id → requestId → uuid', () => {
+  assert.deepEqual(appelsDeLaLigne({}, LIEU), []);
+  assert.deepEqual(appelsDeLaLigne({ message: {} }, LIEU), []);
+  const usage = { input_tokens: 10, output_tokens: 20 };
+  const sansId = (idMsg, extra = {}, u = usage) => ({
+    type: 'assistant', timestamp: '2026-11-15T10:00:00.000Z',
+    message: { ...(idMsg === undefined ? {} : { id: idMsg }), model: 'claude-opus-5-5', usage: u }, ...extra,
+  });
+  for (const invalide of [undefined, null, '', '   ', 'undefined', ' undefined ', 123, {}]) {
+    assert.deepEqual(appelsDeLaLigne(sansId(invalide), LIEU), []);
+    const avecConseiller = sansId(invalide, { requestId: invalide, uuid: invalide }, AVEC_CONSEILLER);
+    assert.deepEqual(appelsDeLaLigne(avecConseiller, LIEU), []);
+  }
+  // Identifiant valide entouré d'espaces : conservé tel quel sans trim (rétrocompatibilité des clés d'archive)
+  const avecEspaces = appelsDeLaLigne(sansId(' msg_1 '), LIEU);
+  assert.deepEqual(avecEspaces.map(([id]) => id), [' msg_1 ']);
+  // Repli message.id vide/invalide → requestId valide, puis requestId vide/invalide → uuid valide
+  const viaReq = appelsDeLaLigne(sansId('   ', { requestId: 'req_42', uuid: 'uuid_99' }), LIEU);
+  assert.deepEqual(viaReq.map(([id]) => id), ['req_42']);
+  const viaReqLiteral = appelsDeLaLigne(sansId('undefined', { requestId: 'req_44' }), LIEU);
+  assert.deepEqual(viaReqLiteral.map(([id]) => id), ['req_44']);
+  const viaReqNonChaine = appelsDeLaLigne(sansId(123, { requestId: 'req_43' }), LIEU);
+  assert.deepEqual(viaReqNonChaine.map(([id]) => id), ['req_43']);
+  const viaUuid = appelsDeLaLigne(sansId(null, { requestId: '  ', uuid: 'uuid_77' }, AVEC_CONSEILLER), LIEU);
+  assert.deepEqual(viaUuid.map(([id]) => id), ['uuid_77', 'uuid_77:advisor:0']);
+  const viaUuidNonChaine = appelsDeLaLigne(sansId('', { requestId: {}, uuid: 'uuid_78' }), LIEU);
+  assert.deepEqual(viaUuidNonChaine.map(([id]) => id), ['uuid_78']);
+});
+
+test('lireJournaux (#210) : lignes assistant sans identifiant comptées en illisibles et purge archive',
+  async () => {
+    const racine = mkdtempSync(join(tmpdir(), 'conso-sans-id-'));
+    try {
+      const dir = join(racine, 'C--projet');
+      mkdirSync(dir, { recursive: true });
+      const f = join(dir, 's1.jsonl');
+      const sansId1 = {
+        type: 'assistant', timestamp: '2026-11-15T10:00:00.000Z',
+        message: { model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: 20 } },
+      };
+      const sansId2 = {
+        type: 'assistant', timestamp: '2026-11-15T10:01:00.000Z', requestId: '   ', uuid: 'undefined',
+        message: { id: '', model: 'claude-opus-5-5', usage: AVEC_CONSEILLER },
+      };
+      const valide = {
+        type: 'assistant', timestamp: '2026-11-15T10:02:00.000Z',
+        message: { id: 'msg_ok', model: 'claude-opus-5-5', usage: { input_tokens: 5, output_tokens: 15 } },
+      };
+      writeFileSync(f, [sansId1, sansId2, valide].map(o => JSON.stringify(o)).join('\n') + '\n');
+      const froid = new Date(Date.now() - 60_000);
+      utimesSync(f, froid, froid);
+      const st = statSync(f);
+      const maintenant = Date.now();
+      const ancien = appelsDeLaLigne(ligne({ input_tokens: 1, output_tokens: 2 }), LIEU)[0][1];
+
+      // Archive héritée polluée par 'undefined' / 'undefined:advisor:0', avec une vieille réponse hors disque
+      // et un index froid à illisibles: 0 : la purge nettoie, garde msg_ancien et force la relecture du fichier froid
+      const tables = {
+        appels: new Map([
+          ['undefined', ancien],
+          ['undefined:advisor:0', ancien],
+          ['msg_ancien', ancien],
+        ]),
+        limites: new Map(), releves: new Map(),
+        compactages: new Map(), formes: new Map(),
+        fichiers: new Map([[resolve(f), { taille: st.size, mtimeMs: st.mtimeMs, lignes: 3, illisibles: 0 }]]),
+      };
+      const entrees = [{ f, racine, cowork: false }];
+
+      const r1 = await lireJournaux(entrees, tables, cle => cle, { maintenant });
+      assert.equal(r1.fichiersRelus, 1);
+      assert.equal(r1.modifiee, true);
+      assert.equal(r1.lignes, 3);
+      assert.equal(r1.illisibles, 2);
+      assert.equal(tables.appels.size, 2);
+      assert.deepEqual([...tables.appels.keys()], ['msg_ancien', 'msg_ok']);
+      assert.equal(tables.appels.has(undefined), false);
+      assert.equal(tables.appels.has('undefined'), false);
+      assert.equal(tables.appels.has('undefined:advisor:0'), false);
+      assert.equal(tables.fichiers.get(resolve(f)).illisibles, 2);
+
+      // Passage suivant sans changement : l'index incrémental saute le fichier froid et conserve illisibles: 2
+      const r2 = await lireJournaux(entrees, tables, cle => cle, { maintenant });
+      assert.equal(r2.fichiersRelus, 0);
+      assert.equal(r2.modifiee, false);
+      assert.equal(r2.lignes, 3);
+      assert.equal(r2.illisibles, 2);
+    } finally {
+      rmSync(racine, { recursive: true, force: true });
+    }
+  });
