@@ -245,9 +245,9 @@ export const DOSSIERS_DONNEES = ['data', 'donnees'];
 
 // Message de refus d'un emplacement que git pourrait publier, ou null s'il est permis. Dans tout le dépôt sonar, seuls
 // data/ et donnees/ du dossier du code sont permis, plus ce dossier lui-même pour les réglages (reglages: true).
-// Pur : `relatif` est path.relative, qui suit la casse du système.
+// Pur : `relatif` est relatifReel (fichiers.mjs), pour qu'un lien, un nom court ou une autre casse ne trompe personne.
 export function refusDansDepot({ racine, ici, chemin, origine, relatif, reglages = false }) {
-  const dehors = /^(?:\.\.(?:[\\/]|$)|[A-Za-z]:|[\\/])/;
+  const dehors = /^(?:\.\.(?:[\\/]|$)|[A-Za-z]:[\\/]|[\\/])/;
   if (dehors.test(relatif(racine, chemin))) return null;
   const r = relatif(ici, chemin);
   if (r === '' ? reglages : DOSSIERS_DONNEES.includes(r.split(/[\\/]/)[0])) return null;

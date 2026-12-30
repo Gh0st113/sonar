@@ -166,7 +166,7 @@ Past 3 MiB its content moves to an archive next to it (`quota-log.<date>.jsonl`)
 The **[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/plugin/dashboard)** dashboard (100% local, offline,
 zero npm dependencies, no background HTTP server) is bundled directly under `plugin/dashboard/`. Running
 `/sonar dashboard` or clicking **Dashboard** in either app runs `node <plugin>/dashboard/cli.mjs update --sonar`
-(requiring Node.js 22+; `--sonar` keeps settings and archive in `~/.conso-tokens` even when the plugin runs from a clone), emits one self-contained `~/.conso-tokens/data/dashboard.html` with all tables, CSS, JS and D3 inlined,
+(requiring Node.js 22+; `--sonar` keeps settings and archive in `~/.conso-tokens`, or `CONSO_TOKENS_DIR` if set, even when the plugin runs from a clone), emits one self-contained `~/.conso-tokens/data/dashboard.html` with all tables, CSS, JS and D3 inlined,
 and opens it in the default browser.
 
 ## How it works

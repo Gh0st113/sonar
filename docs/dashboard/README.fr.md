@@ -162,8 +162,8 @@ dossier, met la commande `conso-tokens` dans le PATH tout en gardant les donnée
 Dans un clone, `config.local.json` et `data/` sont dans `plugin/dashboard/`, pas à la racine du dépôt. Tout autre
 dossier de données dans le dépôt est refusé : git pourrait le publier.
 
-`/sonar tableau` utilise toujours `~/.conso-tokens/`, même si Sonar tourne lui-même depuis un clone : son archive et
-celle du clone restent séparées. Pour n'en garder qu'une, donnez `~/.conso-tokens` à `CONSO_TOKENS_DIR` avant les
+`/sonar tableau` utilise `~/.conso-tokens/` (ou `CONSO_TOKENS_DIR`, si elle est définie), même si Sonar tourne lui-même
+depuis un clone : son archive et celle du clone restent séparées. Pour n'en garder qu'une, donnez `~/.conso-tokens` à `CONSO_TOKENS_DIR` avant les
 commandes du clone.
 
 </details>

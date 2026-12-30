@@ -102,7 +102,7 @@ rm -rf "$DEMO_HOME"
 | Workflow | Triggers | What it checks |
 |---|---|---|
 | [.github/workflows/tests.yml](../.github/workflows/tests.yml) | Every PR and push to `main` | `npm test` on Ubuntu + Windows (Node 22) and `npm run test:claude` on Ubuntu + Windows with pinned `@anthropic-ai/claude-code` |
-| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push to `main` touching the dashboard, its tests, its launchers, `.gitattributes`, `.gitignore` or its workflows | Generates demo data in temp, runs `npm --prefix plugin/dashboard test` on Ubuntu + Windows (Node 22 / 24 / 26), checks git working tree stays clean |
+| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push to `main` touching the dashboard, its tests, the sonar files they depend on, `.gitattributes`, `.gitignore` or its workflows | Generates demo data in temp, runs `npm --prefix plugin/dashboard test` on Ubuntu + Windows (Node 22 / 24 / 26), checks git working tree stays clean |
 | [.github/workflows/publish-dashboard.yml](../.github/workflows/publish-dashboard.yml) | Push of tag `conso-tokens-v*` | Verifies tag matches `plugin/dashboard/package.json`, runs dashboard tests on demo data, publishes `conso-tokens` to npm via trusted publishing |
 
 ## Branching and releasing

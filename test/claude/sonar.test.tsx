@@ -49,7 +49,7 @@ let gitRuns = 0
 let gitBroken = false
 let openPanes: { id: string }[] = []
 // `ownStore`: no mocked store, the test plugs in its own.
-function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo'; pane?: boolean; tail?: string; store?: Record<string, unknown>; ownStore?: boolean; surfaces?: ('desktop' | 'terminal')[] | 'failing'; gitSlow?: boolean; onProcess?: (argv: string[]) => Promise<{ exitCode: number; stdout: string; stderr: string } | undefined> | { exitCode: number; stdout: string; stderr: string } | undefined } = {}) {
+function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo'; pane?: boolean; tail?: string; store?: Record<string, unknown>; ownStore?: boolean; surfaces?: ('desktop' | 'terminal')[] | 'failing'; gitSlow?: boolean; onProcess?: (argv: string[], timeoutMs?: number) => Promise<{ exitCode: number; stdout: string; stderr: string } | undefined> | { exitCode: number; stdout: string; stderr: string } | undefined } = {}) {
   const clock = mock.clock(on, { now: T0 })
   // Reset between tests: a call from a previous test must not pass for the current one.
   argvTail = []
@@ -69,7 +69,7 @@ function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo';
   on('session.repo', () => ({ value: opts.git === 'no-repo' ? null : { root: 'C:/Code/projet-a', remote: 'git@github.com:octo/projet-a.git', internal: false, name: null } }))
   on('process.run', async (_, e) => {
     if (opts.onProcess) {
-      const custom = await opts.onProcess([...e.argv])
+      const custom = await opts.onProcess([...e.argv], (e as { init?: { timeoutMs?: number } }).init?.timeoutMs)
       if (custom) return { value: { ...custom, isStdoutTruncated: false, isStderrTruncated: false } }
     }
     if (e.argv[0] === 'tail') {
@@ -1286,14 +1286,16 @@ test('/sonar dashboard on Windows: uses rundll32 opener (&-safe) and distinguish
 test('/sonar dashboard: skips a Node.js that is too old, stuck or unreadable, and says so when none is left', FR, async ($, on) => {
   const NVM = '/Users/alice/.nvm/versions/node'
   const ran: string[][] = []
+  const probeLimits = new Set<number | undefined>()
   // Reply of each executable to --version; undefined: missing.
   let versions: Record<string, string | undefined> = {}
   const clock = mockEngine(on, {
     git: 'no-repo',
-    onProcess: async (argv) => {
+    onProcess: async (argv, timeoutMs) => {
       ran.push(argv)
       if (argv[0] === 'open') return { exitCode: 0, stdout: '', stderr: '' }
       if (argv[1] !== '--version') return { exitCode: 0, stdout: 'dashboard -> /Users/alice/d.html\n', stderr: '' }
+      probeLimits.add(timeoutMs)
       const version = versions[argv[0]!]
       if (version === undefined) throw new Error('ENOENT')
       if (version === 'stuck') {
@@ -1318,6 +1320,7 @@ test('/sonar dashboard: skips a Node.js that is too old, stuck or unreadable, an
   versions = { node: 'v18.20.0', '/opt/homebrew/bin/node': 'stuck', '/usr/local/bin/node': 'broken', [`${NVM}/v24.1.0/bin/node`]: 'v24.1.0' }
   expect(await runSonar($, 'dashboard')).toBe('Tableau de bord ouvert : /Users/alice/d.html')
   expect(updates()).toEqual([`${NVM}/v24.1.0/bin/node`])
+  expect([...probeLimits]).toEqual([5_000])
 
   // Only old or unreadable ones: nothing is started.
   ran.length = 0

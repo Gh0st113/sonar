@@ -162,8 +162,8 @@ Run every `node cli.mjs …` command from `plugin/dashboard/`. *(Optional: `npm 
 In a clone, `config.local.json` and `data/` are in `plugin/dashboard/`, not at the root of the repository. Any other
 data folder inside the repository is refused: git could publish it.
 
-`/sonar dashboard` always uses `~/.conso-tokens/`, even if Sonar itself runs from a clone: its archive and the clone's
-stay separate. To use only one, set `CONSO_TOKENS_DIR` to `~/.conso-tokens` before the clone's commands.
+`/sonar dashboard` uses `~/.conso-tokens/` (or `CONSO_TOKENS_DIR`, if set), even if Sonar itself runs from a clone: its
+archive and the clone's stay separate. To use only one, set `CONSO_TOKENS_DIR` to `~/.conso-tokens` before the clone's commands.
 
 </details>
 

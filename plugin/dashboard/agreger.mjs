@@ -182,12 +182,14 @@ async function archiverAntigravity(archive, fichierArchive, { complet, nomProjet
 
 // Première archive : celle d'une autre installation n'est jamais reprise d'elle-même. tarifs.json n'est à copier que
 // hors du dossier du code : dans un clone, il est suivi par git et l'ancien remettrait de vieux prix.
-function annoncerNouvelleArchive({ DONNEES, BASE, ici }) {
+function annoncerNouvelleArchive({ DONNEES, BASE, BASE_CHOISIE, ici }) {
   const tarifs = BASE === ici ? '' : ' et son tarifs.json s\'il a été mis à jour,';
   console.log(`Info : nouvelle archive des compteurs créée dans ${DONNEES}. Si vous aviez un clone de `
     + `conso-tokens, copiez son config.local.json dans ${BASE} et, si ses données étaient dans son dossier `
     + `data/ ou donnees/ (défaut) ou à un chemin relatif (dataDir), copiez aussi ce dossier de données dans `
     + `${DONNEES},${tarifs} AVANT le prochain passage, pour garder son historique.`);
+  // Dossier donné par CONSO_TOKENS_DIR : choisi en connaissance de cause (ou démo, ou test), rien à signaler
+  if (BASE_CHOISIE) return;
   const autres = [join(homedir(), '.conso-tokens'), ici].flatMap(b => DOSSIERS_DONNEES.map(d => join(b, d)))
     .filter(d => d !== DONNEES && existsSync(join(d, 'archive-appels.json')));
   for (const d of autres) {
@@ -243,8 +245,8 @@ async function main(argv) {
 
   // Import dynamique après validation des options : config.mjs crée DONNEES sur le disque dès son chargement
   const {
-    DONNEES, BASE, ici, TARIFS_ECRITS, TARIFS_LIVRES, REMISE_A_ZERO, RESETS, RESETS_PRECIS, CACHE, FUSEAU, nomProjet,
-    PROMOTIONS, CREDITS_FABLE, ANTIGRAVITY,
+    DONNEES, BASE, BASE_CHOISIE, ici, TARIFS_ECRITS, TARIFS_LIVRES, REMISE_A_ZERO, RESETS, RESETS_PRECIS, CACHE, FUSEAU,
+    nomProjet, PROMOTIONS, CREDITS_FABLE, ANTIGRAVITY,
   } = await import('./lib/config.mjs');
 
   const sortie = opts.sortie ?? join(DONNEES, 'donnees.json');
@@ -271,7 +273,7 @@ async function main(argv) {
       const archive = lireArchive(fichierArchive);
       // Lue avant toute écriture : illisible, elle arrête le passage comme celle de Claude Code
       const archiveAntigravity = ANTIGRAVITY.active ? lireArchiveAntigravity(fichierArchiveAntigravity) : null;
-      if (archive.nouvelle) annoncerNouvelleArchive({ DONNEES, BASE, ici });
+      if (archive.nouvelle) annoncerNouvelleArchive({ DONNEES, BASE, BASE_CHOISIE, ici });
       const dejaArchives = archive.appels.size;
 
       const fichiers = [

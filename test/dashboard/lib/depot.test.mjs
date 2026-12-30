@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { etatDepot } from '../../../plugin/dashboard/lib/depot.mjs';
 
+// Lancé depuis un crochet git, ces variables feraient viser le vrai dépôt au lieu du dépôt jetable
+for (const nom of Object.keys(process.env)) if (nom.startsWith('GIT_')) delete process.env[nom];
+
 test('etatDepot : changement hors du tableau de bord ignoré, changement dedans signalé', () => {
   const racine = mkdtempSync(join(tmpdir(), 'conso-depot-'));
   try {

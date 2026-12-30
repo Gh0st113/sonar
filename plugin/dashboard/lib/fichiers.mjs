@@ -1,8 +1,8 @@
-// Écriture atomique (fichier temporaire unique + renommage) et verrou exclusif du dossier de données.
+// Écriture atomique (fichier temporaire unique + renommage), verrou exclusif du dossier de données et chemins réels.
 import {
-  mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync,
+  mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { HEURE_MS } from './temps.mjs';
 
 export const NOM_VERROU = '.agreger.lock';
@@ -13,6 +13,23 @@ export const DELAI_CORROMPU_MS = 5_000;
 const ESSAIS_MAX_VERROU = 5;
 
 let compteurTmp = 0;
+
+// Chemin que le disque connaît : liens suivis, noms courts de Windows et casse remis comme ils sont écrits. Ce qui
+// n'existe pas encore est ajouté tel quel à son premier dossier existant.
+export function cheminReel(chemin) {
+  const reste = [];
+  let courant = resolve(chemin);
+  for (;;) {
+    try { return join(realpathSync.native(courant), ...reste); } catch { /* pas encore créé, ou illisible */ }
+    const parent = dirname(courant);
+    if (parent === courant) return resolve(chemin);
+    reste.unshift(basename(courant));
+    courant = parent;
+  }
+}
+
+// path.relative entre les chemins réels : deux écritures d'un même dossier donnent le même résultat
+export const relatifReel = (de, vers) => relative(cheminReel(de), cheminReel(vers));
 
 // Écrit d'abord dans un fichier temporaire unique (PID + compteur) puis renomme : un lecteur concurrent ou une
 // interruption en cours d'écriture ne laisse jamais un fichier tronqué.

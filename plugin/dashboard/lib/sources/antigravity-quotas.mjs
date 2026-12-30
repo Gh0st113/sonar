@@ -28,7 +28,8 @@ export function dossierSonar(maison, env = process.env) {
 
 // Mêmes règles que isSafeLogPath du plugin sonar (plugin/antigravity/lib/settings.mjs), sauf le texte vide : sonar
 // n'écrit que dans un .jsonl à chemin absolu ou en ~/, jamais sur le réseau. Un test compare les deux.
-export function cheminJournalPermis(texte, systeme = process.platform) {
+export function cheminJournalPermis(valeur, systeme = process.platform) {
+  const texte = valeur.trim();
   if (/^[\\/]{2}/.test(texte) || texte.includes('\0') || !/\.jsonl$/i.test(texte)) return false;
   return systeme === 'win32' ? /^(~|[a-z]:)[\\/][^:]*$/i.test(texte) : /^(~[\\/]|\/)/.test(texte);
 }
@@ -45,8 +46,9 @@ export function fichierQuotas(maison, env = process.env) {
     // BOM : ajouté par certains éditeurs de Windows
     regle = JSON.parse(readFileSync(join(dossier, 'config.json'), 'utf8').replace(/^\uFEFF/, ''))?.quotaLogPath;
   } catch { /* plugin sonar absent, ou ses réglages illisibles */ }
-  const texte = typeof regle === 'string' ? regle.trim() : '';
-  if (!texte || !cheminJournalPermis(texte)) return join(dossier, 'quota-log.jsonl');
+  if (typeof regle !== 'string' || !cheminJournalPermis(regle)) return join(dossier, 'quota-log.jsonl');
+  // Sonar écrit avec « / » sur tous les systèmes, même si le réglage a des « \ »
+  const texte = regle.trim().replaceAll('\\', '/');
   return texte.startsWith('~') ? join(maison, texte.slice(2)) : texte;
 }
 
@@ -55,7 +57,7 @@ export function lireQuotas(maison) {
   const fichier = fichierQuotas(maison);
   let contenu;
   try {
-    contenu = readFileSync(fichier, 'utf8');
+    contenu = readFileSync(fichier, 'utf8').replace(/^\uFEFF/, '');
   } catch (e) {
     if (e.code !== 'ENOENT') {
       console.error(`ATTENTION : quotas Antigravity illisibles, ignorés : ${fichier} (${e.message})`);

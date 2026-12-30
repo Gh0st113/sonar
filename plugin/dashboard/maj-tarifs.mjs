@@ -9,7 +9,7 @@ import { join, dirname, resolve, relative, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { choisirBase, racineSonar, refusDansDepot } from './lib/reglages.mjs';
-import { ecrireAtomique } from './lib/fichiers.mjs';
+import { ecrireAtomique, relatifReel } from './lib/fichiers.mjs';
 
 const AIDE = `Usage : conso-tokens prices [--page <fichier>]
 
@@ -153,7 +153,7 @@ if (estScriptPrincipal(import.meta.url)) {
     // Écrit dans le dossier de base (issue #19 : jamais dans le paquet installé). Sans config.mjs :
     // la mise à jour des tarifs ne dépend pas de config.local.json et ne crée pas le dossier des données.
     const ici = dirname(fileURLToPath(import.meta.url));
-    const { mode, base } = choisirBase({
+    const { mode, base, force } = choisirBase({
       ici, existe: existsSync, env: process.env, maison: homedir(), joindre: join,
     });
     const dossier = resolve(base);
@@ -162,7 +162,8 @@ if (estScriptPrincipal(import.meta.url)) {
     const racine = racineSonar({ ici, existe: existsSync, joindre: join });
     if (racine !== null) {
       const refus = refusDansDepot({
-        racine, ici, chemin: dossier, relatif: relative, reglages: true, origine: 'CONSO_TOKENS_DIR',
+        racine, ici, chemin: dossier, relatif: relatifReel, reglages: true,
+        origine: force ? 'CONSO_TOKENS_DIR' : 'dossier des réglages',
       });
       if (refus) throw new Error(refus);
     } else if (mode === 'paquet' && !rel.startsWith('..') && !isAbsolute(rel)) {

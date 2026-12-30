@@ -169,7 +169,7 @@ Le tableau de bord **[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/
 ligne, zéro dépendance npm, sans serveur HTTP d'arrière-plan) est embarqué directement sous `plugin/dashboard/`. Taper
 `/sonar tableau` ou cliquer sur **Tableau de bord** dans l'une ou l'autre appli lance
 `node <plugin>/dashboard/cli.mjs update --sonar` (Node.js 22+ requis ; `--sonar` garde réglages et archive dans
-`~/.conso-tokens`, même quand le plugin tourne depuis un clone), génère un unique fichier autonome
+`~/.conso-tokens`, ou `CONSO_TOKENS_DIR` si elle est définie, même quand le plugin tourne depuis un clone), génère un unique fichier autonome
 `~/.conso-tokens/data/dashboard.html` (tables JSON, CSS, JS et D3 embarqués) et l'ouvre dans le navigateur.
 
 ## Fonctionnement

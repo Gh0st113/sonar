@@ -12,6 +12,7 @@ import {
   choisirAntigravity, DOSSIERS_DONNEES, racineSonar, refusDansDepot,
 } from './reglages.mjs';
 import { lireChoixPage } from './choix-page.mjs';
+import { relatifReel } from './fichiers.mjs';
 import { fabriquer } from './semaine.mjs';
 
 // Dossier du code = racine du paquet (ce fichier est dans lib/) : clone ou paquet, tarifs livrés, garde-fous
@@ -19,11 +20,12 @@ export const ici = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const choix = choisirBase({ ici, existe: existsSync, env: process.env, maison: homedir(), joindre: join });
 export const MODE = choix.mode;
 export const BASE = resolve(choix.base);
+export const BASE_CHOISIE = choix.force; // par CONSO_TOKENS_DIR
 // Dépôt sonar autour du code, même lancé par sonar (mode « paquet ») : le garde-fou dépend de l'endroit, pas du mode
 const depot = racineSonar({ ici, existe: existsSync, joindre: join });
 if (depot !== null) {
   const refus = refusDansDepot({
-    racine: depot, ici, chemin: BASE, relatif: relative, reglages: true,
+    racine: depot, ici, chemin: BASE, relatif: relatifReel, reglages: true,
     origine: choix.force ? 'CONSO_TOKENS_DIR' : 'dossier des réglages',
   });
   if (refus) throw new Error(`conso-tokens : ${refus}`);
@@ -71,7 +73,7 @@ export const DONNEES = c.dossierDonnees === undefined
 // écrasées par une mise à jour du paquet → refus
 if (depot !== null) {
   const refus = refusDansDepot({
-    racine: depot, ici, chemin: DONNEES, relatif: relative, origine: 'dataDir (ou dossierDonnees)',
+    racine: depot, ici, chemin: DONNEES, relatif: relatifReel, origine: 'dataDir (ou dossierDonnees)',
   });
   if (refus) erreur(`${refus} Un chemin relatif part de ${BASE}.`);
 }

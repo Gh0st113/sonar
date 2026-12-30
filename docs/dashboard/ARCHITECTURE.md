@@ -47,8 +47,10 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `c
   no file. This is the canonical API; `semaine.mjs` re-exports `lireCycle` / `CYCLE_DEFAUT` for older imports.
   `racineSonar` recognises a clone or worktree of the sonar repository: its base folder is then `plugin/dashboard/`,
   unless `CONSO_TOKENS_SONAR=1` (set by `update --sonar`, which both sonar launchers use) asks for `~/.conso-tokens`. In
-  that repository, whoever starts the run, `refusDansDepot` only allows `data/` and `donnees/` of the dashboard, the
-  folders git ignores (`config.mjs` and `maj-tarifs.mjs`).
+  that repository, whoever starts the run, `refusDansDepot` only allows data in `data/` and `donnees/` of the dashboard,
+  the folders git ignores; the dashboard folder itself can only be the base folder (`config.local.json`, ignored too,
+  and `tarifs.json`, tracked). `config.mjs` and `maj-tarifs.mjs` give it real paths (`relatifReel`), so a link, a short
+  name or another case does not get around it.
 - `semaine.mjs` is the only module that computes plan-week dates (`fabriquer(cycle)` → `debutSemaine`, `instantDebut`).
   The weekly cycle is in UTC (default Sunday 10:00), while calendar days use the configured `timeZone` (default
   `Europe/Paris`).
@@ -107,8 +109,8 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `c
   Several folders: the first one counts. No folder: `SANS_DOSSIER`, never `null`, which means Cowork in `agregats.mjs`.
 - `sources/antigravity-quotas.mjs` reads the weekly quota readings of the sonar plugin for Antigravity
   (`lireQuotas`), found by `fichierQuotas`: `SONAR_AGY_QUOTA_LOG`, else `quotaLogPath` in the plugin's `config.json`, else
-  `~/.gemini/sonar/quota-log.jsonl`. The path rules copy those of the plugin, which the npm package cannot import; a test
-  compares them. One `{ quota, t, pct, remise }` per line. `quota` is the `pool` of the
+  `~/.gemini/sonar/quota-log.jsonl`. The rules copy those of the plugin, which the npm package cannot import; a test
+  compares the answers of `cheminJournalPermis` and `isSafeLogPath`. One `{ quota, t, pct, remise }` per line. `quota` is the `pool` of the
   log: `gemini`, or `3p` for the Claude and GPT models. `presence` lines (nothing changed for 15 minutes) count as readings.
 - `quotas-antigravity.mjs` is pure: those readings → one row per quota (`quotasHebdo`), the last official percentage and
   the start of its counter (`debut`): seven days before the reset, or the time of an early reset. A drop of 5 points or
@@ -116,7 +118,8 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `c
   not known (not near 0, or found after a long gap): the page then shows no pace. No estimate and no cap in dollars: the
   price of one point varies too much between Gemini models.
 - `fichiers.mjs`: shared atomic writes (`ecrireAtomique`, unique temp file + `renameSync`) and exclusive data-directory
-  locking (`acquerirVerrou` / `avecVerrou`, `wx` lock file with PID + timestamp and stale-lock recovery).
+  locking (`acquerirVerrou` / `avecVerrou`, `wx` lock file with PID + timestamp and stale-lock recovery). Also the real
+  path of a folder that may not exist yet (`cheminReel`, `relatifReel`).
 - `agregats.mjs` is pure: answers, limits and readings → the fields of `donnees.json` (`agreger`). It works on copies,
   sorts all inputs canonically so `donnees.json` is byte-for-byte deterministic regardless of archive Map iteration
   order, and precomputes exact picodollar `BigInt` / `Float64Array` prefix sums in `indexer` so `cumulEntre` answers

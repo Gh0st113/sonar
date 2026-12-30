@@ -3,7 +3,9 @@
 // ailleurs. Lancer : node --test
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
+} from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -100,7 +102,10 @@ test('--sonar : réservé à update, une seule fois ; CONSO_TOKENS_DIR reste pri
     assert.match(r.stderr, /option inconnue « --sonar »/);
   }
   const ailleurs = join(maison, 'ailleurs');
-  assert.equal(lancer('cli.mjs', ['update', '--sonar'], { CONSO_TOKENS_DIR: ailleurs }).status, 0);
+  assert.equal(lancer('cli.mjs', ['update']).status, 0);
+  const force = lancer('cli.mjs', ['update', '--sonar'], { CONSO_TOKENS_DIR: ailleurs });
+  assert.equal(force.status, 0, force.stderr);
+  assert.doesNotMatch(force.stdout, /autre archive/);
   assert.ok(existsSync(archive(join(ailleurs, 'data'))));
   assert.equal(existsSync(join(maison, '.conso-tokens')), false);
 });
@@ -121,6 +126,33 @@ test('garde-fou : dans le dépôt, dataDir seulement dans data/ ou donnees/ du t
   }
   for (const d of [join(racine, 'data'), join(racine, 'plugin', 'data'), join(ici, 'autre'), join(racine, 'docs')])
     assert.equal(existsSync(d), false, d);
+});
+
+test('garde-fou : un lien, une autre casse ou un nom avec « : » ne le contournent pas', () => {
+  const { racine, ici, maison, lancer } = fauxDepot();
+  // Jonction sous Windows : aucun droit particulier, contrairement à un lien symbolique
+  const lien = join(maison, 'lien');
+  symlinkSync(racine, lien, 'junction');
+  const refuses = [lien, join(lien, 'conso', 'neuf'), join(lien, 'docs')];
+  // Même dossier pour le disque ? Vrai sous Windows, et sous macOS par défaut
+  const majuscules = racine.toUpperCase();
+  if (existsSync(majuscules)) refuses.push(join(majuscules, 'conso'));
+  if (process.platform !== 'win32') refuses.push(join(racine, 'c:conso'));
+  for (const refuse of refuses) for (const args of [['update'], ['prices', '--page', PAGE_TARIFS]]) {
+    const r = lancer('cli.mjs', args, { CONSO_TOKENS_DIR: refuse });
+    assert.notEqual(r.status, 0, `${args[0]} ${refuse}`);
+    assert.match(r.stderr, /CONSO_TOKENS_DIR .*dans le dépôt sonar/);
+  }
+  for (const nom of ['data', 'tarifs.json', 'conso', 'docs', 'c:conso'])
+    assert.equal(existsSync(join(racine, nom)), false, nom);
+  // Par le lien aussi, data/ du tableau de bord reste permis ; un data/ placé ailleurs par un lien l'est également
+  assert.equal(lancer('cli.mjs', ['update'], { CONSO_TOKENS_DIR: join(lien, 'plugin', 'dashboard') }).status, 0);
+  rmSync(join(ici, 'data'), { recursive: true });
+  const ailleurs = join(maison, 'ailleurs');
+  mkdirSync(ailleurs);
+  symlinkSync(ailleurs, join(ici, 'data'), 'junction');
+  assert.equal(lancer('cli.mjs', ['update']).status, 0);
+  assert.ok(existsSync(archive(ailleurs)));
 });
 
 test('garde-fou : CONSO_TOKENS_DIR dans le dépôt refusé, pour update (même par sonar) et prices', () => {

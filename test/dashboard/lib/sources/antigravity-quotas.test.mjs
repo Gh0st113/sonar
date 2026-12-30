@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { isSafeLogPath } from '../../../../plugin/antigravity/lib/settings.mjs';
 import {
   cheminJournalPermis, dossierSonar, fichierQuotas, lireQuotas, releveDeLaLigne,
@@ -44,6 +44,10 @@ test('journal absent : aucun relevé ; ligne coupée : ignorée et signalée, le
     writeFileSync(join(dossier, 'quota-log.jsonl'), `${JSON.stringify(LIGNE)}\r\n\n{"ts":"2026-12-16T09:0`);
     assert.deepEqual(lireQuotas(maison), [LU]);
     assert.match(erreurs.mock.calls[0].arguments[0], /1 ligne\(s\) illisible\(s\)/);
+    // Journal ouvert puis enregistré par un éditeur de Windows : la première ligne reste lue
+    writeFileSync(join(dossier, 'quota-log.jsonl'), `\uFEFF${JSON.stringify(LIGNE)}\n`);
+    assert.deepEqual(lireQuotas(maison), [LU]);
+    assert.equal(erreurs.mock.callCount(), 1);
   } finally {
     rmSync(maison, { recursive: true, force: true });
   }
@@ -56,7 +60,9 @@ function choisirAvec(contenu, { env = {}, dossier = ['.gemini', 'sonar'] } = {})
     mkdirSync(join(maison, ...dossier), { recursive: true });
     if (contenu !== null) writeFileSync(join(maison, ...dossier, 'config.json'), contenu);
     const f = fichierQuotas(maison, typeof env === 'function' ? env(maison) : env);
-    return f.replaceAll('\\', '/').replace(maison.replaceAll('\\', '/'), '<maison>');
+    // Séparateur du système seulement : un « \ » resté dans un nom sous Linux ou macOS est un défaut, à voir ici
+    const enBarres = chemin => chemin.split(sep).join('/');
+    return enBarres(f).replace(enBarres(maison), '<maison>');
   } finally {
     rmSync(maison, { recursive: true, force: true });
   }
@@ -71,6 +77,8 @@ test('journal des quotas : variable, puis réglage du plugin sonar, puis emplace
   assert.equal(choisirAvec(reglage(` ${absolu} `)), absolu);
   assert.equal(choisirAvec(reglage('~/mes/q.jsonl')), '<maison>/mes/q.jsonl');
   assert.equal(choisirAvec(reglage('~\\q.jsonl')), '<maison>/q.jsonl');
+  assert.equal(choisirAvec(reglage('~\\mes\\q.jsonl')), '<maison>/mes/q.jsonl');
+  assert.equal(choisirAvec(reglage(absolu.replace('/q', '\\q'))), absolu);
   assert.equal(choisirAvec(`\uFEFF${reglage('~/q.jsonl')}`), '<maison>/q.jsonl');
   assert.equal(choisirAvec(null), HABITUEL);
   for (const abime of ['', '{', 'null', '[]', '"texte"', '{}']) assert.equal(choisirAvec(abime), HABITUEL, abime);
@@ -93,7 +101,7 @@ test('cheminJournalPermis : mêmes réponses que isSafeLogPath du plugin sonar',
   const chemins = [
     '~/q.jsonl', '~\\q.jsonl', '~q.jsonl', '/q.jsonl', '//h/q.jsonl', '\\\\h\\q.jsonl', '/\\h/q.jsonl', 'C:/q.jsonl',
     'c:\\d\\Q.JSONL', 'C:q.jsonl', 'C:/a.txt:q.jsonl', 'q.jsonl', '../q.jsonl', '/q.txt', '/q.jsonl/', '/a\0.jsonl',
-    '~', '/',
+    '~', '/', ' ~/q.jsonl ', '\t/q.jsonl', ' //h/q.jsonl',
   ];
   for (const systeme of ['win32', 'darwin', 'linux']) for (const c of chemins)
     assert.equal(cheminJournalPermis(c, systeme), isSafeLogPath(c, systeme), `${systeme} ${JSON.stringify(c)}`);
