@@ -1,19 +1,19 @@
 # Functional Reference
 
-For contributors and coding agents maintaining `plugin/dashboard/` (`conso-tokens`).
+Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso-tokens`).
 `ARCHITECTURE.md` explains how the code is built; this file states what each feature delivers and why.
-`(to confirm)` marks a need or rule not stated in docs, help text or tests.
-`Not covered` marks a missing behaviour whose reason is not recorded.
+`(to confirm)` marks a need or rule not stated in docs, help text, tests or issues.
+`Known limit` marks an inherent constraint; `Not covered` marks a missing behaviour with no recorded reason.
 
 ## Rules that apply everywhere
 
 - **No conversation content**: only counters, model, time, folder and ids are read. Exception: Claude Code's
   `<synthetic>` rate-limit banner, for the reset time (`plugin/dashboard/lib/sources/claude-code.mjs`,
   `plugin/dashboard/lib/sources/antigravity.mjs`, `plugin/dashboard/lib/sources/antigravity-dossiers.mjs`).
-- **Separate tools**: Claude Code and Antigravity are never summed; `etat.tables` holds one source at a time
+- **Separate tools**: Claude Code and Antigravity are never summed; the page holds only one tool's data at a time
   (`plugin/dashboard/page/app.js`, `plugin/dashboard/page/antigravity.js`).
 - **Unknown is `null`, never 0**: Antigravity keeps missing values as `null`. Exception: Claude `sessions`/`projets`
-  store unpriced rows at `$0` + `appelsSansTarif`; the page turns `$0` into `null` or marks partial
+  store unpriced replies at `$0` with an unpriced count; the page turns `$0` into `null` or marks rows partial
   (`plugin/dashboard/lib/tables.mjs`, `plugin/dashboard/page/claude.js`, `plugin/dashboard/page/vue-calcul.js`).
 - **Archive retention**: archived replies stay when old logs are deleted (`plugin/dashboard/lib/lecture.mjs`).
 - **API-equivalent cost**: public API rates are a yardstick, never a bill (`plugin/dashboard/lib/tarifs.mjs`).
@@ -31,7 +31,8 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
   and per active day. Summary shows `%` vs prior equal span if complete, non-zero and `<= +999%` (floor `-99%`).
   Age warns past `1440` min (`> 24 h`). Averages skip unpriced rows ($) or missing counters (tokens).
 - **Left out on purpose**: Per-session average is hidden under a model filter (sessions mix models).
-- **How to check**: `test/dashboard/claude-page.test.mjs`, `test/dashboard/age-page.test.mjs`.
+- **How to check**: `test/dashboard/claude-page.test.mjs` (averages, evolution `%`, today's spend);
+  `test/dashboard/age-page.test.mjs` (minutes/hours/warning threshold, separate age per source).
 - **Code**: `plugin/dashboard/page/vue-calcul.js`, `plugin/dashboard/page/graphiques-vue.js`.
 
 ### By model and model filter (`modeles`)
@@ -40,7 +41,8 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
   unit, output and per-reply avg. Click filters overview, tiles, trends, hours, token types, context and sessions;
   second click clears. Unknown model uses `?`; absent selected model keeps its card.
 - **Left out on purpose**: Does not filter folders, data quality, plan gauge, caps or cache rebuilds.
-- **How to check**: `test/dashboard/antigravity-page.test.mjs`, `test/dashboard/couleurs.test.mjs`.
+- **How to check**: `test/dashboard/antigravity-page.test.mjs` (filter scope, kept absent card, shares);
+  `test/dashboard/couleurs.test.mjs` (contrast and colour-blind distinction across views).
 - **Code**: `plugin/dashboard/page/modeles.js`, `plugin/dashboard/page/vue-calcul.js`.
 
 ### Trends (`tendances`)
@@ -48,7 +50,8 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: Empty columns stay visible. Weeks follow plan cycle (Claude) or Mon–Sun (Antigravity). Current period gets
   a dashed outline and "in progress". Claude draws cycle lines and declared resets (`weekly` thin, `fable` dashed,
   `all` thick) on days, `↺` (`×N`) under cut weeks, and tooltip notes; future resets stay hidden.
-- **How to check**: `test/dashboard/resets-page.test.mjs`, `test/dashboard/antigravity-page.test.mjs`.
+- **How to check**: `test/dashboard/resets-page.test.mjs` (reset lines, `↺` marks, future reset hidden, current day);
+  `test/dashboard/antigravity-page.test.mjs` (empty weeks/months, stable model order).
 - **Code**: `plugin/dashboard/page/graphiques-tendances.js`, `plugin/dashboard/page/vue-calcul.js`.
 
 ### Hours (`heures`)
@@ -56,7 +59,8 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: Four 6 h blocks with `PEAK` badge above a `Days | Weeks | Months` grid (12 × 2 h rows, default `Days`)
   and Mon–Sun typical week. 6 steps use thresholds `0.12`, `0.28`, `0.48`, `0.72` of max. `Days` always shows an
   overview strip. Unknown values get a dashed outline, never 0.
-- **How to check**: `test/dashboard/heures-page.test.mjs`, `test/dashboard/antigravity-page.test.mjs`.
+- **How to check**: `test/dashboard/heures-page.test.mjs` (stale render cannot overwrite dates);
+  `test/dashboard/antigravity-page.test.mjs` (hour slots and unknown-cost outline).
 - **Code**: `plugin/dashboard/page/graphiques-vue.js`, `plugin/dashboard/page/apercu.js`.
 
 ### Token breakdown ("Where the tokens go")
@@ -64,33 +68,37 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: Shows volume and cost shares with active unit first. Notes unpriced reply count when costs show.
   Antigravity lists `thinking_tokens` separately ("outside total") since output inclusion is unverified.
 - **Left out on purpose**: Claude Code has no separate thinking row (included in `output_tokens`).
-- **How to check**: `test/dashboard/claude-page.test.mjs`, `test/dashboard/antigravity-page.test.mjs`.
+- **How to check**: `test/dashboard/claude-page.test.mjs` (shares, no thinking row);
+  `test/dashboard/antigravity-page.test.mjs` (missing cache write, separate thinking tokens).
 - **Code**: `plugin/dashboard/page/vue-calcul.js`, `plugin/dashboard/page/graphiques-vue.js`.
 
 ### Context size (`contexte`)
 - **Need**: See how many replies send large prompts (above 150k tokens, cache included).
 - **Rule**: Buckets `0-50k`, `50-100k`, `100-150k`, `150-250k`, `250k+` (input + cache write + read). Goal badge is
-  green when share `> 150k` is strictly `< maxShare` (default `0.5`, integer `%` in `0.01`–`1`). Antigravity
-  counts replies missing input or cache read in `sansContexte`, excluded from the share.
-- **How to check**: `test/dashboard/lib/reglages.test.mjs`, `test/dashboard/claude-page.test.mjs`.
+  green when share `> 150k` is strictly under `maxShare` (default `0.5`, integer `%` in `0.01`–`1`). Antigravity
+  excludes replies with missing input or cache read from the share.
+- **How to check**: `test/dashboard/lib/reglages.test.mjs` (`contextGoal` validation and default);
+  `test/dashboard/claude-page.test.mjs` (share `> 150k` by period).
 - **Code**: `plugin/dashboard/lib/agregats.mjs`, `plugin/dashboard/page/vue-calcul.js`.
 
 ### Work folders (`dossiers`)
 - **Need**: Find top work folders and click to filter sessions by folder.
-- **Rule**: Sums `projets` across the period (all models/subagents). Clicking toggles the Sessions folder filter and
-  scrolls there. In dollars, Claude turns `$0` into unknown if `appelsSansTarif > 0` and marks partial rows.
+- **Rule**: Sums `projets` over the period (all models/subagents). Clicking toggles the Sessions folder filter and
+  scrolls there. In dollars, Claude turns `$0` into unknown if any reply is unpriced and marks partial rows.
   Claude Desktop scratch folders group under `Claude Desktop (scratch)` unless renamed first.
 - **Left out on purpose**: Ignores the model filter (`projets` has no model column).
-- **How to check**: `test/dashboard/lib/reglages.test.mjs`, `test/dashboard/antigravity-page.test.mjs`.
+- **How to check**: `test/dashboard/lib/reglages.test.mjs` (scratch grouping and overrides);
+  `test/dashboard/claude-page.test.mjs` (unpriced folder becomes unknown or partial).
 - **Code**: `plugin/dashboard/lib/reglages.mjs`, `plugin/dashboard/page/vue-calcul.js`.
 
 ### Sessions (`sessions`)
 - **Need**: Find the costliest or largest conversations (with subagents) active in the period.
-- **Rule**: Keeps sessions whose `jour..jourFin` overlaps the period; filters text, folder and model before taking
-  the top 30 (by cost or tokens). CSV exports all matches. Shows main model (most replies), start time in the
+- **Rule**: Keeps sessions whose first-to-last active day overlaps the period; filters text, folder and model before
+  taking the top 30 (by cost or tokens). CSV exports all matches. Shows main model (most replies), start time in the
   configured time zone, max main context (no subagents) and subagent share.
 - **Left out on purpose**: Sorting by session ID was removed in 0.10.0 (`plugin/dashboard/CHANGELOG.md`).
-- **How to check**: `test/dashboard/antigravity-page.test.mjs`, `test/dashboard/claude-page.test.mjs`.
+- **How to check**: `test/dashboard/libelles.test.mjs` (filtering before top 30, subagent column, tools);
+  `test/dashboard/claude-page.test.mjs` (CSV token detail, partial cost).
 - **Code**: `plugin/dashboard/page/graphiques-calcul.js`, `plugin/dashboard/page/tableaux.js`.
 
 ### Data quality (`qualite`)
@@ -98,17 +106,18 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: Claude lists unpriced replies/models, gap days, compactions, capped weeks and off-PC points. Antigravity
   lists compactions (outside totals), assumed-price cost/models, unpriced/incomplete replies and folderless sessions
   (`Antigravity (sans dossier)`). Foldable note documents sources, limits and updates.
-- **How to check**: `test/dashboard/antigravity-page.test.mjs`, `test/dashboard/claude-page.test.mjs`.
+- **How to check**: `test/dashboard/antigravity-page.test.mjs` (assumed, unpriced, incomplete, compactions).
 - **Code**: `plugin/dashboard/page/vue-calcul.js`, `plugin/dashboard/page/graphiques-vue.js`.
 
 ## Features — Claude Code only
 
 ### Plan week (`forfait`)
 - **Need**: Know whether the current plan week will last until the next weekly reset.
-- **Rule**: Gauge uses `pctDepuis` (last official `%` since week start/reset + local cost / point price; caps at
-  `99.9` unless `100` is official), else dollars / cap. Two tones split local vs off-PC. Time mark shows from
-  hour 0; forecast requires `>= 24 h` elapsed and data `<= 24 h` old. `fableCredits` display separately.
-- **How to check**: `test/dashboard/forfait-page.test.mjs`, `test/dashboard/claude-page.test.mjs`.
+- **Rule**: Gauge uses last official `%` since week start/reset plus local cost divided by point price (caps at `99.9`
+  unless `100` is official), else dollars / cap. Two tones split local vs off-PC. Time mark shows from hour 0;
+  forecast requires `>= 24 h` elapsed and data `<= 24 h` old. `fableCredits` display separately.
+- **How to check**: `test/dashboard/forfait-page.test.mjs` (cycle details, default warning, pace, credits);
+  `test/dashboard/claude-page.test.mjs` (same gauge in both units, 168 h DST week).
 - **Code**: `plugin/dashboard/lib/hebdo.mjs`, `plugin/dashboard/page/vue-calcul.js`.
 
 ### Weekly cap and off-PC usage (`plafond`)
@@ -116,8 +125,9 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: Between readings `> 1 h` apart, rise `>= 1` pt with `< $0.50`/pt marks off-PC (`rise - cost / 2.44`).
   Each span adds `±1` pt; local share `< 10%` or range `> 25%` hides the cap dot. Cut weeks split per counter with
   `↺`. Sortable table expands for details and highlights the hovered week on the chart.
-- **Left out on purpose**: Simultaneous off-PC usage merges into the local point price (`hebdo.mjs`).
-- **How to check**: `test/dashboard/lib/hebdo.test.mjs`, `test/dashboard/plafond-page.test.mjs`.
+- **Known limit**: Simultaneous off-PC usage merges into the local point price (`hebdo.mjs`).
+- **How to check**: `test/dashboard/lib/hebdo.test.mjs` (off-PC detection, range cap, states);
+  `test/dashboard/plafond-page.test.mjs` (sort, expand, cut weeks, row hover sync).
 - **Code**: `plugin/dashboard/lib/hebdo.mjs`, `plugin/dashboard/page/graphiques-plafonds.js`.
 
 ### Weekly cap evolution (`pentes`)
@@ -126,23 +136,28 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
   `> 12 h`, dotted if `> 1 h` silent while spend `> $5`. Y axis breaks (`//`) if `min > 45%` of `max`.
   Scrolls past `22 px`/day with an overview strip.
 - **Left out on purpose**: Hidden in tokens; slopes only measure dollars per `%` (`index.html`).
-- **How to check**: `test/dashboard/lib/hebdo.test.mjs`, `test/dashboard/plafond-page.test.mjs`.
+- **How to check**: `test/dashboard/lib/hebdo.test.mjs` (8-pt gap, off-PC split);
+  `test/dashboard/lib/nuages.test.mjs` (Y-axis `//` break, silence style, dots on top);
+  `test/dashboard/plafond-page.test.mjs` (dates, overview strip).
 - **Code**: `plugin/dashboard/lib/hebdo.mjs`, `plugin/dashboard/page/graphiques-plafonds.js`.
 
 ### 5-hour windows (`plafond5h`)
-- **Need**: Track the cap of Claude Code's 5-hour session limit across windows.
+- **Need**: Track the cap of Claude Code's 5-hour session limit across windows. (to confirm)
 - **Rule**: Plots reached limits (solid dot) and projections with `pct >= 50` (hollow). Follows dollars or output
-  tokens (tooltip keeps both). Dense projections fold daily into min/median/max whiskers (`nbCreux > max(18, w/9)`);
-  reached limits stay individual. Scrolls past `22 px`/day with overview strip.
-- **How to check**: `test/dashboard/lib/tables.test.mjs`, `test/dashboard/plafond-page.test.mjs`.
+  tokens (tooltip keeps both). When there are many projected dots for the chart width, same-day projections fold into
+  min/median/max whiskers; reached limits stay individual. Scrolls past `22 px`/day with overview strip.
+- **How to check**: `test/dashboard/lib/tables.test.mjs` (`>= 50%` projection filter);
+  `test/dashboard/lib/nuages.test.mjs` (daily whiskers, reached dots on top, tokens tooltip);
+  `test/dashboard/plafond-page.test.mjs` (dates, overview strip).
 - **Code**: `plugin/dashboard/lib/tables.mjs`, `plugin/dashboard/page/graphiques-plafonds.js`.
 
 ### Fable weekly cap (`plafondFable`)
-- **Need**: Measure the separate weekly limit for Fable models (main replies and advisor steps).
-- **Rule**: Uses `fable` banners and readings `>= 10%`, excluding `fableCredits`. Off-PC `HORS` is skipped (lower cap
-  would false-trigger). `$0` cap reads unknown. Cut windows split per counter with `↺`. Card hides if none exist.
-- **Not covered**: Table spend stays in dollars even in tokens view (reason unknown).
-- **How to check**: `test/dashboard/lib/hebdo.test.mjs`, `test/dashboard/plafond-page.test.mjs`.
+- **Need**: Measure the separate weekly limit for Fable models (main replies and advisor steps). (to confirm)
+- **Rule**: Uses `fable` banners and readings `>= 10%`, excluding `fableCredits`. Off-PC heuristic is skipped (lower
+  cap would false-trigger). `$0` cap reads unknown. Cut windows split per counter with `↺`. Card hides if none exist.
+- **Left out on purpose**: Table spend stays in dollars even in tokens view (stated on the page).
+- **How to check**: `test/dashboard/lib/hebdo.test.mjs` (cut windows, `$0` cap, credits excluded);
+  `test/dashboard/plafond-page.test.mjs` (cut Fable chart and table rows).
 - **Code**: `plugin/dashboard/lib/hebdo.mjs`, `plugin/dashboard/page/tableaux.js`.
 
 ### Cache rebuilds (`reconstructions`)
@@ -150,8 +165,9 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: Flags replies reading `< 50%` of previous thread context while writing `>= minWrite` (default `20000`
   main, `10000` subagent). First match wins: `compactage`, `pause` (past TTL `auto`/`5m`/`1h`), `modele`, `outils`,
   `autre`. Compactions count apart from losses; zero causes hide.
-- **Left out on purpose**: Under ~100k context, instructions and tools alone exceed half (`index.html`).
-- **How to check**: `test/dashboard/lib/agregats.test.mjs`.
+- **Known limit**: Under ~100k context, instructions and tools alone exceed half (`index.html`).
+- **How to check**: `test/dashboard/lib/agregats.test.mjs` (cause order, TTL, subagent threads);
+  `test/dashboard/libelles.test.mjs` (bilingual causes, losses vs compactions wording).
 - **Code**: `plugin/dashboard/lib/agregats.mjs`, `plugin/dashboard/page/graphiques-repartition.js`.
 
 ## Features — Antigravity only
@@ -162,7 +178,8 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
   Weeks open on first use (`0%` with no fixed reset = "not started"). Drop `>= 5` pts without bounce marks an early
   reset; pace restarts only if `pct === 0` or `pct <= 5` within `1 h`. Past resets show unknown.
 - **Left out on purpose**: No dollar cap (point price varies too much across Gemini models).
-- **How to check**: `test/dashboard/lib/quotas-antigravity.test.mjs`, `test/dashboard/quotas-page.test.mjs`.
+- **How to check**: `test/dashboard/lib/quotas-antigravity.test.mjs` (early reset, bounce filter, undated drop);
+  `test/dashboard/quotas-page.test.mjs` (not started, past reset, folded Claude/GPT line).
 - **Code**: `plugin/dashboard/lib/quotas-antigravity.mjs`, `plugin/dashboard/lib/sources/antigravity-quotas.mjs`.
 
 ### "Read Antigravity" switch
@@ -170,7 +187,8 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: Local server only (absent in demo/static). Writes `page-settings.json` via `POST /api/update`;
   `config.local.json`'s `antigravity` key locks it (`403`). Turning off confirms (focus on Cancel), keeps
   `archive-antigravity.json`, and blocks during updates or when Claude has no data.
-- **How to check**: `test/dashboard/lecture-antigravity-page.test.mjs`, `test/dashboard/lib/serveur-lecture.test.mjs`.
+- **How to check**: `test/dashboard/lecture-antigravity-page.test.mjs` (states, Cancel focus, lock, single tool);
+  `test/dashboard/lib/serveur-lecture.test.mjs` (`403` lock, server-returned state).
 - **Code**: `plugin/dashboard/lib/choix-page.mjs`, `plugin/dashboard/page/lecture-antigravity.js`.
 
 ## Page frame
@@ -180,15 +198,18 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: Selector shows when `>= 2` ticked tools are exported. Settings ticks, reorders (arrows keep focus) and
   opens last viewed or first ticked. Last ticked locks; if none ticked exist in export, filter is ignored. First
   visit opens the first tool with data or an error table.
-- **How to check**: `test/dashboard/antigravity-page.test.mjs`, `test/dashboard/reglages-page.test.mjs`.
+- **How to check**: `test/dashboard/antigravity-page.test.mjs` (visibility rules, ordering, default opening tool);
+  `test/dashboard/reglages-page.test.mjs` (locked last box, arrow focus).
 - **Code**: `plugin/dashboard/page/antigravity.js`, `plugin/dashboard/page/reglages-page.js`.
 
 ### Period, unit, language and theme
 - **Need**: Slice by date window, unit, language and theme in the browser.
 - **Rule**: Presets `7`, `30`, `90` (default), `365`, `tout`, custom `Dates…`, and year dropdown when `>= 2` years
-  exist. Unit switches `dollars`/`tokens` (default sort follows). Languages (`fr`, `en`) cover all UI text.
+  exist. Unit switches `dollars`/`tokens` (default sort follows). Languages (`fr`, `en`) cover all text.
   Theme `auto` deletes `cc-theme` so OS decides. Stored in `localStorage` per origin.
-- **How to check**: `test/dashboard/libelles.test.mjs`, `test/dashboard/reglages-page.test.mjs`.
+- **How to check**: `test/dashboard/lib/serveur.test.mjs` (3-year anchor, presets, custom range);
+  `test/dashboard/libelles.test.mjs` (single period bar, full `fr`/`en` coverage);
+  `test/dashboard/reglages-page.test.mjs` (`auto` clears saved theme).
 - **Code**: `plugin/dashboard/page/contexte.js`, `plugin/dashboard/page/donnees.js`.
 
 ### Hidden folder names
@@ -196,7 +217,8 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: `Hidden` replaces names with deterministic `Folder 1`, `Folder 2`… ranked by full-history cost across
   charts, filters, sessions and CSV. Shared folders keep their Claude rank. `<option>` values use `#N` keys;
   turning it on clears session search text.
-- **How to check**: `test/dashboard/antigravity-page.test.mjs`, `test/dashboard/reglages-page.test.mjs`.
+- **How to check**: `test/dashboard/libelles.test.mjs` (deterministic ranking, natural sort, no search leak);
+  `test/dashboard/reglages-page.test.mjs` (button state persisted).
 - **Code**: `plugin/dashboard/page/graphiques-calcul.js`, `plugin/dashboard/page/contexte.js`.
 
 ### CSV export
@@ -205,7 +227,8 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
   and CRLF. Strings starting with `= + - @ \t \r` get a leading `'`; finite negatives stay numeric. Shared CSVs
   spell out `null` as "not provided"/"unknown".
 - **Not covered**: Cap CSVs leave `null` numeric cells empty instead of spelling them out (reason unknown).
-- **How to check**: `test/dashboard/antigravity-page.test.mjs`, `test/dashboard/plafond-page.test.mjs`.
+- **How to check**: `test/dashboard/libelles.test.mjs` (formula neutralization, RFC 4180, cap & session CSVs);
+  `test/dashboard/antigravity-page.test.mjs` (shared daily/hourly CSVs).
 - **Code**: `plugin/dashboard/page/graphiques-calcul.js`, `plugin/dashboard/page/vue-calcul.js`.
 
 ### Refresh button
@@ -213,7 +236,7 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: Shown only with `<meta name="conso-local-api" content="1">`. `POST /api/update` checks `Host`, `Origin`,
   `Sec-Fetch-Site`, `Content-Type`, returns `409` when busy, enforces `updateTimeoutSeconds` (`5`–`3600` s, default
   `120`), and shows duration and `CONTRÔLES`.
-- **How to check**: `test/dashboard/lib/serveur.test.mjs`.
+- **How to check**: `test/dashboard/lib/serveur.test.mjs` (header checks, `409` busy, timeout priority).
 - **Code**: `plugin/dashboard/lib/serveur.mjs`, `plugin/dashboard/page/maj.js`.
 
 ## Data and settings
@@ -223,7 +246,8 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: Both archives write atomically and stop on unreadable JSON. Unchanged cold files (size/mtime, `±2 s` hot
   guard) are skipped; `--full` forces re-read. Claude keeps highest output; Antigravity keys by conversation, step
   and time and flags collisions `ambigue`.
-- **How to check**: `test/dashboard/agreger.test.mjs`, `test/dashboard/lib/sources/antigravity.test.mjs`.
+- **How to check**: `test/dashboard/agreger.test.mjs` (incremental skip, `--full`, corrupt archive refusal);
+  `test/dashboard/lib/sources/antigravity.test.mjs` (step collision flag, deleted transcript kept).
 - **Code**: `plugin/dashboard/agreger.mjs`, `plugin/dashboard/lib/lecture.mjs`.
 
 ### Price updates
@@ -232,7 +256,8 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
   `1.25×`/`2×` cache-write ratios, refuses on doubt, keeps removed base prices, writes `tarifs.json` atomically.
   Gemini prices are manual (`gemini-4-hydrogen-tiered` marked `suppose: true`).
 - **Left out on purpose**: `prices` never updates Gemini rates (manual table preserves `suppose`).
-- **How to check**: `test/dashboard/maj-tarifs.test.mjs`, `test/dashboard/lib/tarifs-antigravity.test.mjs`.
+- **How to check**: `test/dashboard/maj-tarifs.test.mjs` (malformed page refusals, `15 s` timeout keeps file);
+  `test/dashboard/lib/tarifs-antigravity.test.mjs` (manual Gemini rates, cache write rule).
 - **Code**: `plugin/dashboard/maj-tarifs.mjs`, `plugin/dashboard/lib/tarifs-antigravity.mjs`.
 
 ### Consistency checks (`CONTRÔLES`)
@@ -240,7 +265,7 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: Two levels: `anomalie` (bug) and `aVerifier` (warning). Reconciles totals (signed rounding if raw costs
   exist), checks states, no cross-tool session overlap, `0.5×`–`2×` slope-median band (last 2 weeks), sonar silence
   `> 24 h`, and confirmed weekly drops `>= 3` pts.
-- **How to check**: `test/dashboard/lib/controles.test.mjs` (runs on real data; skipped when absent).
+- **How to check**: `test/dashboard/lib/controles.test.mjs` (breaks one rule per test; skipped without real data).
 - **Code**: `plugin/dashboard/lib/controles.mjs`, `plugin/dashboard/exporter.mjs`.
 
 ### Declared resets
@@ -248,7 +273,8 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: List `{ when, type, note }` (UTC `YYYY-MM-DDTHH:MMZ`, no seconds) cuts `weekly`/`hebdo`, `fable` (5 h +
   Fable), or `all` (conflicts refused). Legacy `{ "YYYY-MM-DD": "note" }` marks the week `reset`. Future resets cut
   nothing until reached.
-- **How to check**: `test/dashboard/lib/reglages.test.mjs`, `test/dashboard/resets-page.test.mjs`.
+- **How to check**: `test/dashboard/lib/reglages.test.mjs` (validation, legacy form, `all` conflicts);
+  `test/dashboard/resets-page.test.mjs` (chart rendering of resets and future-reset hiding).
 - **Code**: `plugin/dashboard/lib/reglages.mjs`, `plugin/dashboard/lib/agregats.mjs`.
 
 ### Usage promotions
@@ -256,7 +282,8 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: `promotions` takes non-overlapping UTC `[start, end[`, `multiplier` `0.1`–`10` (`!== 1`), optional `fable`
   (default `true`) and `note` (`<= 40` chars). Costs stay real; weighted cost (`cost / multiplier`) drives caps and
   checks. Cap projects remainder at end-of-window multiplier; mixed windows are indicative.
-- **How to check**: `test/dashboard/lib/promotions.test.mjs`, `test/dashboard/lib/reglages.test.mjs`.
+- **How to check**: `test/dashboard/lib/promotions.test.mjs` (window classification, real cap formula);
+  `test/dashboard/lib/reglages.test.mjs` (overlap and bound checks).
 - **Code**: `plugin/dashboard/lib/promotions.mjs`, `plugin/dashboard/lib/hebdo.mjs`.
 
 ### Fable on usage credits
@@ -265,15 +292,17 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
   weekly/5 h/Fable caps, slopes and off-PC checks but stay in cost totals and charts. Plan week card prints them apart;
   `exporter.mjs` refuses config mismatches.
 - **Left out on purpose**: Nothing is inferred from `plans` (launch offers changed eligibility).
-- **How to check**: `test/dashboard/lib/reglages.test.mjs`, `test/dashboard/lib/agregats.test.mjs`.
+- **How to check**: `test/dashboard/lib/reglages.test.mjs` (period validation);
+  `test/dashboard/lib/agregats.test.mjs` (excluded from caps, kept in costs).
 - **Code**: `plugin/dashboard/lib/reglages.mjs`, `plugin/dashboard/lib/agregats.mjs`.
 
 ### Plan changes
 - **Need**: Separate caps across plan upgrades or downgrades without mixing histories.
 - **Rule**: `plans` maps `YYYY-MM-DD` to a label (`<= 40` chars). Case-insensitive changes mark transition weeks
-  `indicatifDe -> indicatifA`: cap line uses a dashed bridge, checks/medians stay per plan, transition weeks skip
+  indicative (`previous -> new`): cap line uses a dashed bridge, checks/medians stay per plan, transition weeks skip
   comparisons and reset alerts.
-- **How to check**: `test/dashboard/lib/reglages.test.mjs`, `test/dashboard/lib/controles.test.mjs`.
+- **How to check**: `test/dashboard/lib/reglages.test.mjs` (label/date rules, case folding);
+  `test/dashboard/lib/controles.test.mjs` (per-plan plausibility medians).
 - **Code**: `plugin/dashboard/lib/reglages.mjs`, `plugin/dashboard/lib/controles.mjs`.
 
 ### Periods with missing logs
@@ -281,14 +310,16 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: `gaps` (`trous`) accepts `["YYYY-MM-DD", "YYYY-MM-DD", "reason"]` (real dates, year `2020` to
   `currentYear + 1`, `start <= end`). Day series expand to gap bounds; orange band on days, "incomplete" on
   weeks/months.
-- **How to check**: `test/dashboard/lib/reglages.test.mjs`, `test/dashboard/lib/tables.test.mjs`.
+- **How to check**: `test/dashboard/lib/reglages.test.mjs` (date and year bounds);
+  `test/dashboard/lib/tables.test.mjs` (continuous days include declared gaps).
 - **Code**: `plugin/dashboard/lib/reglages.mjs`, `plugin/dashboard/lib/tables.mjs`.
 
 ### Manual readings
 - **Need**: Feed official `%` readings when sonar is absent or missed a limit.
 - **Rule**: `readings.json` (or `releves.json`, never both) takes `[{ ts, hebdo, hebdoReset, cinqH, cinqHReset,
   fable, fableReset }]`. Bad entries or `%` outside `0`–`100` are warned and dropped. `< 10%` feeds only the gauge.
-- **How to check**: `test/dashboard/lib/lecture.test.mjs`, `test/dashboard/empreintes.test.mjs`.
+- **How to check**: `test/dashboard/lib/lecture.test.mjs` (validation and `%` range);
+  `test/dashboard/empreintes.test.mjs` (snapshot includes a manual reading).
 - **Code**: `plugin/dashboard/lib/lecture.mjs`, `plugin/dashboard/lib/agregats.mjs`.
 
 ## Ways to open it
@@ -296,9 +327,11 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 ### Sonar button or `/sonar dashboard`
 - **Need**: Open an up-to-date dashboard from Claude Desktop or Antigravity with no server.
 - **Rule**: Runs `node plugin/dashboard/cli.mjs update --sonar` (`~/.conso-tokens/` unless `CONSO_TOKENS_DIR`),
-  forwards Sonar paths and `--antigravity` when `~/.gemini` exists, builds self-contained `dashboard.html` and opens
-  it over `file://` (`120 s` timeout, Node 22+). Refresh and switch stay absent.
-- **How to check**: `test/dashboard/clone.test.mjs`, `test/sonar/agy-dashboard.test.mjs`.
+  builds self-contained `dashboard.html` and opens it over `file://` (`120 s` timeout, Node 22+). The Claude mod
+  adds `--antigravity` if `~/.gemini` contains `sonar`, `antigravity`, `antigravity-cli` or `antigravity-ide`. The
+  Antigravity plugin always passes `CONSO_TOKENS_ANTIGRAVITY=1`. A saved choice is never changed.
+- **How to check**: `test/dashboard/clone.test.mjs` (`--sonar` keeps `~/.conso-tokens`);
+  `test/sonar/agy-dashboard.test.mjs` (forwards paths and keeps Antigravity enabled across Claude runs).
 - **Code**: `plugin/claude/dashboard.ts`, `plugin/antigravity/lib/dashboard.mjs`.
 
 ### `conso-tokens serve`
@@ -306,15 +339,17 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: Binds `127.0.0.1` only (default `8421`, `--port`, `--no-open`, `--update-timeout`). Whitelists static
   assets (excludes `page/package.json`, `d3.LICENSE`), adds `X-Conso-Gen`, injects local meta tags, guards
   `POST /api/update` with an RW lock.
-- **How to check**: `test/dashboard/lib/serveur.test.mjs`, `test/dashboard/lib/serveur-lecture.test.mjs`.
+- **How to check**: `test/dashboard/lib/serveur.test.mjs` (whitelist, CSP, RW lock, timeout);
+  `test/dashboard/lib/serveur-lecture.test.mjs` (switch endpoints and `403` lock).
 - **Code**: `plugin/dashboard/lib/serveur.mjs`, `plugin/dashboard/cli.mjs`.
 
 ### Page hosted elsewhere
-- **Need**: Host on a static HTTP server (nginx, Caddy, TrueNAS) without Node.
+- **Need**: Host on a static HTTP server (nginx, Caddy, TrueNAS) without Node. (to confirm)
 - **Rule**: `conso-tokens page` prints `page/` and `export/`. Expose only `export/` (never archives, readings or
   config). Sub-paths need a trailing slash. Refresh and switch hide without local meta tags.
-- **Left out on purpose**: Opening `page/index.html` over `file://` fails (`fetch` blocked); use `dashboard.html`.
-- **How to check**: `test/dashboard/cli.test.mjs`, `test/dashboard/paquet.test.mjs`.
+- **Known limit**: Opening `page/index.html` over `file://` fails (`fetch` blocked); use `dashboard.html`.
+- **How to check**: `test/dashboard/cli.test.mjs` (`page` command options and help);
+  `test/dashboard/paquet.test.mjs` (asset whitelist covers page graph).
 - **Code**: `plugin/dashboard/cli.mjs`, `plugin/dashboard/page/donnees.js`.
 
 ### Simulated data
@@ -322,8 +357,8 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
 - **Rule**: `conso-tokens serve --demo` runs `demo/generer-demo.mjs` in an isolated temp folder (`HOME`,
   `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `XDG_CONFIG_HOME`, `CONSO_TOKENS_DIR`) with 8 fixed-seed weeks
   (`~$180` weekly, `~$45` 5 h, `~$120` Fable, Mythos, full reset) + Antigravity; cleans up on exit.
-- **How to check**: `node cli.mjs serve --demo --port 8599 --no-open` in `plugin/dashboard/`;
-  `test/dashboard/empreintes.test.mjs`.
+- **How to check**: `test/dashboard/lib/serveur.test.mjs` (`serve --demo` isolates data and cleans up);
+  `test/dashboard/empreintes.test.mjs` (demo exports match recorded fingerprints).
 - **Code**: `plugin/dashboard/demo/generer-demo.mjs`, `plugin/dashboard/lib/serveur.mjs`.
 
 ## Known gaps
@@ -332,9 +367,9 @@ For contributors and coding agents maintaining `plugin/dashboard/` (`conso-token
   https://github.com/Gh0st113/conso-tokens/issues/207
 - `conso-tokens prices` keeps a removed model's base price but drops its long-prompt tier:
   https://github.com/Gh0st113/conso-tokens/issues/208
-- Antigravity Helium cache writes from `2027-01-12` count as `$0` without `appelsIncomplets`:
+- Antigravity Helium cache writes from `2027-01-12` count as `$0` without being flagged incomplete:
   https://github.com/Gh0st113/conso-tokens/issues/209
 - Claude `assistant` lines lacking `message.id`, `requestId` and `uuid` share key `'undefined'`:
   https://github.com/Gh0st113/conso-tokens/issues/210
-- `export` and Antigravity switch write outside the lock (`rmSync` without `force`; failed update leaves it on):
-  https://github.com/Gh0st113/conso-tokens/issues/211
+- The Antigravity switch saves `page-settings.json` before the update runs and leaves it on if the update fails
+  (`exporter.mjs` now runs under `avecVerrou`): https://github.com/Gh0st113/conso-tokens/issues/211
