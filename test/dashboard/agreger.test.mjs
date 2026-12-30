@@ -19,6 +19,10 @@ function envIsole(maison, dataDir) {
     ...process.env,
     HOME: maison,
     USERPROFILE: maison,
+    APPDATA: maison,
+    LOCALAPPDATA: maison,
+    XDG_CONFIG_HOME: maison,
+    CLAUDE_CONFIG_DIR: '',
     CONSO_TOKENS_DIR: dataDir,
   };
 }
@@ -651,3 +655,201 @@ test(
     }
   },
 );
+
+test('agreger.mjs (#207) : --output hors cible avec --logs, --full et verrou actif garde DONNEES intact', () => {
+  const base = mkdtempSync(join(tmpdir(), 'conso-agr-207-c1-'));
+  try {
+    const maison = join(base, 'home');
+    const dataDir = join(base, 'conso');
+    const donnees = join(dataDir, 'data');
+    const ailleurs = join(base, 'ailleurs');
+    const logsExternes = join(base, 'logs-externes');
+    creerJournalMinimal(maison, 'msg_local');
+    mkdirSync(dataDir);
+    mkdirSync(ailleurs);
+    mkdirSync(join(logsExternes, 'C--autre-pc'), { recursive: true });
+    writeFileSync(
+      join(logsExternes, 'C--autre-pc', 'ext.jsonl'),
+      ligneUsage('msg_externe', '2026-11-16T10:00:00.000Z') + '\n',
+    );
+    writeFileSync(join(dataDir, 'config.local.json'), JSON.stringify({ antigravity: { enabled: true } }));
+    const fAgy = join(
+      maison, '.gemini', 'antigravity', 'brain', 'c1', '.system_generated', 'logs', 'transcript.jsonl',
+    );
+    mkdirSync(dirname(fAgy), { recursive: true });
+    ecrireFroid(fAgy, etapeAntigravity(1) + '\n');
+
+    const env = envIsole(maison, dataDir);
+    const r0 = spawnSync(process.execPath, [AGREGER], { env, encoding: 'utf8' });
+    assert.equal(r0.status, 0, r0.stderr);
+    assert.deepEqual(
+      readdirSync(donnees).sort(),
+      ['archive-antigravity.json', 'archive-appels.json', 'donnees-antigravity.json', 'donnees.json'],
+    );
+    const photoAvant = photographier(donnees);
+
+    const sortieExterne = join(ailleurs, 'test.json');
+    const bloqueur = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    const cheminVerrou = join(donnees, NOM_VERROU);
+    try {
+      writeFileSync(cheminVerrou, JSON.stringify({
+        pid: bloqueur.pid, creeLe: new Date().toISOString(), jeton: 'bloqueur-207',
+      }));
+      const r1 = spawnSync(
+        process.execPath,
+        [AGREGER, '--logs', logsExternes, '--output', sortieExterne, '--full'],
+        { env, encoding: 'utf8' },
+      );
+      assert.equal(r1.status, 0, r1.stderr);
+      assert.match(r1.stdout, /en mémoire.*--output hors cible/);
+      assert.doesNotMatch(r1.stdout, /Antigravity/);
+      const resultat = JSON.parse(readFileSync(sortieExterne, 'utf8'));
+      assert.equal(resultat.reponsesUniques, 2);
+    } finally {
+      bloqueur.kill();
+      rmSync(cheminVerrou, { force: true });
+    }
+    assert.deepEqual(photographier(donnees), photoAvant);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('agreger.mjs (#207) : --output hors cible sans archive, avec --antigravity et sans journal', () => {
+  const base = mkdtempSync(join(tmpdir(), 'conso-agr-207-c2-'));
+  try {
+    const maison = join(base, 'home');
+    const dataDir = join(base, 'conso');
+    const donnees = join(dataDir, 'data');
+    const ailleurs = join(base, 'ailleurs');
+    creerJournalMinimal(maison, 'msg_local');
+    mkdirSync(ailleurs);
+    const env = envIsole(maison, dataDir);
+
+    // DONNEES vierge + --antigravity : ni archive, ni page-settings, ni annonce nouvelle archive
+    const sortieVierge = join(ailleurs, 'vierge.json');
+    const r1 = spawnSync(process.execPath, [AGREGER, '--antigravity', '--output', sortieVierge], {
+      env, encoding: 'utf8',
+    });
+    assert.equal(r1.status, 0, r1.stderr);
+    assert.equal(JSON.parse(readFileSync(sortieVierge, 'utf8')).reponsesUniques, 1);
+    assert.equal(existsSync(join(donnees, 'archive-appels.json')), false);
+    assert.equal(existsSync(join(donnees, 'page-settings.json')), false);
+    assert.doesNotMatch(r1.stdout, /nouvelle archive/);
+    assert.match(r1.stdout, /en mémoire/);
+
+    // Antigravity éteint avec un ancien donnees-antigravity.json : ne le supprime pas
+    const ancienAgy = '{"temoin":"garde"}';
+    const fichierAgy = join(donnees, 'donnees-antigravity.json');
+    writeFileSync(fichierAgy, ancienAgy);
+    const sortieTest = join(ailleurs, 'test.json');
+    const r2 = spawnSync(process.execPath, [AGREGER, '--antigravity', '--output', sortieTest], {
+      env, encoding: 'utf8',
+    });
+    assert.equal(r2.status, 0, r2.stderr);
+    assert.equal(readFileSync(fichierAgy, 'utf8'), ancienAgy);
+    assert.equal(existsSync(join(donnees, 'archive-appels.json')), false);
+    assert.equal(existsSync(join(donnees, 'page-settings.json')), false);
+    assert.doesNotMatch(r2.stdout, /nouvelle archive/);
+
+    // sansJournal vrai avec Antigravity activé dans config.local.json : échec propre code 1
+    rmSync(join(maison, '.claude'), { recursive: true, force: true });
+    writeFileSync(join(dataDir, 'config.local.json'), JSON.stringify({ antigravity: { enabled: true } }));
+    const fAgy = join(
+      maison, '.gemini', 'antigravity', 'brain', 'c1', '.system_generated', 'logs', 'transcript.jsonl',
+    );
+    mkdirSync(dirname(fAgy), { recursive: true });
+    ecrireFroid(fAgy, etapeAntigravity(1) + '\n');
+    const sortieVide = join(ailleurs, 'vide.json');
+    const r3 = spawnSync(process.execPath, [AGREGER, '--output', sortieVide], { env, encoding: 'utf8' });
+    assert.equal(r3.status, 1);
+    assert.match(r3.stderr, /Aucun journal Claude Code/);
+    assert.equal(existsSync(sortieVide), false);
+    assert.equal(readFileSync(fichierAgy, 'utf8'), ancienAgy);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('agreger.mjs (#207) : --output vers la cible par défaut (relatif et casse win32) écrit l’archive', () => {
+  const base = mkdtempSync(join(tmpdir(), 'conso-agr-207-c3-'));
+  try {
+    const maison = join(base, 'home');
+    const dataDir = join(base, 'conso');
+    const donnees = join(dataDir, 'data');
+    creerJournalMinimal(maison, 'msg_rel');
+    mkdirSync(donnees, { recursive: true });
+
+    const rRel = spawnSync(
+      process.execPath,
+      [AGREGER, '--output', join('conso', 'data', 'donnees.json')],
+      { cwd: base, env: envIsole(maison, dataDir), encoding: 'utf8' },
+    );
+    assert.equal(rRel.status, 0, rRel.stderr);
+    assert.equal(existsSync(join(donnees, 'archive-appels.json')), true);
+    assert.equal(existsSync(join(donnees, 'donnees.json')), true);
+    assert.doesNotMatch(rRel.stdout, /en mémoire/);
+
+    if (process.platform === 'win32') {
+      const dataDirCasse = join(base, 'conso-casse');
+      const donneesCasse = join(dataDirCasse, 'data');
+      mkdirSync(donneesCasse, { recursive: true });
+      const rCasse = spawnSync(
+        process.execPath,
+        [AGREGER, '--output', join(donneesCasse, 'DONNEES.JSON')],
+        { env: envIsole(maison, dataDirCasse), encoding: 'utf8' },
+      );
+      assert.equal(rCasse.status, 0, rCasse.stderr);
+      assert.equal(existsSync(join(donneesCasse, 'archive-appels.json')), true);
+      assert.equal(existsSync(join(donneesCasse, 'donnees.json')), true);
+      assert.doesNotMatch(rCasse.stdout, /en mémoire/);
+    }
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('agreger.mjs (#207) : --output refuse tout autre fichier dans DONNEES et échoue si archive corrompue', () => {
+  const base = mkdtempSync(join(tmpdir(), 'conso-agr-207-c4-'));
+  try {
+    const maison = join(base, 'home');
+    const dataDir = join(base, 'conso');
+    const donnees = join(dataDir, 'data');
+    const ailleurs = join(base, 'ailleurs');
+    creerJournalMinimal(maison, 'msg_local');
+    mkdirSync(dataDir);
+    mkdirSync(ailleurs);
+    writeFileSync(join(dataDir, 'config.local.json'), JSON.stringify({ antigravity: { enabled: true } }));
+    const fAgy = join(
+      maison, '.gemini', 'antigravity', 'brain', 'c1', '.system_generated', 'logs', 'transcript.jsonl',
+    );
+    mkdirSync(dirname(fAgy), { recursive: true });
+    ecrireFroid(fAgy, etapeAntigravity(1) + '\n');
+
+    const env = envIsole(maison, dataDir);
+    const r0 = spawnSync(process.execPath, [AGREGER], { env, encoding: 'utf8' });
+    assert.equal(r0.status, 0, r0.stderr);
+    const photoAvant = photographier(donnees);
+
+    for (const cibleInterdite of ['archive-appels.json', 'donnees-antigravity.json']) {
+      const rRefus = spawnSync(process.execPath, [AGREGER, '--output', join(donnees, cibleInterdite)], {
+        env, encoding: 'utf8',
+      });
+      assert.equal(rRefus.status, 2, cibleInterdite);
+      assert.match(rRefus.stderr, /seul donnees\.json/, cibleInterdite);
+      assert.deepEqual(photographier(donnees), photoAvant, cibleInterdite);
+    }
+
+    // Archive principale corrompue avec --output ailleurs : échec propre sans écrire la sortie
+    const fichierArchive = join(donnees, 'archive-appels.json');
+    writeFileSync(fichierArchive, '{archive-cassee');
+    const sortieCorrompu = join(ailleurs, 'corrompu.json');
+    const rCorr = spawnSync(process.execPath, [AGREGER, '--output', sortieCorrompu], { env, encoding: 'utf8' });
+    assert.notEqual(rCorr.status, 0);
+    assert.match(rCorr.stderr, /archive illisible/);
+    assert.equal(existsSync(sortieCorrompu), false);
+    assert.equal(readFileSync(fichierArchive, 'utf8'), '{archive-cassee');
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});

@@ -48,6 +48,10 @@ All notable changes to `conso-tokens` are listed here. The format follows
   absent or damaged) if the update fails before `export` (`aggregate` failure, `409` busy, or unexpected error), and
   keeps the new choice if `export` fails after `aggregate` succeeded; `exporter.mjs` ignores already-removed
   Antigravity table files when cleaning up.
+- `conso-tokens aggregate --output <file>` pointing outside the default `donnees.json` now runs Claude Code in memory
+  without taking the data-directory lock or modifying `archive-appels.json`, `page-settings.json`,
+  `archive-antigravity.json`, or `donnees-antigravity.json` (refuses when no Claude Code logs are found, and rejects
+  any other path inside the data folder with exit code 2).
 
 ## [0.15.0] - 2026-12-26
 

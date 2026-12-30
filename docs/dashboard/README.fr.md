@@ -129,7 +129,7 @@ fenêtres de 5 h, l'usage repéré hors de ce PC et les reconstructions du cache
 |---|---|
 | `conso-tokens update` | Agrège les journaux puis exporte les 19 tables (27 avec `antigravity` allumée), `_tables.json`, `dashboard.html` autonome et `CONTRÔLES` (`--full` pour tout relire, `--antigravity` pour allumer cette source si aucun choix n'est enregistré) |
 | `conso-tokens serve` | Lance le serveur local sur `127.0.0.1:8421` (`--port <n>`, `--no-open`, `--update-timeout <secondes>`, `--demo`) |
-| `conso-tokens aggregate` | Lit les journaux → `donnees.json` (`--logs <dir>`, `--output <file>`, `--quota-log <file>`, `--antigravity`, `--full`) |
+| `conso-tokens aggregate` | Lit les journaux → `donnees.json` (`--logs <dir>`, `--output <file>` — un autre chemin que `donnees.json` travaille en mémoire sans modifier les archives ni `donnees-antigravity.json`, `--quota-log <file>`, `--antigravity`, `--full`) |
 | `conso-tokens export` | Génère `export/*.json` et `dashboard.html` autonome depuis `donnees.json` + contrôles |
 | `conso-tokens prices` | Met à jour `tarifs.json` depuis la page Pricing officielle (`--page <fichier>`) |
 | `conso-tokens page` | Affiche les chemins de `page/` et `export/`, pour héberger la page ailleurs |
@@ -372,7 +372,9 @@ clé, toute réponse Fable compte, comme en Max. Après l'avoir modifiée, lance
   réglage défini dans `sonar-refresh.json`, afin que les ouvertures depuis Antigravity et les mises à jour en
   arrière-plan (`--auto`) le réutilisent aussi. Hors Sonar (npm, clone), passez `--quota-log <fichier>` ou
   `CLAUDE_CONFIG_DIR` : les réglages de Claude Code ne sont jamais lus.
-- **Journaux d'un autre PC** : `conso-tokens aggregate --logs <chemin/.claude/projects>` (répétable).
+- **Journaux d'un autre PC** : `conso-tokens aggregate --logs <chemin/.claude/projects>` (répétable). Avec
+  `--output <fichier>` hors du `donnees.json` par défaut, l'agrégation travaille en mémoire sans modifier les archives
+  ni `donnees-antigravity.json`.
 - **Lecture incrémentale** : les fichiers `.jsonl` inchangés (même taille et date de modification) sont sautés aux
   passages suivants et `archive-appels.json` n'est réécrite qu'en cas de changement. Passez `--full` (à `update` ou
   `aggregate`) pour forcer la relecture complète et la réécriture de l'archive.

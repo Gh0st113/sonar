@@ -3,7 +3,8 @@
 // (archive-antigravity.json) et les chiffre dans donnees-antigravity.json : donnees.json n'en dépend pas.
 // Usage : node agreger.mjs [--output fichier.json] [--logs dossier]... [--quota-log quota-log.jsonl] [--antigravity]
 //   [--full]
-//   --output (ancien nom : --sortie) : défaut donnees.json dans le dossier des données (lib/config.mjs)
+//   --output (ancien nom : --sortie) : défaut donnees.json dans le dossier des données (lib/config.mjs) ; un autre
+//     chemin travaille en mémoire sans modifier les archives ni Antigravity
 //   --logs (ancien nom : --journaux) : dossier « projects » de plus, au format Claude Code (ex. copie venue d'un autre
 //     PC), répétable
 //   --quota-log (ancien nom : --journal-quota) : journal du mod sonar ailleurs qu'à ~/.claude/sonar/quota-log.jsonl
@@ -13,7 +14,7 @@
 // L'archive (archive-appels.json, dans le dossier des données) garde les compteurs de chaque réponse déjà vue : Claude
 // Code efface les journaux non modifiés depuis cleanupPeriodDays jours (30 par défaut).
 import { existsSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { chargerTarifs } from './lib/tarifs.mjs';
@@ -27,12 +28,13 @@ import { agregerAntigravity } from './lib/agregats-antigravity.mjs';
 import { ecrireChoixPage, lireChoixPage } from './lib/choix-page.mjs';
 import { DOSSIERS_DONNEES } from './lib/reglages.mjs';
 import { quotasHebdo } from './lib/quotas-antigravity.mjs';
-import { avecVerrou, ecrireAtomique } from './lib/fichiers.mjs';
+import { avecVerrou, cheminReel, ecrireAtomique } from './lib/fichiers.mjs';
 
 export const AIDE = 'Usage : conso-tokens aggregate [--output <fichier>] [--logs <dossier>]... '
   + `[--quota-log <fichier>] [--antigravity] [--full]
 
-  --output <fichier>     fichier donnees.json de sortie (ancien nom : --sortie)
+  --output <fichier>     fichier donnees.json de sortie (ancien nom : --sortie) ; un autre chemin
+                         travaille en mémoire sans modifier les archives ni Antigravity
   --logs <dossier>       dossier « projects » supplémentaire, répétable (ancien nom : --journaux)
   --quota-log <fichier>  journal du mod sonar (ancien nom : --journal-quota)
   --antigravity          active la lecture d'Antigravity si aucun choix n'est enregistré
@@ -253,31 +255,46 @@ async function main(argv) {
     nomProjet, PROMOTIONS, CREDITS_FABLE, ANTIGRAVITY,
   } = await import('./lib/config.mjs');
 
-  const sortie = opts.sortie ?? join(DONNEES, 'donnees.json');
+  const normaliserCible = p => (process.platform === 'win32' ? cheminReel(p).toLowerCase() : cheminReel(p));
+  const cibleDefaut = join(DONNEES, 'donnees.json');
+  const sortie = opts.sortie ?? cibleDefaut;
+  const sortieNorm = normaliserCible(sortie);
+  const horsCible = sortieNorm !== normaliserCible(cibleDefaut);
+  const relDonnees = relative(normaliserCible(DONNEES), sortieNorm);
+  const dansDonnees = !isAbsolute(relDonnees) && relDonnees !== '..' && !relDonnees.startsWith(`..${sep}`);
+  if (horsCible && dansDonnees) {
+    console.error(`conso-tokens aggregate : --output dans le dossier des données (${DONNEES}) : `
+      + 'seul donnees.json y est accepté, choisir un autre dossier');
+    process.exit(2);
+  }
   const journalQuota = opts.journalQuota ?? join(homedir(), '.claude', 'sonar', 'quota-log.jsonl');
   const demanderAntigravity = opts.activerAntigravity || process.env.CONSO_TOKENS_ANTIGRAVITY === '1';
   const fichierArchive = join(DONNEES, 'archive-appels.json');
   const fichierArchiveAntigravity = join(DONNEES, 'archive-antigravity.json');
   const sortieAntigravity = join(DONNEES, 'donnees-antigravity.json');
   const { tarifs, paliers } = chargerTarifs([TARIFS_ECRITS, TARIFS_LIVRES]);
+  // Hors cible : aucune écriture ni suppression dans DONNEES, les lectures voient des remplacements atomiques
+  const executer = horsCible ? fn => fn() : fn => avecVerrou(DONNEES, fn);
 
   try {
-    await avecVerrou(DONNEES, async () => {
+    await executer(async () => {
       // Mémorise l'activation venue de Sonar tant qu'aucun choix explicite n'a été posé : les deux applis voient
       // ainsi le même dashboard.html sans effacer les tables Antigravity au lancement suivant depuis Claude.
-      if (demanderAntigravity && !ANTIGRAVITY.verrouille && lireChoixPage(DONNEES) === undefined) {
+      if (!horsCible && demanderAntigravity && !ANTIGRAVITY.verrouille && lireChoixPage(DONNEES) === undefined) {
         ecrireChoixPage(DONNEES, true);
       }
       // Jugé une fois le choix fait : --antigravity ne rallume pas une source éteinte dans la page ou par la
-      // configuration, et rien ne serait lu
-      if (sansJournal && !ANTIGRAVITY.active) {
+      // configuration, et rien ne serait lu (--output hors cible n'agrège que Claude Code, jamais Antigravity)
+      if (sansJournal && (horsCible || !ANTIGRAVITY.active)) {
         throw Object.assign(new Error('aucune source de journaux'), { code: 'ESANSJOURNAL' });
       }
       const fichierReleves = choisirFichierReleves(DONNEES);
       const archive = lireArchive(fichierArchive);
       // Lue avant toute écriture : illisible, elle arrête le passage comme celle de Claude Code
-      const archiveAntigravity = ANTIGRAVITY.active ? lireArchiveAntigravity(fichierArchiveAntigravity) : null;
-      if (archive.nouvelle) annoncerNouvelleArchive({ DONNEES, BASE, BASE_CHOISIE, ici });
+      const archiveAntigravity = !horsCible && ANTIGRAVITY.active
+        ? lireArchiveAntigravity(fichierArchiveAntigravity)
+        : null;
+      if (!horsCible && archive.nouvelle) annoncerNouvelleArchive({ DONNEES, BASE, BASE_CHOISIE, ici });
       const dejaArchives = archive.appels.size;
 
       const fichiers = [
@@ -288,7 +305,7 @@ async function main(argv) {
       const { lignes, illisibles, fichiersEnEchec, modifiee, fichiersRelus } = await lireJournaux(
         fichiers, archive, nomProjet, { complet: opts.complet },
       );
-      const archiveEcrite = archive.nouvelle || modifiee || opts.complet;
+      const archiveEcrite = !horsCible && (archive.nouvelle || modifiee || opts.complet);
       if (archiveEcrite) ecrireArchive(fichierArchive, archive);
 
       const sonar = lireSonar(journalQuota);
@@ -309,13 +326,16 @@ async function main(argv) {
       const detailEchecs = fichiersEnEchec ? `, ${fichiersEnEchec} fichier(s) en échec` : '';
       console.log(`${archive.appels.size} réponses uniques (${lignes} lignes « usage », ${illisibles} illisibles`
         + `${detailEchecs}), ${calcul.sessions.length} sessions, ${sonar.length} relevés sonar -> ${sortie}`);
-      const detailArchive = archiveEcrite ? `-> ${fichierArchive}` : `(inchangée : ${fichierArchive})`;
+      let detailArchive = `(inchangée : ${fichierArchive})`;
+      if (horsCible) detailArchive = '(en mémoire, --output hors cible)';
+      else if (archiveEcrite) detailArchive = `-> ${fichierArchive}`;
       console.log(`archive : ${dejaArchives} réponses déjà connues, ${archive.appels.size - dejaArchives} nouvelles, `
         + `${fichiersRelus}/${fichiers.length} fichiers lus ${detailArchive}`);
       if (sansTarif.length) {
         console.log(`ATTENTION : modèle(s) sans tarif, comptés à 0 $ : ${sansTarif.join(', ')} `
           + '→ relancer node maj-tarifs.mjs, sinon les ajouter à INTEGRES (lib/tarifs.mjs)');
       }
+      if (horsCible) return;
       if (!archiveAntigravity) {
         // Résultat d'un passage où la source était allumée : périmé, et refait depuis l'archive si on la rallume
         rmSync(sortieAntigravity, { force: true });
