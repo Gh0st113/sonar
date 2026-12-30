@@ -158,6 +158,8 @@ names); fix it when you touch it, in a change of its own if it is more than form
 
 ## Cross-file changes
 
+- Behaviour a user can see, new or changed: update its section in `../../docs/dashboard/FUNCTIONAL.md` (need, rule, what
+  is left out, how to check) in the same PR.
 - New model or price: run `node maj-tarifs.mjs`. To give the model its own chart series, add it to `GROUPES` in
   `lib/tables.mjs`; unknown models already get an automatic series key. Fable and Mythos stay out of `GROUPES` on
   purpose: one series per version. The page works on exact model names (table `details`): its symbols and colours are
