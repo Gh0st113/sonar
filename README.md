@@ -186,7 +186,8 @@ both **Claude Code** and **Google Antigravity** (kept strictly separate).
   local transcripts (token counts, models, timestamps and folders only — never conversation text) plus Sonar's
   `quota-log.jsonl` when `quotaLog` is enabled.
 - **The open page keeps itself up to date**: for 7 days after you open it, Sonar redoes the file after your answers, at
-  most every 3 minutes, and the page reloads when you come back to its tab. A **Reload** link does the same by hand.
+  most every 3 minutes, and the page reloads when you come back to it, or within a minute if it stays visible
+  beside the app. A **Reload** link does the same by hand.
 - **Standalone / local server**: you can also run `npx conso-tokens serve --demo` or install it globally
   (`npm install -g conso-tokens`) for the live local server with the in-page **Refresh** button.
 - **Full dashboard guide** (all charts, `config.local.json` options, static hosting): see

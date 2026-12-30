@@ -1,5 +1,6 @@
 // Runs the bundled conso-tokens pipeline (plugin/dashboard/cli.mjs update) and opens dashboard.html in the browser.
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,6 +73,8 @@ async function runBundledUpdate(homeDir, env) {
 export function refreshInBackground({ start = spawn, nodeVersion = process.versions.node } = {}) {
   if (!(Number.parseInt(nodeVersion, 10) >= MIN_NODE_MAJOR)) return;
   try {
+    // No data folder: the dashboard was never opened, no process to start.
+    if (!process.env.CONSO_TOKENS_DIR && !fs.existsSync(path.join(os.homedir(), '.conso-tokens'))) return;
     const child = start(process.execPath, [CLI_PATH, 'update', '--sonar', '--auto'], {
       detached: true, stdio: 'ignore', windowsHide: true,
     });

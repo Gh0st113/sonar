@@ -153,7 +153,18 @@ test('buildAndOpenDashboard & end-to-end CLI: forwards custom quotaLogPath/SONAR
   }
 });
 
-test('refreshInBackground: detached, no window, no browser; nothing on an old Node.js; never throws', () => {
+// Home folder and CONSO_TOKENS_DIR for one test, put back at its end.
+function setDashboardHome(t, vars) {
+  const names = ['HOME', 'USERPROFILE', 'CONSO_TOKENS_DIR'];
+  const before = names.map(name => [name, process.env[name]]);
+  const set = ([name, value]) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
+  t.after(() => before.forEach(set));
+  delete process.env.CONSO_TOKENS_DIR;
+  Object.entries(vars).forEach(set);
+}
+
+test('refreshInBackground: detached, no window, no browser; nothing on an old Node.js; never throws', t => {
+  setDashboardHome(t, { CONSO_TOKENS_DIR: '/custom/conso' });
   const started = [];
   let unrefs = 0;
   const child = Object.assign(new EventEmitter(), { unref: () => { unrefs++; } });
@@ -168,4 +179,17 @@ test('refreshInBackground: detached, no window, no browser; nothing on an old No
   refreshInBackground({ start, nodeVersion: '20.19.0' });
   assert.equal(started.length, 1);
   refreshInBackground({ start: () => { throw new Error('EPERM'); } });
+});
+
+test('refreshInBackground: no process while the dashboard was never opened', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sonar-agy-never-opened-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  setDashboardHome(t, { HOME: home, USERPROFILE: home });
+  let started = 0;
+  const start = () => { started++; return Object.assign(new EventEmitter(), { unref() {} }); };
+  refreshInBackground({ start });
+  assert.equal(started, 0);
+  fs.mkdirSync(path.join(home, '.conso-tokens'));
+  refreshInBackground({ start });
+  assert.equal(started, 1);
 });

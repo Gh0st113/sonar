@@ -11,8 +11,8 @@ import { etat, ctx, formateurCache, ecrireStockage, lireStockage } from './conte
 import { marquerAbsence } from './graphiques-socle.js';
 import { brancherRechargement, monterCarteMaj } from './maj.js';
 import {
-  detailAbsentAntigravity, ecrireOutils, outilsAffiches, sourceAffichable, sourceLisible, sourcesPresentes,
-  vueAntigravity,
+  detailAbsentAntigravity, ecrireOutils, outilsAffiches, sourceAOuvrir, sourceAffichable, sourceLisible,
+  sourcesPresentes, vueAntigravity,
 } from './antigravity.js';
 import { detailAbsent, vueClaude } from './claude.js';
 import { noterModelesConnus } from './modeles.js';
@@ -754,6 +754,22 @@ function brancherBoutonMaj({ lancerMajFn = lancerMaj, chargerLotFn = chargerLot 
   brancherLecture(carte.lancer);
 }
 
+// Ce qu'un rechargement effacerait : filtre, tri, plage de dates en cours de saisie, texte sélectionné, ou outil
+// différent de celui de l'ouverture. La page ne se recharge alors pas toute seule.
+function rechargementAPerdre() {
+  const depart = triParDefaut();
+  const autreTri = (tri, champ, sens) => tri.champ !== champ || tri.sens !== sens;
+  // Relu dans le stockage, comme à l'ouverture : un navigateur qui le refuse rouvrirait un autre outil
+  const voulue = sourceAOuvrir({ ...etat, derniere: lireStockage('cc-source') });
+  return Object.values(etat.filtreSessions).some(Boolean)
+    || autreTri(etat.tri, depart.champ, depart.sens)
+    // Tableau absent de la vue Antigravity : son tri, gardé en mémoire, y bloquerait la page sans raison visible
+    || (etat.source === 'claude' && autreTri(etat.triPlafond, 'semaine', -1))
+    || sourceAffichable(voulue, etat.brutes, etat.outils) !== etat.source
+    || document.querySelector('[data-dates-panneau]')?.hidden === false
+    || Boolean(globalThis.getSelection?.()?.toString());
+}
+
 // Un redimensionnement envoie des dizaines d’événements : on attend 150 ms de calme pour ne redessiner qu’une
 // fois, et seulement si la largeur arrondie a changé (une variation de hauteur ne change rien aux graphiques).
 function brancherRedimensionnement() {
@@ -971,7 +987,7 @@ function demarrer() {
   brancherRedimensionnement();
   brancherScrollspy();
   brancherHorloge();
-  brancherRechargement({ etat });
+  brancherRechargement({ etat, aPerdre: rechargementAPerdre });
   chargerDonnees({ rechargement: false });
 }
 
@@ -988,5 +1004,5 @@ export {
   appliquerLangue, choisirPeriode, chargerDonnees, brancherBoutonMaj, brancherPanneauDates,
   brancherFiltresSessions, choisirProjetSessions, reinitialiserFiltreSessions,
   choisirAnonyme, telechargerCsv, exporterCsv, choisirSource, choisirOutils, choisirOuverture, choisirUnite,
-  choisirGrainHeures, suivreHeure, brancherHorloge,
+  choisirGrainHeures, suivreHeure, brancherHorloge, rechargementAPerdre,
 };

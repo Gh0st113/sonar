@@ -176,11 +176,15 @@ ligne, zéro dépendance npm, sans serveur HTTP d'arrière-plan) est embarqué d
 `cli.mjs update --sonar --auto` en arrière-plan. Ce script décide, de la même façon pour les deux applis : il ne calcule
 que si le tableau de bord a été ouvert depuis sonar dans les 7 derniers jours, et si le dernier calcul a au moins
 3 minutes. L'export écrit alors `dashboard-date.js` à côté de la page : la date des chiffres, rien d'autre. Quand vous
-revenez sur l'onglet ou sa fenêtre, la page lit ce fichier et se recharge s'il est plus récent, en gardant vos réglages, la section et
-la position. Elle ne se recharge pas tant qu'un dossier, un modèle ou une recherche la filtre, car le filtre serait
-perdu : utilisez le lien **Recharger**, à côté de l'âge des données. Dans Claude, une réponse arrivée pendant les
-3 minutes est rattrapée par la minuterie d'une minute. Antigravity n'a pas cette minuterie : sa dernière réponse peut
-manquer jusqu'à la suivante. Pour des chiffres exacts, cliquez sur **Tableau de bord**.
+revenez sur l'onglet ou sa fenêtre, la page lit ce fichier et se recharge s'il est plus récent. Elle vérifie aussi chaque
+minute quand elle est visible mais que vous travaillez ailleurs, par exemple sur un autre écran ; elle attend si vous la
+faites défiler ou si la souris bouge dessus. Vos réglages, la section et la position sont gardés. Elle ne se recharge pas
+toute seule si vous deviez y perdre quelque chose : un filtre (dossier, modèle ou recherche), un tri, une plage de dates
+en cours de saisie, du texte sélectionné, ou un autre outil que celui de l'ouverture. Utilisez alors le lien
+**Recharger**, à côté de l'âge des données. Un `dashboard.html` copié sur un site n'a ni ce lien ni
+le rechargement. Tant que `~/.conso-tokens` n'existe pas, aucun script n'est lancé en arrière-plan. Dans Claude, une
+réponse arrivée pendant les 3 minutes est rattrapée par la minuterie d'une minute. Antigravity n'a pas cette minuterie :
+sa dernière réponse peut manquer jusqu'à la suivante. Pour des chiffres exacts, cliquez sur **Tableau de bord**.
 
 ## Fonctionnement
 

@@ -172,11 +172,15 @@ and opens it in the default browser.
 **The open page keeps itself up to date, without a server.** After an answer, sonar starts
 `cli.mjs update --sonar --auto` in the background. That script decides, the same way for both apps: it runs only if the
 dashboard was opened from sonar in the last 7 days and if the last run is at least 3 minutes old. The export then writes
-`dashboard-date.js` beside the page: the date of the figures, nothing else. When you come back to the tab or its window, the page reads
-that file and reloads if it is newer, keeping your settings, the section and the position. It does not reload while a
-folder, a model or a search filters the page, since that would clear the filter: use the **Reload** link next to the age
-of the data. In Claude, an answer given during the 3 minutes is caught up by the one-minute timer. Antigravity has no
-such timer: its last answer can be missing until the next one. For exact figures, click **Dashboard**.
+`dashboard-date.js` beside the page: the date of the figures, nothing else. When you come back to the tab or its window,
+the page reads that file and reloads if it is newer. It also checks every minute while it is visible but you are working
+elsewhere, on another screen for example; it waits while you scroll it or move the mouse over it. A reload keeps your
+settings, the section and the position. The page does not reload by itself when you would lose something: a folder, model
+or search filter, a sort, a date range being entered, selected text, or a tool other than the one it opens on. Use the
+**Reload** link next to the age of the data. A `dashboard.html` copied to a web site has neither
+the link nor the reload. While `~/.conso-tokens` does not exist, no script is started in the background. In Claude, an
+answer given during the 3 minutes is caught up by the one-minute timer. Antigravity has no such timer: its last answer
+can be missing until the next one. For exact figures, click **Dashboard**.
 
 ## How it works
 

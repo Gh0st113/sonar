@@ -179,7 +179,10 @@ else if (cmd === 'maj') {
     } else if (optsMaj.aide) {
       console.log(AIDE_MAJ);
     } else {
-      let pret = { options: optionsAgreger, env: process.env };
+      // Attend aussi une mise à jour en arrière-plan de sonar, qui peut tomber au même moment
+      let pret = {
+        options: optionsAgreger, env: { CONSO_TOKENS_ATTENTE_MS: String(ATTENTE_CLIC_MS), ...process.env },
+      };
       if (rangSonar !== -1) {
         try { pret = await preparerSonar(auto, optionsAgreger, optsMaj); }
         catch (e) {

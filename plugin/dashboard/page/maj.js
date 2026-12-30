@@ -7,13 +7,17 @@ export const surServeurLocal = () => (
   Boolean(globalThis.document?.head?.querySelector('meta[name="conso-local-api"][content="1"]'))
 );
 
-// Page en un seul fichier (dashboard.html) : ses tables sont dans le document
-const surPageAutonome = () => !surServeurLocal() && Boolean(document.getElementById?.('conso-data'));
+// Page en un seul fichier (dashboard.html, ses tables sont dans le document),
+// ouverte depuis le disque. Copiée sur un site, un cache pourrait garder l'ancienne page et la faire tourner en boucle.
+const surPageAutonome = () => (
+  globalThis.location?.protocol === 'file:' && Boolean(document.getElementById?.('conso-data'))
+);
 
 // dashboard.html ouvert dans un onglet : sonar refait le fichier en arrière-plan. Au retour sur la page, la date
 // écrite à côté (dashboard-date.js) dit s'il est plus récent. Par une balise <script> : en file://, fetch est bloqué.
 // location.reload() garde la section et la position ; un lien vers la même adresse perdrait la section.
-export function brancherRechargement({ etat, recharger = () => globalThis.location.reload() }) {
+// aPerdre : vrai si un rechargement effacerait un état non mémorisé (filtre, tri…). Le lien, lui, recharge toujours.
+export function brancherRechargement({ etat, aPerdre, recharger = () => globalThis.location.reload() }) {
   if (!surPageAutonome()) return;
   for (const lien of document.querySelectorAll('[data-recharger]')) {
     lien.hidden = false;
@@ -34,9 +38,7 @@ export function brancherRechargement({ etat, recharger = () => globalThis.locati
     balise.addEventListener('load', () => {
       balise.remove();
       enCours = false;
-      // Un filtre de sessions n'est pas mémorisé : recharger l'effacerait. Le lien reste là.
-      const filtre = Object.values(etat.filtreSessions ?? {}).some(Boolean);
-      if (plusRecent() && !filtre) recharger();
+      if (plusRecent() && !aPerdre()) recharger();
     });
     // Page déplacée sans son fichier voisin : le lien suffit
     balise.addEventListener('error', () => {
@@ -48,6 +50,16 @@ export function brancherRechargement({ etat, recharger = () => globalThis.locati
   document.addEventListener('visibilitychange', verifier);
   // Fenêtre restée visible à côté de l'appli : le retour ne change pas la visibilité, seulement le focus
   globalThis.addEventListener?.('focus', verifier);
+  // Page regardée sans cliquer dedans (autre écran) : aucun des deux n'arrive. Vérification chaque minute, sauf si on
+  // s'en sert : focus, ou molette et souris depuis la minute d'avant, qui ne donnent pas le focus.
+  let dernierGeste = 0;
+  for (const geste of ['wheel', 'pointermove', 'keydown']) {
+    document.addEventListener(geste, () => { dernierGeste = Date.now(); }, { passive: true });
+  }
+  // unref : sous Node, la minuterie bloquerait la fin des tests
+  setInterval(() => {
+    if (!document.hasFocus() && Date.now() - dernierGeste >= 6e4) verifier();
+  }, 6e4).unref?.();
 }
 
 export function monterCarteMaj({
