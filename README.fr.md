@@ -188,7 +188,7 @@ reconstructions de cache et historique des quotas pour **Claude Code** et **Goog
   navigateur. Seuls les compteurs de jetons, modèles, horodatages et dossiers sont lus (jamais le texte des échanges),
   ainsi que `quota-log.jsonl` lorsque `quotaLog` est activé.
 - **La page ouverte reste à jour toute seule** : pendant 7 jours après l'ouverture, Sonar refait le fichier après vos
-  réponses, au plus toutes les 3 minutes, et la page se recharge quand vous y revenez, ou dans la minute si
+  réponses, au plus toutes les 3 minutes, et la page se recharge quand vous y revenez, ou dans la minute ou les deux si
   elle reste visible à côté de l'appli. Un lien **Recharger** fait la même chose à la main.
 - **Autonome / serveur local** : vous pouvez aussi lancer `npx conso-tokens serve --demo` ou l'installer globalement
   (`npm install -g conso-tokens`) pour profiter du serveur local avec bouton **Actualiser**.

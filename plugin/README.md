@@ -56,7 +56,7 @@ stays on your computer.
   3 MiB, the full file is kept beside the new one. `quotaLogPath` changes the location. Delete these files whenever you
   like.
 - **When you run `/sonar dashboard` (or click Dashboard)**: Sonar checks `node --version`, then starts `node` on its
-  bundled `dashboard/cli.mjs update --sonar` script (reading `CLAUDE_PLUGIN_ROOT`, `CONSO_TOKENS_DIR`, `CLAUDE_CONFIG_DIR`, `USERPROFILE` and `HOME` when set). That
+  bundled `dashboard/cli.mjs update --sonar` script (reading `CLAUDE_PLUGIN_ROOT`, `CONSO_TOKENS_DIR`, `CLAUDE_CONFIG_DIR`, `USERPROFILE`, `HOME`, and OS/Node discovery variables `SystemRoot`, `ProgramFiles`, `NVM_SYMLINK`, `APPDATA`, `LOCALAPPDATA`, `OSTYPE` and `WSL_DISTRO_NAME` when set). That
   on-demand run scans local transcripts in `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`) — and Antigravity
   transcripts plus its local `conversation_summaries.db` SQLite index when Antigravity logs are present or enabled, with
   the quota log of Sonar's Antigravity plugin and, in that plugin's `config.json`, the location of this log — keeping only timestamps, models, folder names and token counters (never conversation text), writes aggregated tables, call
@@ -120,7 +120,7 @@ command, which may go online.
   `~/.gemini/<app>/plugin_data/sonar`, and leaves those folders as they are.
 - **When you run `/sonar dashboard` (or click Dashboard)**: Sonar runs `node` on its bundled `dashboard/cli.mjs update --sonar`
   script, reads your local Claude Code (`~/.claude/projects` or `$CLAUDE_CONFIG_DIR/projects`) and Antigravity transcripts
-  plus Antigravity's local `conversation_summaries.db` SQLite index and Sonar's quota logs: Claude's at its default place, Antigravity's where `config.json` puts it (timestamps, models, folder names
+  plus Antigravity's local `conversation_summaries.db` SQLite index and Sonar's quota logs: Antigravity's where `config.json` puts it, and Claude's at its default place — or at whichever `quotaLogPath` (still read by `/sonar dashboard` even with `quotaLog` off) or `CLAUDE_CONFIG_DIR` was remembered in `sonar-refresh.json` after a first opening from Claude (timestamps, models, folder names
   and token counts only, never conversation text), writes aggregated tables, archives and `dashboard.html` under
   `~/.conso-tokens` (or `$CONSO_TOKENS_DIR`), and opens `dashboard.html` in your default browser (`rundll32`, `open` or
   `xdg-open`), with no network request.

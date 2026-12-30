@@ -342,20 +342,28 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Rule**: After an answer, sonar starts `cli.mjs update --sonar --auto`. It runs only if sonar opened the dashboard in
   the last 7 days (`--auto` is not an opening) and the last run is at least 3 minutes old; else it updates nothing. Exit
   code `3` means "ask again later" (too soon, or data locked). No process starts while `~/.conso-tokens` does not exist
-  (unless `CONSO_TOKENS_DIR` is set), and a successful click cancels the refresh that was due. A click, or
-  `conso-tokens update` by hand, waits up to 60 s for the lock. On return to the tab or window, and every minute while
-  visible without the focus nor a gesture (wheel, pointer, key) in the last minute, the page reads `dashboard-date.js`
-  and reloads if it is newer. The Reload link always reloads; over HTTP, neither is active.
-- **Settings**: `sonar-refresh.json` (data folder) keeps `openedAt`, `lastRunAt` and the paths given by each app, so that
-  one app never drops the readings of the other. Deleting it stops the refresh until the next opening.
+  (unless `CONSO_TOKENS_DIR` is set); a successful click cancels a due or racing `--auto` refresh, while a failed click
+  keeps the retry armed. A click, or `conso-tokens update` by hand, waits up to 60 s for the lock (ignoring any
+  inherited `CONSO_TOKENS_ATTENTE_MS`). On return to the tab or window, and every minute while visible without the focus
+  nor a gesture (wheel, pointer, key) in the last 60 s, the page reads `dashboard-date.js` (date and non-empty sources
+  `consoSourcesDonnees`) and reloads if it is newer. The Reload link always reloads; over HTTP, neither is active.
+- **Settings**: `sonar-refresh.json` (data folder) keeps `openedAt`, `lastRunAt` and the paths given by each app
+  (`claude.configDir` from `CLAUDE_CONFIG_DIR` / `--claude-dir`, `claude.logs`, `claude.quotaLog` — forwarded even when
+  `quotaLog` is off — and `antigravity.dataDir`), so that one app never drops the readings or profile of the other;
+  returning to the default Claude profile resets `claude.configDir` to `null`, and an `--auto --claude-dir` from a
+  different Claude profile exits `0` without mixing archives. Deleting the file stops the refresh until the next
+  opening.
 - **Not covered**: `--auto` never turns the Antigravity reading on: that takes an opening. The page does not
-  reload by itself when that would lose a filter, a sort, dates being entered, selected text or the tool on display. In
-  Antigravity, the last answer can be missing until the next one. Safari, macOS and Linux were not tried.
-- **How to check**: `test/dashboard/cli.test.mjs` (delays, paths, lock), `test/dashboard/age-page.test.mjs` (reload),
+  reload by itself when that would lose a filter, a sort, dates being entered, selected text or the tool on display
+  (including when another tab changed `cc-outils`/`cc-ouverture` or when Claude Code gains its first replies while
+  viewing Antigravity alone). In Antigravity, the last answer can be missing until the next one. Safari, macOS and
+  Linux were not tried.
+- **How to check**: `test/dashboard/cli.test.mjs` (delays, paths, `--claude-dir`, lock),
+  `test/dashboard/age-page.test.mjs` (reload, `consoSourcesDonnees`, `cc-outils`/`cc-ouverture`),
   `test/claude/sonar.test.tsx`, `test/sonar/hook.test.mjs` and `test/sonar/agy-dashboard.test.mjs` (start after an
-  answer, no process without the data folder).
-- **Code**: `plugin/dashboard/cli.mjs`, `plugin/dashboard/page/maj.js`, `plugin/claude/dashboard.ts`,
-  `plugin/antigravity/lib/dashboard.mjs`.
+  answer, no process without the data folder, `quotaLogPath` with `quotaLog` off, click/`--auto` race).
+- **Code**: `plugin/dashboard/cli.mjs`, `plugin/dashboard/exporter.mjs`, `plugin/dashboard/page/maj.js`,
+  `plugin/dashboard/page/app.js`, `plugin/claude/dashboard.ts`, `plugin/antigravity/lib/dashboard.mjs`.
 
 ### `conso-tokens serve`
 - **Need**: Serve locally with active Refresh and "Read Antigravity" switch.

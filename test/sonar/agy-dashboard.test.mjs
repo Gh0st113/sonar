@@ -121,10 +121,8 @@ test('buildAndOpenDashboard & end-to-end CLI: forwards custom quotaLogPath/SONAR
     assert.ok(Array.isArray(firstJson.jours_antigravity) && firstJson.jours_antigravity.length === 1);
     assert.ok(Array.isArray(firstJson.quotas_antigravity) && firstJson.quotas_antigravity.length >= 1, 'custom quotaLogPath was read');
 
-    // Subsequent update as Claude runs it: none of sonar's Antigravity variables, only its config.json in the home folder.
-    const sharedDir = path.join(home, '.gemini', 'sonar');
-    fs.mkdirSync(sharedDir, { recursive: true });
-    fs.copyFileSync(path.join(sonarDir, 'config.json'), path.join(sharedDir, 'config.json'));
+    // Subsequent update as Claude runs it (no Antigravity env vars):
+    // 1) Priority of sonar-refresh.json: antigravity.dataDir alone (no ~/.gemini/sonar/config.json) finds customQuota.
     const cleanEnv = { ...process.env, HOME: home, USERPROFILE: home, CONSO_TOKENS_DIR: consoDir };
     for (const name of ['CONSO_TOKENS_ANTIGRAVITY', 'SONAR_DATA_DIR', 'SONAR_AGY_QUOTA_LOG']) delete cleanEnv[name];
     execFileSync(process.execPath, [CLI_PATH, 'update', '--sonar'], { env: cleanEnv, stdio: 'pipe' });
@@ -132,7 +130,21 @@ test('buildAndOpenDashboard & end-to-end CLI: forwards custom quotaLogPath/SONAR
     const secondHtml = fs.readFileSync(openedPath, 'utf8');
     const secondJson = JSON.parse(/<script id="conso-data" type="application\/json">([\s\S]*?)<\/script>/.exec(secondHtml)[1]);
     assert.ok(Array.isArray(secondJson.jours_antigravity) && secondJson.jours_antigravity.length === 1, 'Claude run did not wipe Antigravity tables');
-    assert.deepEqual(secondJson.quotas_antigravity, firstJson.quotas_antigravity, 'Claude run kept the quotas of a custom quotaLogPath');
+    assert.deepEqual(secondJson.quotas_antigravity, firstJson.quotas_antigravity, 'sonar-refresh.json antigravity.dataDir preserved custom quotaLogPath without ~/.gemini/sonar/config.json');
+
+    // 2) Fallback to ~/.gemini/sonar/config.json when sonar-refresh.json has antigravity.dataDir: null.
+    const refreshPath = path.join(consoDir, 'data', 'sonar-refresh.json');
+    const refresh = JSON.parse(fs.readFileSync(refreshPath, 'utf8'));
+    refresh.antigravity = { dataDir: null };
+    fs.writeFileSync(refreshPath, JSON.stringify(refresh));
+    const sharedDir = path.join(home, '.gemini', 'sonar');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.copyFileSync(path.join(sonarDir, 'config.json'), path.join(sharedDir, 'config.json'));
+    execFileSync(process.execPath, [CLI_PATH, 'update', '--sonar'], { env: cleanEnv, stdio: 'pipe' });
+
+    const thirdHtml = fs.readFileSync(openedPath, 'utf8');
+    const thirdJson = JSON.parse(/<script id="conso-data" type="application\/json">([\s\S]*?)<\/script>/.exec(thirdHtml)[1]);
+    assert.deepEqual(thirdJson.quotas_antigravity, firstJson.quotas_antigravity, 'fallback to ~/.gemini/sonar/config.json preserved custom quotaLogPath when dataDir is null');
 
     // MCP sonar_dashboard forwards dataDir and custom quotaLogPath automatically.
     let forwardedEnv = null;

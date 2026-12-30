@@ -177,10 +177,15 @@ async function main(argv) {
         }
       }
       ecrireAtomique(fichierHtml, htmlAutonome);
-      // Date des chiffres, relue par la page ouverte pour savoir si elle est dépassée (page/maj.js). Écrite en
-      // dernier : une page rechargée trop tôt relirait l'ancien fichier.
+      // Date des chiffres et sources présentes, relues par la page ouverte pour savoir si elle est dépassée
+      // (page/maj.js, page/app.js). Écrit en dernier : une page rechargée trop tôt relirait l'ancien fichier.
+      const sourcesDonnees = {
+        claude: Boolean(tables.jours.length),
+        ...(donneesAntigravity ? { antigravity: Boolean(tablesAntigravity.jours_antigravity.length) } : {}),
+      };
       ecrireAtomique(join(DONNEES, 'dashboard-date.js'),
-        `globalThis.consoDateDonnees = ${JSON.stringify(donnees.genereLe ?? null)};\n`);
+        `globalThis.consoDateDonnees = ${JSON.stringify(donnees.genereLe ?? null)};\n`
+        + `globalThis.consoSourcesDonnees = ${JSON.stringify(sourcesDonnees)};\n`);
     });
   } catch (e) {
     if (e?.code === 'EEXPORT') {

@@ -66,8 +66,7 @@ d'accès. Tout reste sur votre ordinateur.
   à zéro seulement. Au-delà de 3 Mio, le fichier plein est gardé à côté du nouveau. `quotaLogPath` change l'emplacement.
   Vous pouvez supprimer ces fichiers quand vous voulez.
 - **Quand vous lancez `/sonar tableau` (ou cliquez sur Tableau de bord)** : Sonar vérifie `node --version`, puis lance `node` sur
-  son script embarqué `dashboard/cli.mjs update --sonar` (en lisant `CLAUDE_PLUGIN_ROOT`, `CONSO_TOKENS_DIR`, `CLAUDE_CONFIG_DIR`, `USERPROFILE` et
-  `HOME` s'ils sont définis). Cette exécution à la demande parcourt les transcripts locaux de `~/.claude/projects` (ou
+  son script embarqué `dashboard/cli.mjs update --sonar` (en lisant `CLAUDE_PLUGIN_ROOT`, `CONSO_TOKENS_DIR`, `CLAUDE_CONFIG_DIR`, `USERPROFILE`, `HOME`, ainsi que les variables de détection OS/Node `SystemRoot`, `ProgramFiles`, `NVM_SYMLINK`, `APPDATA`, `LOCALAPPDATA`, `OSTYPE` et `WSL_DISTRO_NAME` lorsqu'elles sont définies). Cette exécution à la demande parcourt les transcripts locaux de `~/.claude/projects` (ou
   `$CLAUDE_CONFIG_DIR/projects`) — ainsi que ceux d'Antigravity et sa base SQLite locale `conversation_summaries.db` quand
   des journaux Antigravity sont présents ou activés, avec le journal de quotas du plugin Sonar pour Antigravity et, dans le
   `config.json` de ce plugin, l'emplacement de ce journal — en ne gardant que les horodatages, modèles, noms de dossiers et
@@ -139,7 +138,7 @@ commande d'Antigravity, qui peut aller en ligne.
 - **Quand vous lancez `/sonar tableau` (ou cliquez sur Tableau de bord)** : Sonar lance `node` sur son script embarqué
   `dashboard/cli.mjs update --sonar`, lit vos transcripts locaux Claude Code (`~/.claude/projects` ou `$CLAUDE_CONFIG_DIR/projects`)
   et Antigravity ainsi que l'index SQLite local `conversation_summaries.db` d'Antigravity et les journaux de quotas de Sonar :
-  celui de Claude à son emplacement habituel, celui d'Antigravity là où `config.json` le place (horodatages, modèles, noms de dossiers et compteurs de jetons uniquement, jamais le texte des échanges), écrit les tables
+  celui d'Antigravity là où `config.json` le place, et celui de Claude à son emplacement habituel — ou au `quotaLogPath` (lu par `/sonar tableau` même quand `quotaLog` est coupé) ou au `CLAUDE_CONFIG_DIR` mémorisé dans `sonar-refresh.json` après une première ouverture depuis Claude (horodatages, modèles, noms de dossiers et compteurs de jetons uniquement, jamais le texte des échanges), écrit les tables
   agrégées, archives et `dashboard.html` dans `~/.conso-tokens` (ou `$CONSO_TOKENS_DIR`), puis ouvre `dashboard.html` dans
   votre navigateur par défaut (`rundll32`, `open` ou `xdg-open`), sans requête réseau.
 - **Pendant 7 jours après l'ouverture du tableau de bord**, depuis l'une ou l'autre appli : à la fin de chaque tour, Sonar

@@ -11,7 +11,7 @@ import { etat, ctx, formateurCache, ecrireStockage, lireStockage } from './conte
 import { marquerAbsence } from './graphiques-socle.js';
 import { brancherRechargement, monterCarteMaj } from './maj.js';
 import {
-  detailAbsentAntigravity, ecrireOutils, outilsAffiches, sourceAOuvrir, sourceAffichable, sourceLisible,
+  detailAbsentAntigravity, ecrireOutils, lireOutils, outilsAffiches, sourceAOuvrir, sourceAffichable, sourceLisible,
   sourcesPresentes, vueAntigravity,
 } from './antigravity.js';
 import { detailAbsent, vueClaude } from './claude.js';
@@ -754,18 +754,37 @@ function brancherBoutonMaj({ lancerMajFn = lancerMaj, chargerLotFn = chargerLot 
   brancherLecture(carte.lancer);
 }
 
+// Reconstitue l'état minimal des sources du nouvel export (dashboard-date.js) pour prévoir quel outil rouvrirait.
+function brutesDepuisSources(sources) {
+  if (!sources || typeof sources !== 'object') return etat.brutes;
+  const brutes = { jours: { status: 'ok', data: sources.claude ? [{}] : [] } };
+  if (Object.hasOwn(sources, 'antigravity')) {
+    for (const nom of ['projets', 'modeles', 'sessions', 'compactages']) {
+      brutes[`${nom}_antigravity`] = { status: 'ok', data: [] };
+    }
+    brutes.jours_antigravity = { status: 'ok', data: sources.antigravity ? [{}] : [] };
+  }
+  return brutes;
+}
+
 // Ce qu'un rechargement effacerait : filtre, tri, plage de dates en cours de saisie, texte sélectionné, ou outil
 // différent de celui de l'ouverture. La page ne se recharge alors pas toute seule.
 function rechargementAPerdre() {
   const depart = triParDefaut();
   const autreTri = (tri, champ, sens) => tri.champ !== champ || tri.sens !== sens;
-  // Relu dans le stockage, comme à l'ouverture : un navigateur qui le refuse rouvrirait un autre outil
-  const voulue = sourceAOuvrir({ ...etat, derniere: lireStockage('cc-source') });
+  // Relus dans le stockage, comme à l'ouverture : un autre onglet ou un refus du navigateur changerait sinon d'outil
+  const outilsStockes = lireStockage('cc-outils');
+  const outils = outilsStockes === null ? etat.outils : lireOutils(outilsStockes);
+  const ouvertureStockee = lireStockage('cc-ouverture');
+  let ouverture = etat.ouverture;
+  if (ouvertureStockee !== null) ouverture = ouvertureStockee === 'premier' ? 'premier' : 'dernier';
+  const voulue = sourceAOuvrir({ outils, ouverture, derniere: lireStockage('cc-source') });
+  const brutesCibles = brutesDepuisSources(globalThis.consoSourcesDonnees);
   return Object.values(etat.filtreSessions).some(Boolean)
     || autreTri(etat.tri, depart.champ, depart.sens)
     // Tableau absent de la vue Antigravity : son tri, gardé en mémoire, y bloquerait la page sans raison visible
     || (etat.source === 'claude' && autreTri(etat.triPlafond, 'semaine', -1))
-    || sourceAffichable(voulue, etat.brutes, etat.outils) !== etat.source
+    || sourceAffichable(voulue, brutesCibles, outils) !== etat.source
     || document.querySelector('[data-dates-panneau]')?.hidden === false
     || Boolean(globalThis.getSelection?.()?.toString());
 }

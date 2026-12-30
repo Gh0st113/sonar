@@ -174,7 +174,8 @@ test('update --sonar --auto : rien sans ouverture, puis au plus toutes les 3 min
     assert.ok(Math.abs(Date.now() - openedAt) < MINUTE);
     const { genereLe } = m.lireDonnees();
     assert.equal(readFileSync(join(m.donnees, 'dashboard-date.js'), 'utf8'),
-      `globalThis.consoDateDonnees = "${genereLe}";\n`);
+      `globalThis.consoDateDonnees = "${genereLe}";\n`
+      + 'globalThis.consoSourcesDonnees = {"claude":true};\n');
     assert.ok(readFileSync(join(m.donnees, 'dashboard.html'), 'utf8').includes(genereLe));
 
     // Trop tôt : code 3, sans message ni calcul
@@ -254,7 +255,7 @@ test('update --sonar : chaque appli garde les chemins de l\'autre, et --auto les
     assert.equal(relevesClaude(antigravity.stdout), 1);
     assert.equal(quotasAgy(), 1);
     assert.deepEqual([m.lireSuivi().claude, m.lireSuivi().antigravity],
-      [{ logs: [autres], quotaLog: quotas }, { dataDir: sonarAgy }]);
+      [{ configDir: null, logs: [autres], quotaLog: quotas }, { dataDir: sonarAgy }]);
 
     m.reglerSuivi({ lastRunAt: 0 });
     const auto = m.maj(['--auto']);
@@ -269,7 +270,98 @@ test('update --sonar : chaque appli garde les chemins de l\'autre, et --auto les
     // Claude rouvert sans chemin propre : les anciens sont oubliés, celui d'Antigravity reste
     assert.equal(m.maj().status, 0);
     assert.deepEqual([m.lireSuivi().claude, m.lireSuivi().antigravity],
-      [{ logs: [], quotaLog: null }, { dataDir: sonarAgy }]);
+      [{ configDir: null, logs: [], quotaLog: null }, { dataDir: sonarAgy }]);
+  } finally {
+    rmSync(m.base, { recursive: true, force: true });
+  }
+});
+
+test('update --sonar : --claude-dir et claude.configDir isolent ~/.claude dans tous les modes', () => {
+  const m = maisonSonar();
+  try {
+    const alt = join(m.base, 'claude-alt');
+    m.reponse(join(alt, 'projects'), 'msg_alt');
+    const agy = { CONSO_TOKENS_ANTIGRAVITY: '1' };
+
+    // (a) Clic Claude avec --claude-dir : ~/.claude/projects (msg_a) est ignoré sur clic, --auto et clic Antigravity
+    const clicClaude = m.maj(['--claude-dir', alt]);
+    assert.equal(clicClaude.status, 0, clicClaude.stderr);
+    assert.equal(m.lireDonnees().reponsesUniques, 1);
+    assert.equal(m.lireSuivi().claude.configDir, alt);
+
+    // Une 2e session Claude (autre profil B) en --auto --claude-dir B sort en 0 sans toucher l'archive de A
+    const autreProfil = join(m.base, 'claude-b');
+    m.reponse(join(autreProfil, 'projects'), 'msg_b');
+    m.reglerSuivi({ lastRunAt: 0 });
+    const autoAutre = m.maj(['--auto', '--claude-dir', autreProfil]);
+    assert.deepEqual([autoAutre.status, autoAutre.stdout, autoAutre.stderr], [0, '', '']);
+    assert.equal(m.lireSuivi().lastRunAt, 0);
+    assert.equal(m.lireDonnees().reponsesUniques, 1, '--auto d\'un autre profil ne doit pas polluer l\'archive');
+
+    // --auto sans --claude-dir (forme réelle d'Antigravity, sans CONSO_TOKENS_ANTIGRAVITY) : calcule A, pas ~/.claude
+    const autoAgy = m.maj(['--auto']);
+    assert.equal(autoAgy.status, 0, autoAgy.stderr);
+    assert.match(autoAgy.stdout, /^dashboard -> /m);
+    assert.equal(m.lireDonnees().reponsesUniques, 1, '--auto Antigravity ne doit pas lire ~/.claude/projects');
+
+    const clicAgy = m.maj([], agy);
+    assert.equal(clicAgy.status, 0, clicAgy.stderr);
+    assert.equal(m.lireDonnees().reponsesUniques, 1, 'clic Antigravity ne doit pas lire ~/.claude/projects');
+
+    // (c) Retour sur le profil Claude par défaut : configDir revient à null et ~/.claude/projects est relu
+    const clicDefaut = m.maj();
+    assert.equal(clicDefaut.status, 0, clicDefaut.stderr);
+    assert.equal(m.lireSuivi().claude.configDir, null);
+    assert.equal(m.lireDonnees().reponsesUniques, 2);
+
+    // Sur profil par défaut (configDir: null), un --auto --claude-dir /tmp/test sort en 0 sans détourner configDir
+    m.reglerSuivi({ lastRunAt: 0 });
+    const autoIsole = m.maj(['--auto', '--claude-dir', autreProfil]);
+    assert.deepEqual([autoIsole.status, autoIsole.stdout, autoIsole.stderr], [0, '', '']);
+    assert.equal(m.lireSuivi().claude.configDir, null);
+    assert.equal(m.lireSuivi().lastRunAt, 0);
+    assert.equal(m.lireDonnees().reponsesUniques, 2);
+
+    // (b) Ouverture initiale depuis Antigravity seul : configDir absent, --auto sans --claude-dir le laisse absent,
+    // puis --auto Claude avec --claude-dir le mémorise une fois
+    rmSync(join(m.maison, '.conso-tokens'), { recursive: true, force: true });
+    const alt2 = join(m.base, 'claude-alt2');
+    m.reponse(join(alt2, 'projects'), 'msg_alt2');
+    const logsAgy = join(m.maison, '.gemini', 'antigravity', 'brain', 'c1', '.system_generated', 'logs');
+    mkdirSync(logsAgy, { recursive: true });
+    assert.equal(m.maj([], agy).status, 0);
+    assert.equal(Object.hasOwn(m.lireSuivi().claude, 'configDir'), false);
+    m.reglerSuivi({ lastRunAt: 0 });
+    assert.equal(m.maj(['--auto']).status, 0);
+    assert.equal(Object.hasOwn(m.lireSuivi().claude, 'configDir'), false);
+    m.reglerSuivi({ lastRunAt: 0 });
+    const autoClaude = m.maj(['--auto', '--claude-dir', alt2]);
+    assert.equal(autoClaude.status, 0, autoClaude.stderr);
+    assert.equal(m.lireSuivi().claude.configDir, alt2);
+    assert.equal(m.lireDonnees().reponsesUniques, 2);
+
+    // (e) Ancien sonar-refresh.json sans clé configDir : relu sans erreur et laissé sans clé sur --auto sans option
+    const { configDir: _, ...ancienClaude } = m.lireSuivi().claude;
+    m.reglerSuivi({ claude: ancienClaude, lastRunAt: 0 });
+    assert.equal(m.maj(['--auto']).status, 0);
+    assert.equal(Object.hasOwn(m.lireSuivi().claude, 'configDir'), false);
+
+    // (d) --claude-dir sans valeur, valeur en -, doublé, ou sans --sonar : code 2 sans rien écrire
+    const dirErr = join(m.base, 'conso-err');
+    const casErr = [
+      ['--sonar', '--claude-dir'],
+      ['--sonar', '--claude-dir', '--auto'],
+      ['--sonar', '--claude-dir', alt, '--claude-dir', alt2],
+      ['--claude-dir', alt],
+    ];
+    for (const args of casErr) {
+      const r = spawnSync(process.execPath, [CLI, 'update', ...args], {
+        env: { ...process.env, HOME: m.maison, USERPROFILE: m.maison, CONSO_TOKENS_DIR: dirErr },
+        encoding: 'utf8',
+      });
+      assert.equal(r.status, 2, `update ${args.join(' ')}`);
+      assert.equal(existsSync(dirErr), false);
+    }
   } finally {
     rmSync(m.base, { recursive: true, force: true });
   }
@@ -291,9 +383,14 @@ test('update : verrou pris, --auto abandonne en silence ; ouverture et commande 
     m.reglerSuivi({ openedAt });
 
     // Sans --sonar, un clone garderait ses données dans son dossier : celui d'essai est donné
+    // CONSO_TOKENS_ATTENTE_MS=0 dans l'environnement parent ne doit pas couper l'attente du verrou
     for (const [options, dossier] of [[['--sonar'], ''], [[], join(m.maison, '.conso-tokens')]]) {
       const enfant = spawn(process.execPath, [CLI, 'update', ...options], {
-        env: { ...process.env, HOME: m.maison, USERPROFILE: m.maison, CONSO_TOKENS_DIR: dossier }, stdio: 'ignore',
+        env: {
+          ...process.env, HOME: m.maison, USERPROFILE: m.maison, CONSO_TOKENS_DIR: dossier,
+          CONSO_TOKENS_ATTENTE_MS: '0',
+        },
+        stdio: 'ignore',
       });
       const fin = once(enfant, 'exit');
       // Deux processus Node démarrent l'un après l'autre avant de demander le verrou

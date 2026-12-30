@@ -13,8 +13,8 @@ All notable changes to `conso-tokens` are listed here. The format follows
 - The first run also points out another archive found in `~/.conso-tokens` or in the clone.
 - The `dashboard.html` opened by sonar keeps itself up to date, without a server: for 7 days after an opening, sonar redoes
   the file after an answer, at most every 3 minutes, and the page reloads when you come back to it, or within a
-  minute if it stays visible while you work elsewhere. It waits while you use it, and when a reload would lose a filter
-  or a sort. A Reload link next to the age of the data does it by hand.
+  minute or two if it stays visible while you work elsewhere. It waits while you use it, and when a reload would lose a
+  filter or a sort. A Reload link next to the age of the data does it by hand.
 
 ### Changed
 
@@ -34,6 +34,13 @@ All notable changes to `conso-tokens` are listed here. The format follows
 - With no Claude Code log and Antigravity turned off, `--antigravity` says that there is nothing to read instead of
   writing an empty page.
 - Windows: Refresh no longer flashes console windows when `conso-tokens serve` runs without a console.
+- `CLAUDE_CONFIG_DIR` passed by Sonar (`--claude-dir`) is preserved in `sonar-refresh.json` across Claude and
+  Antigravity clicks and `--auto` runs (and cleared on return to the default Claude profile) instead of falling back to
+  `~/.claude/projects`.
+- Standalone `dashboard.html` holds back an automatic reload if the new export (`consoSourcesDonnees` in
+  `dashboard-date.js`) or another tab's tool settings (`cc-outils`, `cc-ouverture`) would switch the displayed tool.
+- `conso-tokens update` and `conso-tokens serve` no longer let an inherited `CONSO_TOKENS_ATTENTE_MS` override their
+  lock wait.
 
 ## [0.15.0] - 2026-12-26
 

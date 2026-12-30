@@ -9,14 +9,19 @@ from `plugin/dashboard/`; the tests are in `test/dashboard/`.
 
 `exporter.mjs` turns `donnees.json` into the dashboard tables: off-PC usage detection (`HORS`), slopes, weekly caps,
 reset segments, plan-change weeks. It writes them to `export/`, and all together in `dashboard.html` (`lib/bundle.mjs`).
-Last, it writes `dashboard-date.js`, one line with the date of the figures (`genereLe`), read by an open `dashboard.html`.
+Last, it writes `dashboard-date.js`, two lines with the date of the figures (`consoDateDonnees`, from `genereLe`) and
+per-source presence booleans (`consoSourcesDonnees`), read by an open `dashboard.html` (`page/maj.js` and
+`rechargementAPerdre` in `page/app.js`).
 
 ## Pipeline: background refresh
 
 Static page, background regeneration: no server. After an answer, `plugin/claude/dashboard.ts` (`refreshDashboard`) or
 `plugin/antigravity/lib/dashboard.mjs` (`refreshInBackground`) starts `cli.mjs update --sonar --auto`. `cli.mjs`
 (`preparerSonar`) alone decides, under the data lock, from `sonar-refresh.json`; it is the only reader and writer of that
-file. `CONSO_TOKENS_ATTENTE_MS`, set by `cli.mjs` for a click, makes `agreger` and `exporter` wait for the lock.
+file. `--claude-dir` (passed by Claude's launcher when `CLAUDE_CONFIG_DIR` is set) is persisted in `claude.configDir` and
+forwarded as `CLAUDE_CONFIG_DIR` to `agreger` across clicks and `--auto` runs from both apps (cleared on return to the
+default Claude profile; an `--auto --claude-dir` from a different profile exits `0` without mixing archives). `CONSO_TOKENS_ATTENTE_MS`, set by `cli.mjs` for a click, makes `agreger` and `exporter` wait
+for the lock.
 
 ## Pipeline: the dashboard page
 

@@ -42,6 +42,11 @@ test('config: defaults, auto language from the locale, invalid values ignored', 
   // Old `placement` option: no longer read, only `banner` decides.
   assert.equal(readConfig({ placement: 'banner' }).banner, false);
   assert.equal(readConfig({ placement: 'bandeau', banner: false }).banner, false);
+  // Custom quotaLogPath stays available via logPath even when quotaLog is off.
+  assert.equal(readConfig({ quotaLog: false, quotaLogPath: ' /custom/q.jsonl ' }).log, null);
+  assert.equal(readConfig({ quotaLog: false, quotaLogPath: ' /custom/q.jsonl ' }).logPath, '/custom/q.jsonl');
+  assert.equal(readConfig({ quotaLog: true, quotaLogPath: '/custom/q.jsonl' }).log, '/custom/q.jsonl');
+  assert.equal(readConfig({ quotaLog: true, quotaLogPath: '/custom/q.jsonl' }).logPath, '/custom/q.jsonl');
 });
 
 test('/sonar command, in French and English', () => {

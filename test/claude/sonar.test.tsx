@@ -1361,7 +1361,6 @@ test('/sonar dashboard: nvm fallback (>=22), CLAUDE_CONFIG_DIR + --antigravity f
   })
   on('fs.exists', (_, e) => ({
     value: [
-      '/Users/alice/.claude-alt/projects',
       '/Users/alice/.gemini/antigravity-ide',
       '/Users/alice/.nvm/versions/node/v24.1.0/bin/node',
       '/Users/alice/.nvm/versions/node/v22.9.0/bin/node',
@@ -1397,9 +1396,34 @@ test('/sonar dashboard: nvm fallback (>=22), CLAUDE_CONFIG_DIR + --antigravity f
     '/plugins/sonar/dashboard/cli.mjs',
     'update',
     '--sonar',
-    '--logs',
-    '/Users/alice/.claude-alt/projects',
+    '--claude-dir',
+    '/Users/alice/.claude-alt',
     '--antigravity',
+  ])
+})
+
+test('/sonar dashboard: forwards custom quotaLogPath even when quotaLog is off, with zero log writes in session', { options: { ...FR.options, quotaLog: false, quotaLogPath: '/custom/quotas.jsonl' } }, async ($, on) => {
+  const ran: string[][] = []
+  mockEngine(on, {
+    git: 'no-repo',
+    onProcess: (argv) => {
+      ran.push(argv)
+      if (argv[0] === 'open') return { exitCode: 0, stdout: '', stderr: '' }
+      if (argv[0] === 'node' && argv[1] === '--version') return { exitCode: 0, stdout: 'v22.11.0\n', stderr: '' }
+      if (argv[0] === 'node') return { exitCode: 0, stdout: 'dashboard -> /Users/alice/d.html\n', stderr: '' }
+      return undefined
+    },
+  })
+  on('env.get', (_, e) => ({ value: ({ CLAUDE_PLUGIN_ROOT: '/plugins/sonar', HOME: '/Users/alice' } as Record<string, string>)[e.name] }))
+  const { files: f } = mockDisk(on)
+  await startSession($)
+  await waitFor()
+
+  expect(await runSonar($, 'dashboard')).toBe('Tableau de bord ouvert : /Users/alice/d.html')
+  expect(Object.keys(f)).toEqual([])
+  const update = ran.find(a => a.includes('update'))
+  expect(update).toEqual([
+    'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--quota-log', '/custom/quotas.jsonl',
   ])
 })
 
@@ -1441,9 +1465,10 @@ test('dashboard refresh: no process while never opened; a click includes the las
   await answer()
   expect(since()).toEqual(['auto'])
   await runSonar($, 'dashboard')
+  expect(since()).toEqual(['click'])
   exitCode = 0
   await clock.advance(120_000)
-  expect(since()).toEqual(['click'])
+  expect(since()).toEqual([])
   await clock.advance(120_000)
   expect(since()).toEqual(['auto'])
 
@@ -1530,4 +1555,85 @@ test('dashboard refresh: after an answer, at most every 3 minutes, and caught up
 
   expect(probes).toBe(1)
   expect(opened).toBe(0)
+})
+
+test('dashboard refresh: --auto forwards CLAUDE_CONFIG_DIR and handles code 3 racing with a click (success vs failure)', FR, async ($, on) => {
+  const updates: string[][] = []
+  let onAutoStart: (() => void) | null = null
+  let onClickStart: (() => void) | null = null
+  let releaseAuto: (() => void) | null = null
+  let releaseClick: (() => void) | null = null
+  let autoCode = 3
+  let clickCode = 0
+  const clock = mockEngine(on, {
+    git: 'no-repo',
+    onProcess: async (argv) => {
+      if (argv[0] === 'open' || argv[0] === 'xdg-open') return { exitCode: 0, stdout: '', stderr: '' }
+      if (argv[0] !== 'node') return undefined
+      if (argv[1] === '--version') return { exitCode: 0, stdout: 'v22.11.0\n', stderr: '' }
+      updates.push(argv)
+      if (argv.includes('--auto')) {
+        if (onAutoStart) {
+          const started = onAutoStart
+          onAutoStart = null
+          const wait = new Promise<void>(r => { releaseAuto = r })
+          started()
+          await wait
+        }
+        return { exitCode: autoCode, stdout: '', stderr: '' }
+      }
+      if (onClickStart) {
+        const started = onClickStart
+        onClickStart = null
+        const wait = new Promise<void>(r => { releaseClick = r })
+        started()
+        await wait
+      }
+      return { exitCode: clickCode, stdout: 'dashboard -> /Users/alice/d.html\n', stderr: '' }
+    },
+  })
+  on('env.get', (_, e) => ({
+    value: ({
+      CLAUDE_PLUGIN_ROOT: '/plugins/sonar',
+      HOME: '/Users/alice',
+      CLAUDE_CONFIG_DIR: '/Users/alice/.claude-alt/',
+    } as Record<string, string>)[e.name],
+  }))
+  on('fs.exists', () => ({ value: true }))
+  await startSession($)
+
+  // 1) --auto returns code 3 while a concurrent click succeeds: no extra --auto runs afterwards.
+  let autoStarted = new Promise<void>(r => { onAutoStart = r })
+  let clickStarted = new Promise<void>(r => { onClickStart = r })
+  const firstAnswer = $.turn.complete({ turnId: 't1', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+  await autoStarted
+  const clickOk = runSonar($, 'dashboard')
+  await clickStarted
+  releaseAuto!()
+  await waitFor()
+  releaseClick!()
+  await Promise.all([firstAnswer, clickOk])
+  expect(updates[0]).toEqual([
+    'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto', '--claude-dir', '/Users/alice/.claude-alt',
+  ])
+  expect(updates).toHaveLength(2)
+  await clock.advance(600_000)
+  expect(updates).toHaveLength(2)
+
+  // 2) --auto returns code 3 while a concurrent click fails: retry runs after AUTO_RETRY_MS.
+  autoStarted = new Promise<void>(r => { onAutoStart = r })
+  clickStarted = new Promise<void>(r => { onClickStart = r })
+  clickCode = 1
+  const secondAnswer = $.turn.complete({ turnId: 't2', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+  await autoStarted
+  const clickFail = runSonar($, 'dashboard')
+  await clickStarted
+  releaseAuto!()
+  await waitFor()
+  releaseClick!()
+  await Promise.all([secondAnswer, clickFail])
+  expect(updates).toHaveLength(4)
+  autoCode = 0
+  await clock.advance(120_000)
+  expect(updates).toHaveLength(5)
 })
