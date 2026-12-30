@@ -1,28 +1,36 @@
 // Interrupteur « Lire Antigravity », côté serveur : POST /api/update avec un choix, refus, verrou et balise d'état.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FICHIER_CHOIX, ecrireChoixPage, lireChoixPage } from '../../../plugin/dashboard/lib/choix-page.mjs';
+import {
+  FICHIER_CHOIX, ecrireChoixPage, garderChoixPage, lireChoixPage,
+} from '../../../plugin/dashboard/lib/choix-page.mjs';
 import { choisirAntigravity } from '../../../plugin/dashboard/lib/reglages.mjs';
 import { creerServeur, injecterApiLocale } from '../../../plugin/dashboard/lib/serveur.mjs';
 
 const ALLUMER = { antigravity: { enabled: true } }, ETEINDRE = { antigravity: { enabled: false } };
 
 // Serveur sur un dossier temporaire ; `cle` : clé antigravity de config.local.json, modifiable en cours de route
-async function avecServeur(fn, { demo = false, maj = async () => ({ ok: true }), ecrire } = {}) {
+async function avecServeur(fn, { demo = false, maj = async () => ({ ok: true }), ecrire, garder = true } = {}) {
   const dossier = mkdtempSync(join(tmpdir(), 'conso-lecture-'));
   mkdirSync(join(dossier, 'export'));
   const monde = { cle: undefined, illisible: false, majs: 0, fichier: join(dossier, FICHIER_CHOIX) };
   const reglages = {
     lire: () => {
       if (monde.illisible) return { active: null, verrouille: true };
-      return choisirAntigravity(monde.cle, monde.cle === undefined ? lireChoixPage(dossier) : undefined);
+      if (monde.cle !== undefined) return choisirAntigravity(monde.cle, undefined);
+      let choixPage;
+      try { choixPage = lireChoixPage(dossier); }
+      catch { return { active: false, verrouille: false }; }
+      return choisirAntigravity(undefined, choixPage);
     },
     ecrire: ecrire ?? (active => ecrireChoixPage(dossier, active)),
   };
+  if (garder === true) reglages.garder = () => garderChoixPage(dossier);
+  else if (typeof garder === 'function') reglages.garder = garder;
   const serveur = creerServeur({
     dossierPage: fileURLToPath(new URL('../../../plugin/dashboard/page', import.meta.url)),
     dossierDonnees: dossier, port: 0,
@@ -107,19 +115,95 @@ test('refus : valeurs fausses, autre origine, mauvais type, config illisible ; r
     assert.deepEqual([choix(), monde.majs], [null, 0]);
   }));
 
-test('échec de la mise à jour : choix gardé et état redonné ; écriture impossible : 500, rien de lancé', async () => {
-  await avecServeur(async ({ poster, balise }) => {
+test('échec aggregate : restaure l\'état précédent (absent ou allumé), 500 comme 409 occupé', async () => {
+  for (const [statutAttendu, reponseMaj] of [
+    [500, { ok: false, etape: 'aggregate', message: 'panne' }],
+    [409, { ok: false, etape: 'aggregate', erreur: 'occupe', message: 'verrou pris' }],
+  ]) {
+    await avecServeur(async ({ poster, balise, choix }) => {
+      const r = await poster(ALLUMER);
+      assert.deepEqual([r.statut, r.corps.antigravity], [statutAttendu, { active: false, verrouille: false }]);
+      assert.equal(await balise(), 'off');
+      assert.equal(choix(), null, 'fichier absent au départ : supprimé au lieu de rester sur disque');
+    }, { maj: async () => reponseMaj });
+  }
+
+  let reponse = { ok: true };
+  await avecServeur(async ({ poster, balise, choix }) => {
+    assert.equal((await poster(ALLUMER)).statut, 200);
+    reponse = { ok: false, etape: 'aggregate', message: 'panne' };
+    const r = await poster(ETEINDRE);
+    assert.deepEqual([r.statut, r.corps.antigravity], [500, { active: true, verrouille: false }]);
+    assert.equal(await balise(), 'on');
+    assert.deepEqual(JSON.parse(choix()), ALLUMER);
+  }, { maj: async () => reponse });
+});
+
+test('échec export : garde le nouveau choix dans les deux sens car aggregate a déjà aligné les données', async () => {
+  await avecServeur(async ({ poster, balise, choix }) => {
     const r = await poster(ALLUMER);
     assert.deepEqual([r.statut, r.corps.antigravity], [500, { active: true, verrouille: false }]);
     assert.equal(await balise(), 'on');
-  }, { maj: async () => ({ ok: false, etape: 'aggregate', message: 'panne' }) });
-  const ecrire = () => { throw Object.assign(new Error('refus'), { code: 'EACCES' }); };
+    assert.deepEqual(JSON.parse(choix()), ALLUMER);
+  }, { maj: async () => ({ ok: false, etape: 'export', message: 'panne export' }) });
+
+  let reponse = { ok: true };
+  await avecServeur(async ({ poster, balise, choix }) => {
+    assert.equal((await poster(ALLUMER)).statut, 200);
+    reponse = { ok: false, etape: 'export', message: 'panne export' };
+    const r = await poster(ETEINDRE);
+    assert.deepEqual([r.statut, r.corps.antigravity], [500, { active: false, verrouille: false }]);
+    assert.equal(await balise(), 'off');
+    assert.deepEqual(JSON.parse(choix()), ETEINDRE);
+  }, { maj: async () => reponse });
+});
+
+test('exception de executerMaj, réglages sans garder, fichier abîmé et écriture/capture EACCES', async () => {
+  await avecServeur(async ({ poster, balise, choix }) => {
+    const r = await poster(ALLUMER);
+    assert.deepEqual([r.statut, r.corps.antigravity], [500, { active: false, verrouille: false }]);
+    assert.match(r.corps.message, /boom/);
+    assert.equal(await balise(), 'off');
+    assert.equal(choix(), null);
+  }, { maj: async () => { throw new Error('boom'); } });
+
+  // Réglages personnalisés sans fonction garder : repli sur reglages.ecrire(etat.active)
+  await avecServeur(async ({ poster, balise, choix }) => {
+    const r = await poster(ALLUMER);
+    assert.deepEqual([r.statut, r.corps.antigravity], [500, { active: false, verrouille: false }]);
+    assert.equal(await balise(), 'off');
+    assert.deepEqual(JSON.parse(choix()), ETEINDRE);
+  }, { garder: false, maj: async () => ({ ok: false, etape: 'aggregate', message: 'panne' }) });
+
+  // page-settings.json abîmé : échec aggregate nettoie le fichier (retour à off) ; un ALLUMER réussi le répare
+  let reponse = { ok: false, etape: 'aggregate', message: 'panne' };
+  await avecServeur(async ({ monde, poster, balise, choix }) => {
+    writeFileSync(monde.fichier, 'abîmé');
+    const r = await poster(ALLUMER);
+    assert.deepEqual([r.statut, r.corps.antigravity], [500, { active: false, verrouille: false }]);
+    assert.equal(await balise(), 'off');
+    assert.equal(choix(), null);
+
+    reponse = { ok: true };
+    const ok = await poster(ALLUMER);
+    assert.deepEqual([ok.statut, ok.corps.antigravity], [200, { active: true, verrouille: false }]);
+    assert.equal(await balise(), 'on');
+    assert.deepEqual(JSON.parse(choix()), ALLUMER);
+  }, { maj: async () => reponse });
+
+  const refusEacces = () => { throw Object.assign(new Error('refus'), { code: 'EACCES' }); };
   await avecServeur(async ({ monde, poster }) => {
     const r = await poster(ALLUMER);
     assert.deepEqual([r.statut, monde.majs], [500, 0]);
     assert.match(r.corps.message, /EACCES/);
     assert.equal((await poster({})).statut, 200, 'le verrou est rendu');
-  }, { ecrire });
+  }, { ecrire: refusEacces });
+  await avecServeur(async ({ monde, poster }) => {
+    const r = await poster(ALLUMER);
+    assert.deepEqual([r.statut, monde.majs], [500, 0]);
+    assert.match(r.corps.message, /EACCES/);
+    assert.equal((await poster({})).statut, 200, 'le verrou est rendu');
+  }, { garder: refusEacces });
 });
 
 test('deux clics rapprochés : le second reçoit 409 et l\'état réel, son choix n\'est pas écrit', async () => {

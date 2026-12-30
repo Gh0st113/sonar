@@ -80,8 +80,12 @@ async function main(argv) {
     dossierDonnees = cfg.DONNEES;
     delaiMs = (opts.delaiMajS ?? cfg.DELAI_MAJ_S) * 1000;
     executerMaj = optsMaj => executerMajParDefaut(ici, { ...optsMaj, delaiMs });
-    const { ecrireChoixPage } = await import('./lib/choix-page.mjs');
-    reglages = { lire: cfg.relireAntigravity, ecrire: active => ecrireChoixPage(cfg.DONNEES, active) };
+    const { ecrireChoixPage, garderChoixPage } = await import('./lib/choix-page.mjs');
+    reglages = {
+      lire: cfg.relireAntigravity,
+      ecrire: active => ecrireChoixPage(cfg.DONNEES, active),
+      garder: () => garderChoixPage(cfg.DONNEES),
+    };
   }
 
   const { demarrer, arreter } = creerServeur({

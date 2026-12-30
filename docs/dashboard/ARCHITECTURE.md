@@ -52,7 +52,9 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `c
   `ANTIGRAVITY.active` is a getter: a damaged `page-settings.json` must stop `agreger` and `exporter`, not the
   server, since the page is what repairs it. `relireAntigravity` reads both files again at each call, for the server.
 - `choix-page.mjs` is the only module that reads and writes `page-settings.json`, in the data folder: the choice made
-  with the "Read Antigravity" switch, `{ "antigravity": { "enabled": true } }`. No program ever writes
+  with the "Read Antigravity" switch, `{ "antigravity": { "enabled": true } }`. `garderChoixPage` captures the prior
+  state (delete if absent or damaged, atomic rewrite if valid) so the server can roll back a failed switch without
+  touching the file directly. No program ever writes
   `config.local.json`. The rule is `choisirAntigravity` (`reglages.mjs`): the config key wins and locks the switch,
   else the choice of the page, else off.
 - `reglages.mjs` holds the pure validators (`lireCycle`, `lireResets`, `lirePromotions`, `lireCreditsFable`,
@@ -211,7 +213,9 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `c
   (`on`, `off` or, if `config.local.json` cannot be read, `unknown`; then `locked` if the page cannot choose), read
   again at each page load; no such tag in demo mode. The body of `POST /api/update` may carry
   `{ "antigravity": { "enabled": … } }`: refused (403) if the config key decides or if that file cannot be read, else
-  written under the update lock, before `agreger`. Every reply gives the real state back.
+  captured via `reglages.garder` and written under the update lock before `agreger`. If the update fails before
+  `export` (or throws), the prior state is restored before replying; if `export` fails after `aggregate` succeeded, the
+  new choice is kept. Every reply gives the real state back.
 - `page/` is a standalone modular ES frontend, bilingual (FR / EN) and 100 % offline. Claude Code and Antigravity share
   one layout (#152): same blocks, same drawings, separate data. `etat.brutes` keeps every table and `etat.tables` only
   those of the source shown (`installerTables` in `app.js`), so nothing can add the two up. In `index.html`,

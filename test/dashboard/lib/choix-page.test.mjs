@@ -9,7 +9,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FICHIER_CHOIX, ecrireChoixPage, lireChoixPage } from '../../../plugin/dashboard/lib/choix-page.mjs';
+import {
+  FICHIER_CHOIX, ecrireChoixPage, garderChoixPage, lireChoixPage,
+} from '../../../plugin/dashboard/lib/choix-page.mjs';
 import { choisirAntigravity } from '../../../plugin/dashboard/lib/reglages.mjs';
 
 const RACINE = fileURLToPath(new URL('../../../plugin/dashboard', import.meta.url));
@@ -70,6 +72,45 @@ test('page-settings.json abîmé : erreur qui nomme le fichier et dit quoi faire
     }
     ecrireChoixPage(dossier, true);
     assert.deepEqual(lireChoixPage(dossier), { enabled: true }, 'l\'écriture répare');
+  }));
+
+test('garderChoixPage : absent, valide ou abîmé — restaure sans jamais remettre un fichier corrompu',
+  () => avecDossier(dossier => {
+    const fichier = join(dossier, FICHIER_CHOIX);
+
+    // 1. Absent au départ : la restauration supprime le fichier créé entre-temps
+    const restaurerAbsent = garderChoixPage(dossier);
+    ecrireChoixPage(dossier, true);
+    assert.equal(existsSync(fichier), true);
+    restaurerAbsent();
+    assert.equal(existsSync(fichier), false);
+    assert.equal(lireChoixPage(dossier), undefined);
+
+    // 2. Valide existant (booléen ou objet vide) : contenu exact rétabli
+    ecrireChoixPage(dossier, false);
+    const avantFaux = readFileSync(fichier, 'utf8');
+    const restaurerFaux = garderChoixPage(dossier);
+    ecrireChoixPage(dossier, true);
+    restaurerFaux();
+    assert.equal(readFileSync(fichier, 'utf8'), avantFaux);
+    assert.deepEqual(lireChoixPage(dossier), { enabled: false });
+
+    writeFileSync(fichier, '{}');
+    const restaurerVide = garderChoixPage(dossier);
+    ecrireChoixPage(dossier, true);
+    restaurerVide();
+    assert.equal(readFileSync(fichier, 'utf8'), '{}');
+    assert.equal(lireChoixPage(dossier), undefined);
+
+    // 3. Abîmé : ne lève pas à la capture et supprime le fichier au repli (jamais corrompu ni laissé à true)
+    for (const abime of ['abîmé', '{"antigravity":"oui"}']) {
+      writeFileSync(fichier, abime);
+      const restaurerAbime = garderChoixPage(dossier);
+      ecrireChoixPage(dossier, true);
+      restaurerAbime();
+      assert.equal(existsSync(fichier), false, abime);
+      assert.equal(lireChoixPage(dossier), undefined, abime);
+    }
   }));
 
 test('état relu à chaque appel, serveur ouvert : clé ajoutée, retirée, fichiers abîmés', () => avecDossier(dossier => {
