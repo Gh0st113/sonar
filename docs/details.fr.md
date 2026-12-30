@@ -168,7 +168,8 @@ utilisé. Au-delà de 3 Mio, son contenu part dans une archive à côté (`quota
 Le tableau de bord **[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/plugin/dashboard)** (100 % local, hors
 ligne, zéro dépendance npm, sans serveur HTTP d'arrière-plan) est embarqué directement sous `plugin/dashboard/`. Taper
 `/sonar tableau` ou cliquer sur **Tableau de bord** dans l'une ou l'autre appli lance
-`node <plugin>/dashboard/cli.mjs update` (Node.js 22+ requis), génère un unique fichier autonome
+`node <plugin>/dashboard/cli.mjs update --sonar` (Node.js 22+ requis ; `--sonar` garde réglages et archive dans
+`~/.conso-tokens`, même quand le plugin tourne depuis un clone), génère un unique fichier autonome
 `~/.conso-tokens/data/dashboard.html` (tables JSON, CSS, JS et D3 embarqués) et l'ouvre dans le navigateur.
 
 ## Fonctionnement
@@ -199,7 +200,7 @@ lance `claude plugin test` sur `test/claude/sonar.test.tsx` dans une copie tempo
 `npm --prefix plugin/dashboard test` lance `test/dashboard/`. Aucun fichier de test ne reste dans `plugin/`, ce qui allège le plugin
 installé ; la contrepartie est que lancer `claude plugin test ./plugin` directement ne trouve aucun test — il faut passer par
 `npm run test:claude` (`claude plugin validate ./plugin` continue en revanche à viser `plugin/` directement). GitHub Actions lance
-l'ensemble des suites à chaque pull request et à chaque push sur `main`. Pour les règles du dépôt, la CI et les releases, voir [docs/maintaining.fr.md](maintaining.fr.md).
+les deux premières à chaque pull request et à chaque push sur `main`, et celle du tableau de bord quand il change ou qu'un fichier dont il dépend change. Pour les règles du dépôt, la CI et les releases, voir [docs/maintaining.fr.md](maintaining.fr.md).
 
 ## Plugin Antigravity
 

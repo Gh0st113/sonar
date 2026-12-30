@@ -165,8 +165,8 @@ Past 3 MiB its content moves to an archive next to it (`quota-log.<date>.jsonl`)
 
 The **[conso-tokens](https://github.com/Gh0st113/sonar/tree/main/plugin/dashboard)** dashboard (100% local, offline,
 zero npm dependencies, no background HTTP server) is bundled directly under `plugin/dashboard/`. Running
-`/sonar dashboard` or clicking **Dashboard** in either app runs `node <plugin>/dashboard/cli.mjs update` (requiring
-Node.js 22+), emits one self-contained `~/.conso-tokens/data/dashboard.html` with all tables, CSS, JS and D3 inlined,
+`/sonar dashboard` or clicking **Dashboard** in either app runs `node <plugin>/dashboard/cli.mjs update --sonar`
+(requiring Node.js 22+; `--sonar` keeps settings and archive in `~/.conso-tokens` even when the plugin runs from a clone), emits one self-contained `~/.conso-tokens/data/dashboard.html` with all tables, CSS, JS and D3 inlined,
 and opens it in the default browser.
 
 ## How it works
@@ -196,8 +196,8 @@ npm --prefix plugin/dashboard test
 runs `claude plugin test` on `test/claude/sonar.test.tsx` against a temporary copy of `plugin/` (via `test/run-claude.mjs`), and
 `npm --prefix plugin/dashboard test` runs `test/dashboard/`. No test files live inside `plugin/`, so marketplace installs stay
 lean; the tradeoff is that running `claude plugin test ./plugin` directly finds no tests — use `npm run test:claude` instead
-(while `claude plugin validate ./plugin` still targets `plugin/` directly). GitHub Actions runs all suites on every pull request
-and every push to `main`. For repository boundaries, CI and releases, see [docs/maintaining.md](maintaining.md).
+(while `claude plugin validate ./plugin` still targets `plugin/` directly). GitHub Actions runs the first two on every pull
+request and every push to `main`, and the dashboard suite when the dashboard or a file it depends on changes. For repository boundaries, CI and releases, see [docs/maintaining.md](maintaining.md).
 
 ## Antigravity plugin
 

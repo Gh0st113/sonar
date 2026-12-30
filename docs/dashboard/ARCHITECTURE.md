@@ -1,12 +1,14 @@
 # Architecture
 
 Detailed map of the modules and of the dashboard files, for contributors and coding agents. The short rules (what may
-touch the disk, what must stay pure, cross-file checklists) are in `AGENTS.md`; this file holds the per-module detail.
+touch the disk, what must stay pure, cross-file checklists) are in
+[`plugin/dashboard/AGENTS.md`](../../plugin/dashboard/AGENTS.md); this file holds the per-module detail. Files are named
+from `plugin/dashboard/`; the tests are in `test/dashboard/`.
 
 ## Pipeline: what `exporter.mjs` computes
 
 `exporter.mjs` turns `donnees.json` into the dashboard tables: off-PC usage detection (`HORS`), slopes, weekly caps,
-reset segments, plan-change weeks.
+reset segments, plan-change weeks. It writes them to `export/`, and all together in `dashboard.html` (`lib/bundle.mjs`).
 
 ## Pipeline: the dashboard page
 
@@ -22,8 +24,6 @@ reset segments, plan-change weeks.
    hosting). Each table in `<data>/export/` is fetched over relative paths (`./export/<name>.json`). `page/libelles.js`
    turns codes into sentences in French or English (Settings menu; to add a language, see "Adding a language" in
    `README.md`).
-
-## Module boundaries
 
 ## Module boundaries
 
@@ -43,8 +43,12 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `c
   `config.local.json`. The rule is `choisirAntigravity` (`reglages.mjs`): the config key wins and locks the switch,
   else the choice of the page, else off.
 - `reglages.mjs` holds the pure validators (`lireCycle`, `lireResets`, `lirePromotions`, `lireCreditsFable`,
-  `lireForfaits`, `lireFuseau`, `choisirBase`, `choisirDossierDonnees`, `nomsAnciens`): it imports nothing and reads
+  `lireForfaits`, `lireFuseau`, `choisirBase`, `racineSonar`, `refusDansDepot`, `choisirDossierDonnees`, `nomsAnciens`): it imports nothing and reads
   no file. This is the canonical API; `semaine.mjs` re-exports `lireCycle` / `CYCLE_DEFAUT` for older imports.
+  `racineSonar` recognises a clone or worktree of the sonar repository: its base folder is then `plugin/dashboard/`,
+  unless `CONSO_TOKENS_SONAR=1` (set by `update --sonar`, which both sonar launchers use) asks for `~/.conso-tokens`. In
+  that repository, whoever starts the run, `refusDansDepot` only allows `data/` and `donnees/` of the dashboard, the
+  folders git ignores (`config.mjs` and `maj-tarifs.mjs`).
 - `semaine.mjs` is the only module that computes plan-week dates (`fabriquer(cycle)` → `debutSemaine`, `instantDebut`).
   The weekly cycle is in UTC (default Sunday 10:00), while calendar days use the configured `timeZone` (default
   `Europe/Paris`).
@@ -102,7 +106,9 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `c
   It runs on every pass and is never archived: a folder may arrive after a transcript that will not be read again.
   Several folders: the first one counts. No folder: `SANS_DOSSIER`, never `null`, which means Cowork in `agregats.mjs`.
 - `sources/antigravity-quotas.mjs` reads the weekly quota readings of the sonar plugin for Antigravity
-  (`~/.gemini/sonar/quota-log.jsonl`, `lireQuotas`): one `{ quota, t, pct, remise }` per line. `quota` is the `pool` of the
+  (`lireQuotas`), found by `fichierQuotas`: `SONAR_AGY_QUOTA_LOG`, else `quotaLogPath` in the plugin's `config.json`, else
+  `~/.gemini/sonar/quota-log.jsonl`. The path rules copy those of the plugin, which the npm package cannot import; a test
+  compares them. One `{ quota, t, pct, remise }` per line. `quota` is the `pool` of the
   log: `gemini`, or `3p` for the Claude and GPT models. `presence` lines (nothing changed for 15 minutes) count as readings.
 - `quotas-antigravity.mjs` is pure: those readings → one row per quota (`quotasHebdo`), the last official percentage and
   the start of its counter (`debut`): seven days before the reset, or the time of an early reset. A drop of 5 points or
@@ -177,7 +183,9 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `c
   same list as `ETATS` in the page), `controlerAntigravity` (each Antigravity table against its own total, no session
   counted in both tools; an unpriced model is `aVerifier`) and `forfaitDe` (used by `hebdo.mjs` to populate
   `plafondsHebdo.forfait` and by `controles.mjs`).
-- `depot.mjs`: the `DÉPÔT` lines (`etatDepot`, runs `git status`).
+- `bundle.mjs`: `dashboard.html`, the page with its CSS, scripts, D3 and tables in a single file that opens over
+  `file://`.
+- `depot.mjs`: the `DÉPÔT` lines (`etatDepot`, runs `git status` on the dashboard folder only).
 - `serveur.mjs`: local `node:http` server (`creerServeur`, `127.0.0.1` only), strict `Host`/`Origin`/`Content-Type`
   checks, `POST /api/update` RW lock + `X-Conso-Gen` generation header, strict CSP (`script-src 'self'`), explicit
   static asset whitelist (never serves `page/package.json` or `page/vendor/d3.LICENSE`), and `injecterApiLocale`

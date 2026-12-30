@@ -6,6 +6,27 @@ All notable changes to `conso-tokens` are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `--antigravity` (`update`, `aggregate`) turns the Antigravity reading on if no choice is saved. `/sonar dashboard` uses
+  it when Antigravity is on the computer.
+- The first run also points out another archive found in `~/.conso-tokens` or in the clone.
+
+### Changed
+
+- The code now lives in the sonar repository (`plugin/dashboard/`). To keep the history of an older clone, see "Data,
+  several PCs and tests" in the README before the first update.
+- In a clone, a data folder or `CONSO_TOKENS_DIR` placed inside the repository is refused, except `data/` and `donnees/`
+  of the dashboard, for `update` and `prices` alike.
+- The `DÉPÔT` line only lists changes in the dashboard folder.
+
+### Fixed
+
+- In a clone of sonar, the archive in `plugin/dashboard/data` is used again, instead of a new one in `~/.conso-tokens`.
+- Antigravity quotas: a log moved with sonar's `quotaLogPath` is found whichever app starts the update.
+- With no Claude Code log and Antigravity turned off, `--antigravity` says that there is nothing to read instead of
+  writing an empty page.
+
 ## [0.15.0] - 2026-12-26
 
 ### Upgrading from an earlier version

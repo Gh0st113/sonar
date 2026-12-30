@@ -60,8 +60,8 @@ npm --prefix plugin/dashboard test
 `claude plugin test <dossier>` ne découvre que les fichiers `*.test.tsx` situés à l'intérieur de `<dossier>`. Comme
 `test/claude/sonar.test.tsx` est gardé hors de `plugin/` pour ne pas livrer de tests aux utilisateurs, lancer
 `claude plugin test ./plugin` directement ne trouve aucun test. Utilisez `npm run test:claude` :
-[test/run-claude.mjs](../test/run-claude.mjs) copie `plugin/` (en excluant `node_modules`, `.DS_Store` et
-`.claude-plugin/types`) avec `sonar.test.tsx` dans un dossier temporaire, lance `claude plugin test`, transmet les
+[test/run-claude.mjs](../test/run-claude.mjs) copie `plugin/` (en excluant `node_modules`, `.DS_Store`, les
+types générés et les données personnelles du tableau de bord) avec `sonar.test.tsx` dans un dossier temporaire, lance `claude plugin test`, transmet les
 options supplémentaires et le code de retour, puis supprime le dossier temporaire dans `finally`.
 `claude plugin validate ./plugin` continue à viser `./plugin` directement.
 
@@ -107,8 +107,8 @@ rm -rf "$DEMO_HOME"
 
 | Workflow | Déclencheur | Vérifications |
 |---|---|---|
-| [.github/workflows/tests.yml](../.github/workflows/tests.yml) | Chaque PR et push sur `main` | `npm test` sous Ubuntu + Windows (Node 22) et `npm run test:claude` avec `@anthropic-ai/claude-code` épinglé |
-| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push sur `main` touchant le dashboard ou ses tests | Génère les données de démo dans un dossier temporaire, lance `npm --prefix plugin/dashboard test` sous Ubuntu + Windows (Node 22 / 24 / 26), vérifie que le dépôt git reste propre |
+| [.github/workflows/tests.yml](../.github/workflows/tests.yml) | Chaque PR et push sur `main` | `npm test` sous Ubuntu + Windows (Node 22) et `npm run test:claude` sous Ubuntu + Windows avec `@anthropic-ai/claude-code` épinglé |
+| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push sur `main` touchant le tableau de bord, ses tests, ses lanceurs, `.gitattributes`, `.gitignore` ou ses workflows | Génère les données de démo dans un dossier temporaire, lance `npm --prefix plugin/dashboard test` sous Ubuntu + Windows (Node 22 / 24 / 26), vérifie que le dépôt git reste propre |
 | [.github/workflows/publish-dashboard.yml](../.github/workflows/publish-dashboard.yml) | Push d'un tag `conso-tokens-v*` | Vérifie que le tag correspond à `plugin/dashboard/package.json`, lance les tests sur données de démo, publie `conso-tokens` sur npm en publication de confiance (provenance) |
 
 ## Branches et releases

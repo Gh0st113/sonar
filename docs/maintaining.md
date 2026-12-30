@@ -57,7 +57,7 @@ npm --prefix plugin/dashboard test
 `claude plugin test <dir>` only discovers `*.test.tsx` files inside `<dir>`. Because `test/claude/sonar.test.tsx` is
 kept outside `plugin/` to avoid shipping test files to users, running `claude plugin test ./plugin` directly finds zero
 tests. Use `npm run test:claude` instead — [test/run-claude.mjs](../test/run-claude.mjs) copies `plugin/` (skipping
-local `node_modules`, `.DS_Store`, and `.claude-plugin/types`) plus `sonar.test.tsx` into a temporary directory, runs
+local `node_modules`, `.DS_Store`, generated types, and the dashboard's personal data) plus `sonar.test.tsx` into a temporary directory, runs
 `claude plugin test`, forwards extra CLI flags and the exit code, and deletes the temporary folder in `finally`.
 `claude plugin validate ./plugin` still targets `./plugin` directly.
 
@@ -101,8 +101,8 @@ rm -rf "$DEMO_HOME"
 
 | Workflow | Triggers | What it checks |
 |---|---|---|
-| [.github/workflows/tests.yml](../.github/workflows/tests.yml) | Every PR and push to `main` | `npm test` on Ubuntu + Windows (Node 22) and `npm run test:claude` with pinned `@anthropic-ai/claude-code` |
-| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push to `main` touching dashboard or shared dashboard code/tests | Generates demo data in temp, runs `npm --prefix plugin/dashboard test` on Ubuntu + Windows (Node 22 / 24 / 26), checks git working tree stays clean |
+| [.github/workflows/tests.yml](../.github/workflows/tests.yml) | Every PR and push to `main` | `npm test` on Ubuntu + Windows (Node 22) and `npm run test:claude` on Ubuntu + Windows with pinned `@anthropic-ai/claude-code` |
+| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push to `main` touching the dashboard, its tests, its launchers, `.gitattributes`, `.gitignore` or its workflows | Generates demo data in temp, runs `npm --prefix plugin/dashboard test` on Ubuntu + Windows (Node 22 / 24 / 26), checks git working tree stays clean |
 | [.github/workflows/publish-dashboard.yml](../.github/workflows/publish-dashboard.yml) | Push of tag `conso-tokens-v*` | Verifies tag matches `plugin/dashboard/package.json`, runs dashboard tests on demo data, publishes `conso-tokens` to npm via trusted publishing |
 
 ## Branching and releasing

@@ -59,7 +59,8 @@ Ouvrez **Réglages** en bas à gauche et mettez **Lire Antigravity** sur **Oui**
 à gauche. Cela marche aussi sans Claude Code : la vue Claude Code reste alors vide.
 
 Vous pouvez aussi le décider dans un fichier : la clé `antigravity` de `config.local.json` (voir « Configuration »)
-l'emporte sur l'interrupteur et le verrouille. Si vous utilisez déjà cette clé et préférez l'interrupteur, retirez-la,
+l'emporte sur l'interrupteur et le verrouille. `/sonar tableau` allume la lecture de lui-même quand Antigravity est
+présent sur ce PC, sauf si vous avez déjà choisi : un choix enregistré n'est jamais changé. Si vous utilisez déjà cette clé et préférez l'interrupteur, retirez-la,
 rechargez la page, puis allumez l'interrupteur.
 
 ### Conseillé : sonar
@@ -124,9 +125,9 @@ fenêtres de 5 h, l'usage repéré hors de ce PC et les reconstructions du cache
 
 | Commande | Rôle |
 |---|---|
-| `conso-tokens update` | Agrège les journaux puis exporte les 19 tables (27 avec `antigravity` allumée), `_tables.json`, `dashboard.html` autonome et `CONTRÔLES` (`--full` pour tout relire) |
+| `conso-tokens update` | Agrège les journaux puis exporte les 19 tables (27 avec `antigravity` allumée), `_tables.json`, `dashboard.html` autonome et `CONTRÔLES` (`--full` pour tout relire, `--antigravity` pour allumer cette source si aucun choix n'est enregistré) |
 | `conso-tokens serve` | Lance le serveur local sur `127.0.0.1:8421` (`--port <n>`, `--no-open`, `--update-timeout <secondes>`, `--demo`) |
-| `conso-tokens aggregate` | Lit les journaux → `donnees.json` (`--logs <dir>`, `--output <file>`, `--quota-log <file>`, `--full`) |
+| `conso-tokens aggregate` | Lit les journaux → `donnees.json` (`--logs <dir>`, `--output <file>`, `--quota-log <file>`, `--antigravity`, `--full`) |
 | `conso-tokens export` | Génère `export/*.json` et `dashboard.html` autonome depuis `donnees.json` + contrôles |
 | `conso-tokens prices` | Met à jour `tarifs.json` depuis la page Pricing officielle (`--page <fichier>`) |
 | `conso-tokens page` | Affiche les chemins de `page/` et `export/`, pour héberger la page ailleurs |
@@ -143,8 +144,8 @@ fenêtres de 5 h, l'usage repéré hors de ce PC et les reconstructions du cache
 
 - **Via npm** : arrêtez `conso-tokens serve` s'il tourne, lancez `npm install -g conso-tokens@latest`, puis relancez
   `conso-tokens serve` et cliquez sur **Actualiser** (ou lancez `conso-tokens update`).
-- **Depuis un clone GitHub** : arrêtez `node cli.mjs serve` s'il tourne, lancez `git pull` puis `node cli.mjs update`,
-  et relancez `node cli.mjs serve`.
+- **Depuis un clone GitHub** : dans `plugin/dashboard/`, arrêtez `node cli.mjs serve` s'il tourne, lancez `git pull`
+  puis `node cli.mjs update`, et relancez `node cli.mjs serve`.
 
 **Installer depuis un clone GitHub**
 
@@ -155,10 +156,15 @@ node cli.mjs update
 node cli.mjs serve
 ```
 
-*(Optionnel : `npm link` dans le clone met la commande `conso-tokens` dans le PATH tout en gardant les données dans le
-clone.)*
+Lancez toutes les commandes `node cli.mjs …` depuis `plugin/dashboard/`. *(Optionnel : `npm link`, lancé dans ce même
+dossier, met la commande `conso-tokens` dans le PATH tout en gardant les données dans le clone.)*
 
-Dans un clone, `config.local.json` se place à la racine du dossier.
+Dans un clone, `config.local.json` et `data/` sont dans `plugin/dashboard/`, pas à la racine du dépôt. Tout autre
+dossier de données dans le dépôt est refusé : git pourrait le publier.
+
+`/sonar tableau` utilise toujours `~/.conso-tokens/`, même si Sonar tourne lui-même depuis un clone : son archive et
+celle du clone restent séparées. Pour n'en garder qu'une, donnez `~/.conso-tokens` à `CONSO_TOKENS_DIR` avant les
+commandes du clone.
 
 </details>
 
@@ -176,7 +182,7 @@ fenêtre ni icône dans la barre des tâches :
    C:\Windows\System32\conhost.exe --headless cmd.exe /c conso-tokens.cmd serve --no-open
    ```
    *(Pour un clone GitHub, remplacez `conso-tokens.cmd serve --no-open` par
-   `node "C:\chemin\vers\conso-tokens\cli.mjs" serve --no-open`.)*
+   `node "C:\chemin\vers\sonar\plugin\dashboard\cli.mjs" serve --no-open`.)*
 4. Nommez-le `conso-tokens serve`, cliquez sur **Terminer**, puis double-cliquez dessus une première fois pour le
    démarrer tout de suite — ouvrez ensuite `http://127.0.0.1:8421/`.
 
@@ -196,12 +202,12 @@ Une fois la mise à jour faite, double-cliquez à nouveau sur le raccourci dans 
 <details>
 <summary><strong>Configuration</strong> — <code>config.local.json</code></summary>
 
-Tout est facultatif. Créez `config.local.json` dans `~/.conso-tokens/` (paquet npm) ou à la racine d'un clone, avec
-seulement les clés utiles : [`config.exemple.json`](../../plugin/dashboard/config.exemple.json) en montre un exemple pour presque chacune.
+Tout est facultatif. Créez `config.local.json` dans `~/.conso-tokens/` (paquet npm et `/sonar tableau`) ou dans
+`plugin/dashboard/` (clone), avec seulement les clés utiles : [`config.exemple.json`](../../plugin/dashboard/config.exemple.json) en montre un exemple pour presque chacune.
 
 | Clé *(ancien nom accepté)* | Rôle |
 |---|---|
-| `dataDir` *(dossierDonnees)* | Dossier des données (défaut `data/`, ou `donnees/` s'il est seul ; `~/…` accepté) |
+| `dataDir` *(dossierDonnees)* | Dossier des données (défaut `data/`, ou `donnees/` s'il est seul ; `~/…` accepté ; un chemin relatif part du dossier de `config.local.json`) |
 | `projectPattern` *(motifProjet)* | Regex dont le groupe 1 extrait le nom court du dossier depuis les journaux |
 | `renameProjects` *(renommerProjets)* | `[[regex, nom], …]` appliqués en priorité (ex. masquer un nom sensible) |
 | `weeklyReset` *(remiseAZero)* | Jour et heure UTC du reset hebdo : `{ "day": "monday", "hourUTC": "08:00" }` (défaut : dimanche 10:00 UTC) |
@@ -260,7 +266,7 @@ fournit pas.
 
 **Quotas hebdo** : en haut de cette vue, une jauge montre le pourcentage officiel du quota Gemini, et une ligne repliée
 celui des modèles Claude et GPT. Ils viennent du journal du plugin [sonar](https://github.com/Gh0st113/sonar) pour
-Antigravity (`~/.gemini/sonar/quota-log.jsonl`), jamais d'une estimation, et la carte dit de quand date le relevé. Sans
+Antigravity (`~/.gemini/sonar/quota-log.jsonl`, ou le `quotaLogPath` du `config.json` voisin), jamais d'une estimation, et la carte dit de quand date le relevé. Sans
 ce plugin, la carte dit seulement qu'il n'y a aucun relevé. Les sept jours de chaque quota démarrent à sa première
 utilisation, pas à une heure fixe : d'ici là, la carte dit que la semaine n'a pas commencé. Si Google remet un quota à
 zéro en avance, le rythme repart de ce moment, dès que le pourcentage baisse d'au moins 5 points. Une remise à zéro anticipée sous 5 % passe inaperçue :
@@ -340,11 +346,22 @@ clé, toute réponse Fable compte, comme en Max. Après l'avoir modifiée, lance
 <details>
 <summary><strong>Données, plusieurs PC et tests</strong></summary>
 
-- **Emplacement des données** : dans `data/` à la racine d'un clone (ou `donnees/` existant), ou dans `~/.conso-tokens/`
-  avec le paquet npm. La variable `CONSO_TOKENS_DIR` (chemin absolu ou `~/…`) surcharge ce dossier.
-- **Passer d'un clone au paquet npm** : *avant* le premier `conso-tokens update`, copiez `config.local.json`, `data/`
-  (qui contient `archive-appels.json`, précieux pour les journaux déjà purgés par Claude Code après 30 jours) et
-  éventuellement `tarifs.json` dans `~/.conso-tokens/`.
+- **Emplacement des données** : `data/` (ou `donnees/` existant) dans `plugin/dashboard/` pour un clone, dans
+  `~/.conso-tokens/` pour le paquet npm et `/sonar tableau`. La variable `CONSO_TOKENS_DIR` (chemin absolu ou `~/…`)
+  surcharge ce dossier.
+- **Garder l'historique d'un ancien clone** : *avant* la première mise à jour, copiez `config.local.json` et `data/` (ou
+  `donnees/`), qui contient `archive-appels.json` et les réponses déjà purgées par Claude Code après 30 jours, depuis
+  l'ancien dossier :
+  - dans `~/.conso-tokens/` si vous passez par `/sonar tableau` ou le paquet npm (avec `tarifs.json`, si vous l'aviez
+    mis à jour) ;
+  - dans `plugin/dashboard/` si vous lancez les commandes d'un clone de sonar. N'y copiez pas l'ancien `tarifs.json` :
+    ce fichier est suivi par git, et l'ancien remettrait de vieux prix. Lancez `node cli.mjs prices` au besoin.
+
+  Ce sont deux archives distinctes. Si `dataDir` est un chemin relatif, adaptez-le au nouveau dossier. Vérifiez que la
+  page montre tout votre historique avant de supprimer l'ancien dossier.
+- **Journal de sonar déplacé (Claude)** : quand `quotaLogPath` est réglé dans les options du mod Claude, seul
+  `/sonar tableau` lancé depuis Claude connaît ce chemin. Partout ailleurs (Antigravity, npm, clone), ces relevés
+  manquent, sauf si vous lancez `update` avec `--quota-log <fichier>` : les réglages de Claude Code ne sont jamais lus.
 - **Journaux d'un autre PC** : `conso-tokens aggregate --logs <chemin/.claude/projects>` (répétable).
 - **Lecture incrémentale** : les fichiers `.jsonl` inchangés (même taille et date de modification) sont sautés aux
   passages suivants et `archive-appels.json` n'est réécrite qu'en cas de changement. Passez `--full` (à `update` ou
@@ -390,24 +407,33 @@ vers 90 % d'une semaine chargée et des conversations Antigravity simulées. Il 
 et supprime le dossier temporaire à l'arrêt.
 
 Pour générer et inspecter les fichiers simulés manuellement, lancez `demo/generer-demo.mjs` avec un dossier de votre
-choix, puis pointez `CONSO_TOKENS_DIR` sur le dossier `.conso-tokens` qu'il contient. `update` et `serve` prennent alors
+choix, puis pointez `CONSO_TOKENS_DIR` sur le dossier `.conso-tokens` qu'il contient (hors du dépôt, qui le refuse). `update` et `serve` prennent alors
 la config de la démo, qui allume `antigravity` et déclare le reset simulé (sans lui, les contrôles signalent un reset
 probable) :
 
 ```powershell
-# PowerShell
-node demo/generer-demo.mjs ../demo-home
-$env:USERPROFILE = (Resolve-Path ../demo-home)
-$env:CONSO_TOKENS_DIR = Join-Path $env:USERPROFILE .conso-tokens
+# PowerShell, depuis plugin/dashboard/
+$avant = $env:USERPROFILE, $env:CONSO_TOKENS_DIR
+$demo = Join-Path $env:TEMP "conso-demo-$(Get-Random)"
+node demo/generer-demo.mjs $demo
+$env:USERPROFILE = $demo
+$env:CONSO_TOKENS_DIR = Join-Path $demo .conso-tokens
 node cli.mjs update
 node cli.mjs serve
 ```
 
+Une fois le serveur arrêté (`Ctrl + C`), revenez à vos propres données dans cette fenêtre :
+
+```powershell
+$env:USERPROFILE, $env:CONSO_TOKENS_DIR = $avant
+```
+
 ```bash
-# macOS / Linux
-node demo/generer-demo.mjs ../demo-home
-CONSO_TOKENS_DIR="$(pwd)/../demo-home/.conso-tokens" HOME="$(pwd)/../demo-home" node cli.mjs update
-CONSO_TOKENS_DIR="$(pwd)/../demo-home/.conso-tokens" HOME="$(pwd)/../demo-home" node cli.mjs serve
+# macOS / Linux, depuis plugin/dashboard/
+demo="$(mktemp -d)"
+node demo/generer-demo.mjs "$demo"
+CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs update
+CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs serve
 ```
 
 </details>

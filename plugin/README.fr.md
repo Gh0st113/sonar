@@ -63,11 +63,12 @@ d'accès. Tout reste sur votre ordinateur.
   `~/.claude/sonar/quota-log.jsonl`, et y ajoute une ligne quand une limite a changé : heure, pourcentages et heures de remise
   à zéro seulement. Au-delà de 3 Mio, le fichier plein est gardé à côté du nouveau. `quotaLogPath` change l'emplacement.
   Vous pouvez supprimer ces fichiers quand vous voulez.
-- **Quand vous lancez `/sonar tableau` (ou cliquez sur Tableau de bord)** : Sonar lance `node` sur son script embarqué
-  `dashboard/cli.mjs update` (en lisant `CLAUDE_PLUGIN_ROOT`, `CONSO_TOKENS_DIR`, `CLAUDE_CONFIG_DIR`, `USERPROFILE` et
+- **Quand vous lancez `/sonar tableau` (ou cliquez sur Tableau de bord)** : Sonar vérifie `node --version`, puis lance `node` sur
+  son script embarqué `dashboard/cli.mjs update` (en lisant `CLAUDE_PLUGIN_ROOT`, `CONSO_TOKENS_DIR`, `CLAUDE_CONFIG_DIR`, `USERPROFILE` et
   `HOME` s'ils sont définis). Cette exécution à la demande parcourt les transcripts locaux de `~/.claude/projects` (ou
   `$CLAUDE_CONFIG_DIR/projects`) — ainsi que ceux d'Antigravity et sa base SQLite locale `conversation_summaries.db` quand
-  des journaux Antigravity sont présents ou activés — en ne gardant que les horodatages, modèles, noms de dossiers et
+  des journaux Antigravity sont présents ou activés, avec le journal de quotas du plugin Sonar pour Antigravity et, dans le
+  `config.json` de ce plugin, l'emplacement de ce journal — en ne gardant que les horodatages, modèles, noms de dossiers et
   compteurs de jetons (jamais le texte des échanges), écrit les tables agrégées, les archives de compteurs et le fichier
   autonome `dashboard.html` dans `~/.conso-tokens` (ou `$CONSO_TOKENS_DIR`), puis ouvre `dashboard.html` dans votre
   navigateur par défaut (`rundll32`, `open` ou `xdg-open`), sans aucune requête réseau.
@@ -126,8 +127,8 @@ commande d'Antigravity, qui peut aller en ligne.
   0.10.0 gardaient dans `~/.gemini/<appli>/plugin_data/sonar`, et laisse ces dossiers tels quels.
 - **Quand vous lancez `/sonar tableau` (ou cliquez sur Tableau de bord)** : Sonar lance `node` sur son script embarqué
   `dashboard/cli.mjs update`, lit vos transcripts locaux Claude Code (`~/.claude/projects` ou `$CLAUDE_CONFIG_DIR/projects`)
-  et Antigravity ainsi que l'index SQLite local `conversation_summaries.db` d'Antigravity et les journaux de quotas de Sonar
-  (horodatages, modèles, noms de dossiers et compteurs de jetons uniquement, jamais le texte des échanges), écrit les tables
+  et Antigravity ainsi que l'index SQLite local `conversation_summaries.db` d'Antigravity et les journaux de quotas de Sonar,
+  situés grâce à son `config.json` (horodatages, modèles, noms de dossiers et compteurs de jetons uniquement, jamais le texte des échanges), écrit les tables
   agrégées, archives et `dashboard.html` dans `~/.conso-tokens` (ou `$CONSO_TOKENS_DIR`), puis ouvre `dashboard.html` dans
   votre navigateur par défaut (`rundll32`, `open` ou `xdg-open`), sans requête réseau.
 

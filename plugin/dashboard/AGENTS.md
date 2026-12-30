@@ -12,26 +12,28 @@ are still accepted, and giving both forms of one name is an error.
 ## Commands
 
 Node.js 22+, plain ES modules (`.mjs`), no dependency, no build or lint step. `package.json` publishes the npm package
-(`npm test` = `node --test`, also run by `prepublishOnly`; the `conso-tokens` command is `cli.mjs`: `update`,
+(`npm test` = `node --test` in `../../test/dashboard/`, also run by `prepublishOnly`; the `conso-tokens` command is `cli.mjs`: `update`,
 `aggregate`, `export`, `prices`, `serve`, `page`, `help`).
 
 ```
 node agreger.mjs                 # logs → <data>/donnees.json (+ archive-appels.json; Antigravity: + 2 files)
 node exporter.mjs                # donnees.json → <data>/export/*.json (19 tables, or 27), CONTRÔLES, DÉPÔT
 node servir.mjs [--port <n>] [--no-open]   # offline server on 127.0.0.1: page, export/, POST /api/update
-node --test                      # all tests (lib/**/*.test.mjs and the root ones)
-node --test lib/semaine.test.mjs # one file
-node --test --test-name-pattern "lireResets" lib/reglages.test.mjs   # one test
+npm test                         # all tests (../../test/dashboard/)
+node --test ../../test/dashboard/lib/semaine.test.mjs   # one file
+node --test --test-name-pattern "lireResets" ../../test/dashboard/lib/reglages.test.mjs   # one test
 node maj-tarifs.mjs              # rewrite tarifs.json from the official Pricing page (refuses on any doubt)
 node comparer-ccusage.mjs        # optional, clone only (not in `files`): per-day tokens vs pinned ccusage (npx)
 ```
 
 `agreger.mjs` options: `--logs <projects dir>` (repeatable, logs from another PC), `--output <file>`,
-`--quota-log <sonar quota-log.jsonl>` (old names `--journaux`, `--sortie`, `--journal-quota`).
+`--quota-log <sonar quota-log.jsonl>` (old names `--journaux`, `--sortie`, `--journal-quota`), `--antigravity` (turns the
+source on if no choice is saved), `--full`. `cli.mjs update --sonar` is for the two sonar launchers only.
 
 `<data>` is `data/` (git-ignored; an existing `donnees/` is still used) or `dataDir` from `config.local.json`
-(git-ignored; template `config.exemple.json`). For the installed npm package, the base folder is `~/.conso-tokens/`
-instead; `CONSO_TOKENS_DIR` replaces it in both cases (absolute path or `~/…`).
+(git-ignored; template `config.exemple.json`), in this folder for a clone. For the installed npm package, and for every
+run started by sonar (`--sonar`), the base folder is `~/.conso-tokens/` instead; `CONSO_TOKENS_DIR` replaces it in all
+cases (absolute path or `~/…`). Inside the repository, no other place is accepted: the data could be published.
 
 Simulated data, isolated from your real logs and `config.local.json`: `demo/generer-demo.mjs`, see "Try with
 simulated data" in `README.md`. Set `HOME` and `USERPROFILE` to the demo folder (`os.homedir()` reads `USERPROFILE` on
@@ -104,13 +106,14 @@ names); fix it when you touch it, in a change of its own if it is more than form
 - Tests live outside `plugin/` in `../../test/dashboard/` so they are not bundled in the installed Sonar plugin.
   Run them with `npm test` from `plugin/dashboard/` (`cd ../../test/dashboard && node --test`).
 - GitHub Actions (`.github/workflows/dashboard.yml`) runs `npm test` on every PR and on `main` that changes
-  `plugin/dashboard/` or `test/dashboard/` (Ubuntu and Windows,
-  Node 22 / 24 / 26), on demo data (asserted non-empty so `controles` cannot skip), then fails if the working tree
+  `plugin/dashboard/`, `test/dashboard/` or a file they depend on (Ubuntu and Windows, Node 22 / 24 / 26), on demo data (asserted non-empty so `controles` cannot skip), then fails if the working tree
   changed or if git-ignored `data/` or `donnees/` appeared.
 - `paquet.test.mjs` checks that `files` in `package.json` lists every file the command reaches (`tarifs.json`
   included), every `lib/` module and every page asset the server serves (`ASSETS_STATIQUES`, verified against the
   `page/index.html` and `page/*.js` graph). `style.test.mjs` is a ratchet on lines over 120 characters: per-file
   ceilings (`PLAFONDS`) that may only go down; lower a ceiling when you shorten lines.
+- `clone.test.mjs` (root) copies the code into a fake sonar repository with a fake home folder: base folder, `--sonar`,
+  refused data folders.
 - `empreintes.test.mjs` (root) aggregates and exports the demo under a frozen clock and compares the fingerprint of
   every file with the recorded one: another AI source must not change the Claude Code exports by a byte. After an
   intended change of the tables, check that only the expected files differ, then record the new fingerprints. The
@@ -149,7 +152,7 @@ names); fix it when you touch it, in a change of its own if it is more than form
   (`tests-pricing-20261113.md`) in one way per test.
 - `lib/controles.test.mjs` runs on **your real exported data** (`<data>/donnees.json` + `export/`) and breaks one thing
   per test. Without data every test is skipped, and a test needing more history than you have is skipped, not failed.
-  Run `agreger` and then `exporter` first; `CONSO_TOKENS_DIR=<folder> node --test` points it at other data (e.g. demo).
+  Run `agreger` and then `exporter` first; `CONSO_TOKENS_DIR=<folder> npm test` points it at other data (e.g. demo).
   The check of the unbroken real data fails only on an `anomalie`; `aVerifier` items may be true, so they are printed
   as test diagnostics (and by `exporter`), never turned into a failure.
 

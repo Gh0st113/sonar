@@ -54,11 +54,11 @@ stays on your computer.
   `~/.claude/sonar/quota-log.jsonl`, and adds a line when a limit has changed: time, percentages and reset times only. Past
   3 MiB, the full file is kept beside the new one. `quotaLogPath` changes the location. Delete these files whenever you
   like.
-- **When you run `/sonar dashboard` (or click Dashboard)**: Sonar starts `node` on its bundled `dashboard/cli.mjs update`
-  script (reading `CLAUDE_PLUGIN_ROOT`, `CONSO_TOKENS_DIR`, `CLAUDE_CONFIG_DIR`, `USERPROFILE` and `HOME` when set). That
+- **When you run `/sonar dashboard` (or click Dashboard)**: Sonar checks `node --version`, then starts `node` on its
+  bundled `dashboard/cli.mjs update` script (reading `CLAUDE_PLUGIN_ROOT`, `CONSO_TOKENS_DIR`, `CLAUDE_CONFIG_DIR`, `USERPROFILE` and `HOME` when set). That
   on-demand run scans local transcripts in `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`) — and Antigravity
-  transcripts plus its local `conversation_summaries.db` SQLite index when Antigravity logs are present or enabled — keeping
-  only timestamps, models, folder names and token counters (never conversation text), writes aggregated tables, call
+  transcripts plus its local `conversation_summaries.db` SQLite index when Antigravity logs are present or enabled, with
+  the quota log of Sonar's Antigravity plugin and, in that plugin's `config.json`, the location of this log — keeping only timestamps, models, folder names and token counters (never conversation text), writes aggregated tables, call
   archives and the self-contained `dashboard.html` under `~/.conso-tokens` (or `$CONSO_TOKENS_DIR`), and opens
   `dashboard.html` in your default browser (`rundll32`, `open` or `xdg-open`). It makes no network request.
 
@@ -111,7 +111,7 @@ command, which may go online.
   `~/.gemini/<app>/plugin_data/sonar`, and leaves those folders as they are.
 - **When you run `/sonar dashboard` (or click Dashboard)**: Sonar runs `node` on its bundled `dashboard/cli.mjs update`
   script, reads your local Claude Code (`~/.claude/projects` or `$CLAUDE_CONFIG_DIR/projects`) and Antigravity transcripts
-  plus Antigravity's local `conversation_summaries.db` SQLite index and Sonar's quota logs (timestamps, models, folder names
+  plus Antigravity's local `conversation_summaries.db` SQLite index and Sonar's quota logs, located through its `config.json` (timestamps, models, folder names
   and token counts only, never conversation text), writes aggregated tables, archives and `dashboard.html` under
   `~/.conso-tokens` (or `$CONSO_TOKENS_DIR`), and opens `dashboard.html` in your default browser (`rundll32`, `open` or
   `xdg-open`), with no network request.
