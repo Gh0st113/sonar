@@ -1,4 +1,5 @@
-# Tests for the bundled conso-tokens dashboard, on every PR and push that changes plugin/dashboard/ or test/dashboard/.
+# Tests for the bundled conso-tokens dashboard, on every PR and push that changes plugin/dashboard/, test/dashboard/
+# or a file they depend on.
 # Runs from plugin/dashboard/; the checks in test/dashboard/lib/controles.test.mjs need exported data from the demo generator.
 name: dashboard
 
@@ -11,6 +12,9 @@ on:
       - 'plugin/antigravity/lib/dashboard.mjs'
       - 'test/dashboard/**'
       - '.github/workflows/dashboard.yml'
+      - '.github/workflows/publish-dashboard.yml'
+      - '.gitattributes'
+      - '.gitignore'
   push:
     branches: [main]
     paths:
@@ -20,6 +24,9 @@ on:
       - 'plugin/antigravity/lib/dashboard.mjs'
       - 'test/dashboard/**'
       - '.github/workflows/dashboard.yml'
+      - '.github/workflows/publish-dashboard.yml'
+      - '.gitattributes'
+      - '.gitignore'
 
 permissions:
   contents: read

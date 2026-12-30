@@ -65,3 +65,44 @@ test('run-claude.mjs: mounts plugin + sonar.test.tsx in a temp dir, forwards exi
     fs.rmSync(binDir, { recursive: true, force: true });
   }
 });
+
+test('run-claude.mjs: generated files and the personal data of the dashboard are never copied', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sonar-claude-private-'));
+  try {
+    const isWin = process.platform === 'win32';
+    const write = (rel, text = '{}') => {
+      const file = path.join(root, ...rel.split('/'));
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+    };
+    const kept = [
+      'plugin/.claude-plugin/plugin.json', 'plugin/dashboard/cli.mjs', 'plugin/dashboard/lib/data/kept.mjs',
+      'plugin/dashboard/config.exemple.json', 'plugin/dashboard/page/index.html',
+    ];
+    const left = [
+      'plugin/.claude-plugin/types/engine.d.ts', 'plugin/tsconfig.json', 'plugin/dashboard/data/archive-appels.json',
+      'plugin/dashboard/donnees/donnees.json', 'plugin/dashboard/config.local.json', 'plugin/dashboard/config.local.json.old',
+      'plugin/dashboard/releves.json', 'plugin/dashboard/readings.json', 'plugin/dashboard/page/index.doc.json',
+    ];
+    for (const rel of [...kept, ...left, 'test/claude/sonar.test.tsx']) write(rel);
+    // The runner takes `plugin/` next to its own folder: a copy of it works on the fake one.
+    const runner = path.join(root, 'test', 'run-claude.mjs');
+    fs.copyFileSync(RUNNER, runner);
+    const bin = path.join(root, 'bin');
+    write(isWin ? 'bin/claude.cmd' : 'bin/claude', isWin ? '@echo off\r\ndir /s /b /a-d\r\n' : '#!/bin/sh\nfind . -type f\n');
+    if (!isWin) fs.chmodSync(path.join(bin, 'claude'), 0o755);
+
+    const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
+    const testPath = isWin
+      ? `${bin};${process.env.SystemRoot || 'C:\\Windows'}\\System32`
+      : `${bin}${path.delimiter}${process.env[pathKey] ?? ''}`;
+    const res = spawnSync(process.execPath, [runner], { env: { ...process.env, [pathKey]: testPath }, encoding: 'utf8' });
+    assert.equal(res.status, 0, res.stderr);
+    const copied = res.stdout.split(/\r?\n/).map((l) => l.trim().replaceAll('\\', '/')).filter(Boolean);
+    const has = (rel) => copied.some((f) => f.endsWith(rel.replace(/^plugin/, '')));
+    for (const rel of kept) assert.ok(has(rel), `${rel} missing:\n${res.stdout}`);
+    for (const rel of left) assert.ok(!has(rel), `${rel} copied`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
