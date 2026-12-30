@@ -6,6 +6,7 @@ import { sourceLisible, vueAntigravity } from '../../plugin/dashboard/page/antig
 import { aErreurLot, brancherHorloge, ctx, etat, suivreHeure } from '../../plugin/dashboard/page/app.js';
 import { vueClaude } from '../../plugin/dashboard/page/claude.js';
 import { LANGUES } from '../../plugin/dashboard/page/dico.js';
+import { brancherRechargement } from '../../plugin/dashboard/page/maj.js';
 import { DESSINS_VUE, dessinerAge } from '../../plugin/dashboard/page/graphiques-vue.js';
 import { libelles } from '../../plugin/dashboard/page/libelles.js';
 import { calculerAge } from '../../plugin/dashboard/page/vue-calcul.js';
@@ -178,5 +179,79 @@ test('horloge : l\'âge suit chaque minute, et tout de suite au retour sur l\'on
     globalThis.document.visibilityState = visibilityState;
     ecouteurs.visibilitychange();
     assert.match(el.textContent, texte);
+  }
+});
+
+// dashboard.html ouvert en fichier : `date` est celle du fichier voisin (null : fichier absent)
+function ouvrirEnFichier({ autonome = true } = {}) {
+  const lien = new Noeud('a'), tete = new Noeud('head'), ecouteurs = {}, vu = { recharges: 0, demandes: [] };
+  lien.hidden = true;
+  let date = null;
+  Object.assign(globalThis.document, {
+    getElementById: id => (autonome && id === 'conso-data' ? {} : null),
+    querySelectorAll: s => (s === '[data-recharger]' ? [lien] : []),
+    addEventListener: (type, f) => { ecouteurs[type] = f; },
+    head: {
+      querySelector: globalThis.document.head.querySelector,
+      append: balise => {
+        tete.append(balise);
+        balise.remove = () => tete.removeChild(balise);
+        vu.demandes.push(balise.src);
+        if (date !== null) globalThis.consoDateDonnees = date;
+        balise.ecouteurs[date === null ? 'error' : 'load']();
+      },
+    },
+  });
+  const ajouter = globalThis.addEventListener;
+  globalThis.addEventListener = (type, f) => { ecouteurs[type] = f; };
+  try { brancherRechargement({ etat, recharger: () => { vu.recharges++; } }); }
+  finally { globalThis.addEventListener = ajouter; }
+  const revenir = (dateFichier, visibilityState = 'visible', evenement = 'visibilitychange') => {
+    date = dateFichier;
+    globalThis.document.visibilityState = visibilityState;
+    ecouteurs[evenement]();
+    return vu.recharges;
+  };
+  return { lien, tete, ecouteurs, vu, revenir };
+}
+
+test('page en fichier : au retour sur l\'onglet, se recharge seulement si le fichier voisin est plus récent', () => {
+  serveurLocal = false;
+  etat.brutes = { reglages: reglages(LU_CLAUDE) };
+  etat.filtreSessions = { texte: '', projet: '', modele: '' };
+  const { lien, tete, vu, revenir } = ouvrirEnFichier();
+  try {
+    assert.equal(lien.hidden, false);
+    assert.equal(revenir('2026-12-22T13:09:00.000Z', 'hidden'), 0, 'onglet caché : rien n\'est lu');
+    assert.deepEqual(vu.demandes, []);
+    assert.equal(revenir(LU_CLAUDE), 0, 'mêmes chiffres');
+    assert.match(vu.demandes[0], /^dashboard-date\.js\?t=\d+$/);
+    assert.equal(revenir(LU_ANTIGRAVITY), 0, 'fichier voisin plus ancien : une copie ne doit pas tourner en rond');
+    assert.equal(revenir('n\'importe quoi'), 0);
+    globalThis.consoDateDonnees = undefined;
+    assert.equal(revenir(null), 0, 'fichier voisin absent');
+    // Un filtre de sessions serait perdu
+    etat.filtreSessions.texte = 'projet';
+    assert.equal(revenir('2026-12-22T13:09:00.000Z'), 0);
+    etat.filtreSessions.texte = '';
+    assert.equal(revenir('2026-12-22T13:09:00.000Z'), 1);
+    // Fenêtre restée visible à côté de l'appli : seul le focus change
+    assert.equal(revenir('2026-12-22T13:09:00.000Z', 'visible', 'focus'), 2);
+    assert.equal(tete.enfants.length, 0, 'balises retirées');
+
+    let empeche = 0;
+    lien.ecouteurs.click({ preventDefault: () => { empeche++; } });
+    assert.deepEqual([vu.recharges, empeche], [3, 1]);
+  } finally {
+    delete globalThis.consoDateDonnees;
+  }
+});
+
+test('page servie (serveur local ou hébergement) : ni lien Recharger, ni rechargement', () => {
+  for (const [local, autonome] of [[true, true], [true, false], [false, false]]) {
+    serveurLocal = local;
+    const { lien, ecouteurs } = ouvrirEnFichier({ autonome });
+    assert.equal(lien.hidden, true);
+    assert.deepEqual(ecouteurs, {});
   }
 });

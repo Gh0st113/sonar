@@ -13,7 +13,8 @@ Limites d'utilisation, état du cache, coût de la session et branche git, dans 
 - **Détail** : `/sonar` ouvre un panneau avec les heures de remise à zéro, le budget par jour, le cache, la branche, le
   coût et un bouton **Tableau de bord**.
 - **Tableau de bord** : `/sonar tableau` (ou le bouton **Tableau de bord**) met à jour et ouvre dans votre navigateur le
-  tableau de bord HTML autonome `conso-tokens` embarqué (Node.js 22+ requis, sans npm ni serveur local).
+  tableau de bord HTML autonome `conso-tokens` embarqué (Node.js 22+ requis, sans npm ni serveur local). Pendant les
+  7 jours qui suivent, la page reste à jour toute seule.
 
 Il travaille avec des chiffres que Claude Code a déjà sur votre ordinateur : rien n'est envoyé au modèle. Ce qu'il lit,
 lance et écrit est décrit dans [Données et confidentialité](#données-et-confidentialité).
@@ -45,7 +46,7 @@ d'accès. Tout reste sur votre ordinateur.
   afficher son nom).
 - **Depuis le transcript local de la session** : à l'ouverture d'une session, Sonar cherche le transcript de cette
   session, `<id de session>.jsonl`, dans les dossiers de projet de `~/.claude/projects` (ou de
-  `$CLAUDE_CONFIG_DIR/projects`), pour savoir si son cache est encore chaud. En cours de session normale, il n'ouvre aucun autre transcript. Le fichier est lu en
+  `$CLAUDE_CONFIG_DIR/projects`), pour savoir si son cache est encore chaud. Il n'ouvre aucun autre transcript, sauf pour le tableau de bord (voir plus bas). Le fichier est lu en
   mémoire, et seuls l'heure, le nombre de jetons, le modèle et la durée du cache de la dernière réponse sont gardés, jamais
   le texte de la conversation.
 - **Quand ce transcript dépasse 4 Mio, manque ou est illisible** : Sonar lit la fin d'un gros transcript avec `tail`, là où
@@ -55,11 +56,12 @@ d'accès. Tout reste sur votre ordinateur.
   données d'application locales, et les identifiants de compte, d'organisation et de session fournis par Claude Desktop,
   qui servent à trouver cette fiche.
 - **Programmes lancés** : `git status` dans le dossier de la session, qui peut lancer les filtres réglés dans ce dépôt, et
-  `tail` dans le cas ci-dessus.
+  `tail` dans le cas ci-dessus. Après une réponse, il cherche aussi Node.js (`node --version`) et lance le script du
+  tableau de bord (voir plus bas).
 - **Ce qu'il garde**, dans le stockage local du plugin : vos choix de bandeau et de durée du cache, et les dernières limites
   vues. Quand Claude Desktop donne l'identifiant du compte, il est gardé avec elles, pour distinguer les limites de deux
   comptes.
-- **Ce qu'il écrit** : rien en dehors de ce stockage au départ en cours de session normale. Avec l'option `quotaLog`, il lit son propre journal,
+- **Ce qu'il écrit** : rien en dehors de ce stockage au départ, sauf pour le tableau de bord (voir plus bas). Avec l'option `quotaLog`, il lit son propre journal,
   `~/.claude/sonar/quota-log.jsonl`, et y ajoute une ligne quand une limite a changé : heure, pourcentages et heures de remise
   à zéro seulement. Au-delà de 3 Mio, le fichier plein est gardé à côté du nouveau. `quotaLogPath` change l'emplacement.
   Vous pouvez supprimer ces fichiers quand vous voulez.
@@ -72,8 +74,15 @@ d'accès. Tout reste sur votre ordinateur.
   compteurs de jetons (jamais le texte des échanges), écrit les tables agrégées, les archives de compteurs et le fichier
   autonome `dashboard.html` dans `~/.conso-tokens` (ou `$CONSO_TOKENS_DIR`), puis ouvre `dashboard.html` dans votre
   navigateur par défaut (`rundll32`, `open` ou `xdg-open`), sans aucune requête réseau.
+- **Pendant 7 jours après l'ouverture du tableau de bord**, depuis l'une ou l'autre appli : à la fin d'une réponse, Sonar
+  relance le même script en arrière-plan (`update --sonar --auto`), au plus toutes les 3 minutes, sans ouvrir le
+  navigateur : mêmes lectures, mêmes fichiers, aucune requête réseau. Quand vous revenez sur la page, elle lit la
+  date dans `dashboard-date.js`, à côté d'elle, et se recharge si les chiffres sont plus récents. Dans le même dossier,
+  `sonar-refresh.json` garde l'heure de la dernière ouverture et du dernier calcul, ainsi que les dossiers et
+  emplacements de journaux donnés par chaque appli. Sans ouverture depuis 7 jours, le script démarre, voit qu'il n'a
+  rien à faire et s'arrête : il ne lit aucun transcript et ne met rien à jour.
 
-Sans `cache` dans l'option `segments`, ni le transcript de session ni la fiche ne sont lus à l'ouverture (seul un appel explicite à `/sonar tableau` parcourt les transcripts).
+Sans `cache` dans l'option `segments`, ni le transcript de session ni la fiche ne sont lus à l'ouverture (seuls les calculs du tableau de bord décrits ci-dessus parcourent les transcripts).
 
 ## Antigravity
 
@@ -115,7 +124,8 @@ commande d'Antigravity, qui peut aller en ligne.
   fichiers.
 - **Programmes lancés** : `git` (`status`, la racine et l'adresse distante, pour afficher le nom du dépôt ; l'adresse n'est
   pas gardée ; `status` peut lancer les filtres réglés dans le dépôt) et `agy usage --json`. Antigravity lance les scripts de Sonar avec Node.js ; avec le journal des quotas activé,
-  ils en lancent un de plus en arrière-plan pour mesurer les limites. Ces programmes héritent de vos variables
+  ils en lancent un de plus en arrière-plan pour mesurer les limites. À la fin d'un tour, ils lancent aussi le script du
+  tableau de bord (voir plus bas). Ces programmes héritent de vos variables
   d'environnement ; pour `agy usage`, Sonar désactive la mise à jour automatique d'`agy`.
 - **Depuis les variables d'environnement** : la langue du système, la préférence de couleur, le dossier personnel et celui
   des données d'application locales, et `SONAR_DATA_DIR` et `SONAR_AGY_BIN` si vous les définissez.
@@ -131,6 +141,10 @@ commande d'Antigravity, qui peut aller en ligne.
   celui de Claude à son emplacement habituel, celui d'Antigravity là où `config.json` le place (horodatages, modèles, noms de dossiers et compteurs de jetons uniquement, jamais le texte des échanges), écrit les tables
   agrégées, archives et `dashboard.html` dans `~/.conso-tokens` (ou `$CONSO_TOKENS_DIR`), puis ouvre `dashboard.html` dans
   votre navigateur par défaut (`rundll32`, `open` ou `xdg-open`), sans requête réseau.
+- **Pendant 7 jours après l'ouverture du tableau de bord**, depuis l'une ou l'autre appli : à la fin de chaque tour, Sonar
+  relance le même script en arrière-plan (`update --sonar --auto`), au plus toutes les 3 minutes, comme décrit plus haut
+  pour Claude. La dernière réponse d'une conversation peut manquer jusqu'à la suivante : cliquez sur **Tableau de bord**
+  pour des chiffres exacts.
 
 ### Commandes
 

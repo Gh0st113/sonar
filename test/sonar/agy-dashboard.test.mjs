@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 
 import { browserOpenCommands, parseDashboardPath } from '../../plugin/core/dashboard.mjs';
-import { buildAndOpenDashboard } from '../../plugin/antigravity/lib/dashboard.mjs';
+import { buildAndOpenDashboard, refreshInBackground } from '../../plugin/antigravity/lib/dashboard.mjs';
 import { handleRpcMessage } from '../../plugin/antigravity/bin/mcp-server.mjs';
 
 const CLI_PATH = fileURLToPath(new URL('../../plugin/dashboard/cli.mjs', import.meta.url));
@@ -150,4 +151,21 @@ test('buildAndOpenDashboard & end-to-end CLI: forwards custom quotaLogPath/SONAR
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('refreshInBackground: detached, no window, no browser; nothing on an old Node.js; never throws', () => {
+  const started = [];
+  let unrefs = 0;
+  const child = Object.assign(new EventEmitter(), { unref: () => { unrefs++; } });
+  const start = (...args) => { started.push(args); return child; };
+  refreshInBackground({ start });
+  assert.deepEqual(started, [[
+    process.execPath, [CLI_PATH, 'update', '--sonar', '--auto'], { detached: true, stdio: 'ignore', windowsHide: true },
+  ]]);
+  assert.equal(unrefs, 1);
+  // Reported after the start: without a listener, it would stop the hook.
+  child.emit('error', new Error('EPERM'));
+  refreshInBackground({ start, nodeVersion: '20.19.0' });
+  assert.equal(started.length, 1);
+  refreshInBackground({ start: () => { throw new Error('EPERM'); } });
 });

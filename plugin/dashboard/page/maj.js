@@ -1,10 +1,54 @@
 // Carte et bouton Actualiser (barre latérale) : actifs uniquement sur le serveur local (`conso-local-api`).
+// Page en un seul fichier : lien Recharger, et rechargement au retour sur l'onglet quand le fichier est plus récent.
 import { LANGUES, tr } from './dico.js';
 import { chargerLot, lancerMaj } from './donnees.js';
 
 export const surServeurLocal = () => (
   Boolean(globalThis.document?.head?.querySelector('meta[name="conso-local-api"][content="1"]'))
 );
+
+// Page en un seul fichier (dashboard.html) : ses tables sont dans le document
+const surPageAutonome = () => !surServeurLocal() && Boolean(document.getElementById?.('conso-data'));
+
+// dashboard.html ouvert dans un onglet : sonar refait le fichier en arrière-plan. Au retour sur la page, la date
+// écrite à côté (dashboard-date.js) dit s'il est plus récent. Par une balise <script> : en file://, fetch est bloqué.
+// location.reload() garde la section et la position ; un lien vers la même adresse perdrait la section.
+export function brancherRechargement({ etat, recharger = () => globalThis.location.reload() }) {
+  if (!surPageAutonome()) return;
+  for (const lien of document.querySelectorAll('[data-recharger]')) {
+    lien.hidden = false;
+    lien.addEventListener('click', ev => {
+      ev.preventDefault();
+      recharger();
+    });
+  }
+  const plusRecent = () => (
+    Date.parse(globalThis.consoDateDonnees) > Date.parse(etat.brutes?.reglages?.data?.[0]?.genereLe)
+  );
+  let enCours = false;
+  const verifier = () => {
+    if (enCours || document.visibilityState === 'hidden') return;
+    enCours = true;
+    const balise = document.createElement('script');
+    balise.src = `dashboard-date.js?t=${Date.now()}`;
+    balise.addEventListener('load', () => {
+      balise.remove();
+      enCours = false;
+      // Un filtre de sessions n'est pas mémorisé : recharger l'effacerait. Le lien reste là.
+      const filtre = Object.values(etat.filtreSessions ?? {}).some(Boolean);
+      if (plusRecent() && !filtre) recharger();
+    });
+    // Page déplacée sans son fichier voisin : le lien suffit
+    balise.addEventListener('error', () => {
+      balise.remove();
+      enCours = false;
+    });
+    document.head.append(balise);
+  };
+  document.addEventListener('visibilitychange', verifier);
+  // Fenêtre restée visible à côté de l'appli : le retour ne change pas la visibilité, seulement le focus
+  globalThis.addEventListener?.('focus', verifier);
+}
 
 export function monterCarteMaj({
   etat,

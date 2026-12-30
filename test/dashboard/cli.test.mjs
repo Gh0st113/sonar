@@ -1,11 +1,14 @@
 // Tests de cli.mjs et des scripts racine : --help / -h sur toutes les commandes sans aucune écriture sur disque.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { acquerirVerrou } from '../../plugin/dashboard/lib/fichiers.mjs';
 
 const CLI = fileURLToPath(new URL('../../plugin/dashboard/cli.mjs', import.meta.url));
 const RACINE = fileURLToPath(new URL('../../plugin/dashboard', import.meta.url));
@@ -117,5 +120,185 @@ test('cli.mjs (#99) : update --full agrège et exporte ; --help documente --full
     assert.equal(existsSync(join(dataDir, 'data', 'export', '_tables.json')), true);
   } finally {
     rmSync(base, { recursive: true, force: true });
+  }
+});
+
+// Dossier personnel d'essai : une réponse Claude, un dossier « projects » et un journal de quotas déplacés
+function maisonSonar() {
+  const base = mkdtempSync(join(tmpdir(), 'conso-cli-auto-'));
+  const maison = join(base, 'home');
+  const reponse = (dossier, id) => {
+    mkdirSync(join(dossier, 'C--projet'), { recursive: true });
+    writeFileSync(join(dossier, 'C--projet', `${id}.jsonl`), JSON.stringify({
+      type: 'assistant',
+      timestamp: '2026-11-15T10:00:00.000Z',
+      message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: 20 } },
+    }) + '\n');
+  };
+  reponse(join(maison, '.claude', 'projects'), 'msg_a');
+  const donnees = join(maison, '.conso-tokens', 'data');
+  const env = { ...process.env, HOME: maison, USERPROFILE: maison };
+  for (const nom of ['CONSO_TOKENS_DIR', 'CLAUDE_CONFIG_DIR', 'SONAR_DATA_DIR', 'SONAR_AGY_QUOTA_LOG']) delete env[nom];
+  const suivi = join(donnees, 'sonar-refresh.json');
+  return {
+    base, maison, donnees, suivi, reponse,
+    maj: (args = [], plus = {}) => spawnSync(process.execPath, [CLI, 'update', '--sonar', ...args], {
+      env: { ...env, ...plus }, encoding: 'utf8',
+    }),
+    lireSuivi: () => JSON.parse(readFileSync(suivi, 'utf8')),
+    reglerSuivi: modif => {
+      writeFileSync(suivi, JSON.stringify({ ...JSON.parse(readFileSync(suivi, 'utf8')), ...modif }));
+    },
+    lireDonnees: () => JSON.parse(readFileSync(join(donnees, 'donnees.json'), 'utf8')),
+  };
+}
+
+const MINUTE = 6e4, JOUR = 864e5;
+
+test('update --sonar --auto : rien sans ouverture, puis au plus toutes les 3 minutes pendant 7 jours', () => {
+  const m = maisonSonar();
+  try {
+    // Jamais ouvert : silence, et aucun dossier créé
+    let r = m.maj(['--auto']);
+    assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
+    assert.equal(existsSync(join(m.maison, '.conso-tokens')), false);
+
+    // Dossier présent (npm conso-tokens), mais jamais ouvert par sonar : rien non plus
+    mkdirSync(m.donnees, { recursive: true });
+    r = m.maj(['--auto']);
+    assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
+    assert.deepEqual(readdirSync(m.donnees), []);
+
+    assert.equal(m.maj().status, 0);
+    const { openedAt } = m.lireSuivi();
+    assert.ok(Math.abs(Date.now() - openedAt) < MINUTE);
+    const { genereLe } = m.lireDonnees();
+    assert.equal(readFileSync(join(m.donnees, 'dashboard-date.js'), 'utf8'),
+      `globalThis.consoDateDonnees = "${genereLe}";\n`);
+    assert.ok(readFileSync(join(m.donnees, 'dashboard.html'), 'utf8').includes(genereLe));
+
+    // Trop tôt : code 3, sans message ni calcul
+    r = m.maj(['--auto']);
+    assert.deepEqual([r.status, r.stdout, r.stderr], [3, '', '']);
+    assert.equal(m.lireDonnees().genereLe, genereLe);
+
+    // Après 3 minutes : calcul, qui ne compte pas comme une ouverture
+    const ouvert = Date.now() - 2 * JOUR;
+    m.reglerSuivi({ openedAt: ouvert, lastRunAt: Date.now() - 3 * MINUTE });
+    assert.equal(m.maj(['--auto']).status, 0);
+    assert.notEqual(m.lireDonnees().genereLe, genereLe);
+    assert.equal(m.lireSuivi().openedAt, ouvert);
+    assert.ok(Date.now() - m.lireSuivi().lastRunAt < MINUTE);
+
+    // Une horloge reculée ne bloque pas : un calcul « dans le futur » n'est pas récent
+    m.reglerSuivi({ lastRunAt: Date.now() + JOUR });
+    assert.match(m.maj(['--auto']).stdout, /^dashboard -> /m);
+
+    // Pas ouvert depuis 7 jours, ou suivi abîmé : plus rien
+    m.reglerSuivi({ openedAt: Date.now() - 7 * JOUR, lastRunAt: 0 });
+    r = m.maj(['--auto']);
+    assert.deepEqual([r.status, r.stdout], [0, '']);
+    writeFileSync(m.suivi, '{');
+    r = m.maj(['--auto']);
+    assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
+    assert.equal(m.maj().status, 0, 'une ouverture refait le suivi');
+    assert.ok(m.lireSuivi().openedAt > 0);
+  } finally {
+    rmSync(m.base, { recursive: true, force: true });
+  }
+});
+
+test('update --auto sans --sonar : option inconnue', () => {
+  const m = maisonSonar();
+  try {
+    const r = spawnSync(process.execPath, [CLI, 'update', '--auto'], {
+      env: { ...process.env, HOME: m.maison, USERPROFILE: m.maison, CONSO_TOKENS_DIR: join(m.base, 'conso') },
+      encoding: 'utf8',
+    });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /option inconnue « --auto »/);
+  } finally {
+    rmSync(m.base, { recursive: true, force: true });
+  }
+});
+
+test('update --sonar : chaque appli garde les chemins de l\'autre, et --auto les reprend tous', () => {
+  const m = maisonSonar();
+  try {
+    const autres = join(m.base, 'autres', 'projects'), quotas = join(m.base, 'quotas.jsonl');
+    const sonarAgy = join(m.base, 'sonar-agy');
+    m.reponse(autres, 'msg_b');
+    writeFileSync(quotas, `${JSON.stringify({
+      ts: '2026-11-15T10:00:00.000Z', five_hour: { pct: 10, resets_at: '2026-11-15T14:00:00.000Z' },
+      seven_day: { pct: 20, resets_at: '2026-11-22T10:00:00.000Z' },
+    })}\n`);
+    mkdirSync(join(m.maison, '.gemini', 'sonar'), { recursive: true });
+    mkdirSync(sonarAgy);
+    writeFileSync(join(sonarAgy, 'quota-log.jsonl'), `${JSON.stringify({
+      ts: new Date().toISOString(), source: 'antigravity', pool: 'gemini',
+      seven_day: { pct: 33, resets_at: new Date(Date.now() + 3 * JOUR).toISOString() },
+    })}\n`);
+    const agy = { CONSO_TOKENS_ANTIGRAVITY: '1', SONAR_DATA_DIR: sonarAgy };
+    const relevesClaude = sortie => Number(/(\d+) relevés sonar/.exec(sortie)[1]);
+    const tableQuotas = join(m.donnees, 'export', 'quotas_antigravity.json');
+    const quotasAgy = () => JSON.parse(readFileSync(tableQuotas, 'utf8')).length;
+
+    const claude = m.maj(['--logs', autres, '--quota-log', quotas]);
+    assert.equal(claude.status, 0, claude.stderr);
+    assert.match(claude.stdout, /^2 réponses uniques/m);
+    assert.equal(relevesClaude(claude.stdout), 1);
+
+    // Ouverture depuis Antigravity, qui ne connaît pas le journal de Claude
+    const antigravity = m.maj([], agy);
+    assert.equal(antigravity.status, 0, antigravity.stderr);
+    assert.equal(relevesClaude(antigravity.stdout), 1);
+    assert.equal(quotasAgy(), 1);
+    assert.deepEqual([m.lireSuivi().claude, m.lireSuivi().antigravity],
+      [{ logs: [autres], quotaLog: quotas }, { dataDir: sonarAgy }]);
+
+    m.reglerSuivi({ lastRunAt: 0 });
+    const auto = m.maj(['--auto']);
+    assert.equal(relevesClaude(auto.stdout), 1);
+    assert.equal(quotasAgy(), 1);
+
+    // Dossier supprimé depuis : ignoré, sans bloquer la mise à jour
+    rmSync(join(m.base, 'autres'), { recursive: true });
+    m.reglerSuivi({ lastRunAt: 0 });
+    assert.equal(m.maj(['--auto']).status, 0);
+
+    // Claude rouvert sans chemin propre : les anciens sont oubliés, celui d'Antigravity reste
+    assert.equal(m.maj().status, 0);
+    assert.deepEqual([m.lireSuivi().claude, m.lireSuivi().antigravity],
+      [{ logs: [], quotaLog: null }, { dataDir: sonarAgy }]);
+  } finally {
+    rmSync(m.base, { recursive: true, force: true });
+  }
+});
+
+test('update --sonar : verrou pris, --auto abandonne sans rien dire et l\'ouverture attend', async () => {
+  const m = maisonSonar();
+  try {
+    assert.equal(m.maj().status, 0);
+    m.reglerSuivi({ lastRunAt: 0 });
+    const liberer = acquerirVerrou(m.donnees);
+    const auto = m.maj(['--auto']);
+    assert.deepEqual([auto.status, auto.stdout, auto.stderr], [3, '', '']);
+    assert.equal(m.lireSuivi().lastRunAt, 0, 'à redemander : le calcul n\'a pas eu lieu');
+    // Rien à faire : le verrou n'est même pas demandé
+    const { openedAt } = m.lireSuivi();
+    m.reglerSuivi({ openedAt: 0 });
+    assert.equal(m.maj(['--auto']).status, 0);
+    m.reglerSuivi({ openedAt });
+
+    const enfant = spawn(process.execPath, [CLI, 'update', '--sonar'], {
+      env: { ...process.env, HOME: m.maison, USERPROFILE: m.maison, CONSO_TOKENS_DIR: '' }, stdio: 'ignore',
+    });
+    const fin = once(enfant, 'exit');
+    await pause(700);
+    assert.equal(enfant.exitCode, null, 'attend le verrou');
+    liberer();
+    assert.deepEqual(await fin, [0, null]);
+  } finally {
+    rmSync(m.base, { recursive: true, force: true });
   }
 });

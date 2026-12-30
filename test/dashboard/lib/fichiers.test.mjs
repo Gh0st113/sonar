@@ -43,6 +43,19 @@ test('avecVerrou : refuse un second acquéreur tant que le processus est vivant,
   }
 });
 
+test('avecVerrou : attenteMs patiente jusqu\'à la libération, et échoue une fois le délai passé', async () => {
+  const dossier = mkdtempSync(join(tmpdir(), 'conso-lock-'));
+  try {
+    const liberer = acquerirVerrou(dossier);
+    await assert.rejects(avecVerrou(dossier, () => 'jamais', { attenteMs: 150 }), { code: 'EVERROU' });
+    setTimeout(liberer, 150);
+    assert.equal(await avecVerrou(dossier, () => 'fait', { attenteMs: 10_000 }), 'fait');
+    assert.equal(existsSync(join(dossier, NOM_VERROU)), false);
+  } finally {
+    rmSync(dossier, { recursive: true, force: true });
+  }
+});
+
 test('acquerirVerrou : récupère un verrou périmé (PID mort, expiré ou corrompu)', () => {
   const dossier = mkdtempSync(join(tmpdir(), 'conso-stale-'));
   try {

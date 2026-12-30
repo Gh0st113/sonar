@@ -20,7 +20,7 @@ import { SEP_FOOTER, toText } from '../core/view.mjs'
 import { updateLog } from './quota-log.mjs'
 import { KEPT_KEY, account, cfg, configure, homeFolder, isTtlForced, orUndefined, setAccount, txt } from './state.ts'
 import { restoreCache } from './session-cache.ts'
-import { openDashboard } from './dashboard.ts'
+import { openDashboard, refreshDashboard } from './dashboard.ts'
 import { block, currentFooter, currentGauges, drawBanner, isBannerOn, phrase, setBanner, svgOf } from './draw.tsx'
 
 // File plan: state (atoms, then module variables) → constants → reads (measure, readings) → git and timer → /sonar
@@ -183,6 +183,8 @@ function startTimer($: EngineInterface) {
       await update($, tick, n => n + 1)
       await maintainRepo($)
     })().catch(() => undefined)
+    // Catches up the answers given too soon after a refresh.
+    void refreshDashboard($).catch(() => undefined)
   })
 }
 
@@ -377,6 +379,7 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined) {
       // git can take up to 3 s: we do not make the end of the turn wait.
       void maintainRepo($).catch(() => undefined)
+      void refreshDashboard($, true).catch(() => undefined)
     }
     return r
   }).catch(($, e, next) => next(e))

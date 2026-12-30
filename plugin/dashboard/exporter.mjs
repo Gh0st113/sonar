@@ -177,6 +177,10 @@ async function main(argv) {
         }
       }
       ecrireAtomique(fichierHtml, htmlAutonome);
+      // Date des chiffres, relue par la page ouverte pour savoir si elle est dépassée (page/maj.js). Écrite en
+      // dernier : une page rechargée trop tôt relirait l'ancien fichier.
+      ecrireAtomique(join(DONNEES, 'dashboard-date.js'),
+        `globalThis.consoDateDonnees = ${JSON.stringify(donnees.genereLe ?? null)};\n`);
     });
   } catch (e) {
     if (e?.code === 'EEXPORT') {

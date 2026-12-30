@@ -11,6 +11,9 @@ All notable changes to `conso-tokens` are listed here. The format follows
 - `--antigravity` (`update`, `aggregate`) turns the Antigravity reading on if no choice is saved. `/sonar dashboard` uses
   it when Antigravity is on the computer.
 - The first run also points out another archive found in `~/.conso-tokens` or in the clone.
+- The `dashboard.html` opened by sonar keeps itself up to date, without a server: for 7 days after an opening, sonar redoes
+  the file after an answer, at most every 3 minutes, and the page reloads when you come back to its tab. A Reload link
+  next to the age of the data does it by hand.
 
 ### Changed
 
@@ -24,6 +27,8 @@ All notable changes to `conso-tokens` are listed here. The format follows
 
 - In a clone of sonar, the archive in `plugin/dashboard/data` is used again, instead of a new one in `~/.conso-tokens`.
 - Antigravity quotas: a log moved with sonar's `quotaLogPath` is found whichever app starts the update.
+- The dashboard opened from one app no longer drops the limit readings that the other app keeps elsewhere.
+- Opening the dashboard while another update is running waits for it instead of failing.
 - With no Claude Code log and Antigravity turned off, `--antigravity` says that there is nothing to read instead of
   writing an empty page.
 - Windows: Refresh no longer flashes console windows when `conso-tokens serve` runs without a console.
