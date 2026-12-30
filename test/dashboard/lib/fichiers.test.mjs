@@ -5,7 +5,7 @@ import {
   chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -113,16 +113,16 @@ test('liberer : renomme le verrou pour permettre une réacquisition immédiate m
   const dossier = mkdtempSync(join(tmpdir(), 'conso-fin-'));
   try {
     const cheminVerrou = join(dossier, NOM_VERROU);
-    const lib1 = acquerirVerrou(dossier);
-    let lib2;
-    const fd = openSync(cheminVerrou, 'r');
+    const libererPremier = acquerirVerrou(dossier);
+    let libererSecond;
+    const descripteur = openSync(cheminVerrou, 'r');
     try {
-      lib1();
-      lib2 = acquerirVerrou(dossier);
+      libererPremier();
+      libererSecond = acquerirVerrou(dossier);
     } finally {
-      closeSync(fd);
+      closeSync(descripteur);
     }
-    lib2();
+    libererSecond();
     assert.deepEqual(readdirSync(dossier), []);
   } finally {
     rmSync(dossier, { recursive: true, force: true });
@@ -148,18 +148,20 @@ test('avecVerrou : rejette immédiatement en EACCES sur dossier POSIX non inscri
   skip: process.platform === 'win32' || process.getuid?.() === 0,
 }, async () => {
   const base = mkdtempSync(join(tmpdir(), 'conso-ro-posix-'));
-  const dir = join(base, 'ro');
-  mkdirSync(dir);
-  chmodSync(dir, 0o555);
+  const dossierLectureSeule = join(base, 'ro');
   try {
+    mkdirSync(dossierLectureSeule);
+    chmodSync(dossierLectureSeule, 0o555);
     const debut = Date.now();
     await assert.rejects(
-      avecVerrou(dir, () => 'jamais', { attenteMs: 5_000 }),
+      avecVerrou(dossierLectureSeule, () => 'jamais', { attenteMs: 5_000 }),
       err => err.code === 'EACCES',
     );
     assert.ok(Date.now() - debut < 1000);
   } finally {
-    chmodSync(dir, 0o700);
+    try {
+      chmodSync(dossierLectureSeule, 0o700);
+    } catch { /* nettoyage au mieux */ }
     rmSync(base, { recursive: true, force: true });
   }
 });
@@ -168,11 +170,11 @@ test('avecVerrou : rejette immédiatement en EPERM/EACCES sur dossier Windows no
   skip: process.platform !== 'win32',
 }, async t => {
   const base = mkdtempSync(join(tmpdir(), 'conso-ro-win-'));
-  const dir = join(base, 'ro');
-  mkdirSync(dir);
+  const dossierLectureSeule = join(base, 'ro');
   try {
-    execFileSync('icacls', [dir, '/deny', '*S-1-1-0:(WD,AD)'], { stdio: 'ignore' });
-    const temoin = join(dir, 'temoin.tmp');
+    mkdirSync(dossierLectureSeule);
+    execFileSync('icacls', [dossierLectureSeule, '/deny', '*S-1-1-0:(WD,AD)'], { stdio: 'ignore' });
+    const temoin = join(dossierLectureSeule, 'temoin.tmp');
     let ecritureRefusee = false;
     try {
       writeFileSync(temoin, 'x');
@@ -185,14 +187,115 @@ test('avecVerrou : rejette immédiatement en EPERM/EACCES sur dossier Windows no
     }
     const debut = Date.now();
     await assert.rejects(
-      avecVerrou(dir, () => 'jamais', { attenteMs: 5_000 }),
+      avecVerrou(dossierLectureSeule, () => 'jamais', { attenteMs: 5_000 }),
       err => err.code === 'EPERM' || err.code === 'EACCES',
     );
     assert.ok(Date.now() - debut < 1000);
   } finally {
     try {
-      execFileSync('icacls', [dir, '/reset'], { stdio: 'ignore' });
+      execFileSync('icacls', [dossierLectureSeule, '/reset'], { stdio: 'ignore' });
     } catch { /* nettoyage au mieux */ }
     rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('avecVerrou : gère STATUS_DELETE_PENDING sur Windows puis acquiert à la fermeture du dernier descripteur', {
+  skip: process.platform !== 'win32',
+}, async () => {
+  const dossier = mkdtempSync(join(tmpdir(), 'conso-delpend-'));
+  const cheminVerrou = join(dossier, NOM_VERROU);
+  // Ouvre le verrou en DeleteOnClose + un lecteur concurrent, puis ferme le premier flux : NTFS laisse l'entrée en
+  // STATUS_DELETE_PENDING jusqu'à la fermeture du second flux (déclenchée par la fermeture de stdin).
+  const script = [
+    "$partage = [System.IO.FileShare]'ReadWrite, Delete'",
+    '$suppression = $null',
+    '$lecteur = $null',
+    'try {',
+    '  $suppression = [System.IO.FileStream]::new('
+      + '$env:CHEMIN_VERROU, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::ReadWrite,'
+      + ' $partage, 4096, [System.IO.FileOptions]::DeleteOnClose)',
+    '  $lecteur = [System.IO.FileStream]::new('
+      + '$env:CHEMIN_VERROU, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $partage)',
+    '  $suppression.Close()',
+    "  [Console]::Out.WriteLine('PRET')",
+    '  [Console]::Out.Flush()',
+    '  $null = [Console]::In.ReadLine()',
+    '} finally {',
+    '  if ($lecteur) { $lecteur.Dispose() }',
+    '  if ($suppression) { $suppression.Dispose() }',
+    '}',
+  ].join('\n');
+  let enfant;
+  let sortieEnfant;
+  let minuteur;
+  try {
+    enfant = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      env: { ...process.env, CHEMIN_VERROU: cheminVerrou },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    enfant.stdin.on('error', () => {});
+    sortieEnfant = new Promise(resolve => {
+      enfant.once('close', resolve);
+      enfant.once('error', resolve);
+    });
+    await new Promise((resolve, reject) => {
+      let stdout = '';
+      let stderr = '';
+      const delai = setTimeout(() => {
+        reject(new Error(`délai dépassé avant PRET (stderr: ${stderr.trim()})`));
+      }, 15_000);
+      const terminer = fn => {
+        clearTimeout(delai);
+        enfant.stdout.off('data', surStdout);
+        enfant.stderr.off('data', surStderr);
+        enfant.off('error', surErreur);
+        enfant.off('exit', surSortie);
+        fn();
+      };
+      const surStdout = morceau => {
+        stdout += morceau;
+        if (/\bPRET\b/.test(stdout)) terminer(resolve);
+      };
+      const surStderr = morceau => { stderr += morceau; };
+      const surErreur = err => terminer(() => reject(err));
+      const surSortie = (code, signal) => terminer(() => {
+        reject(new Error(`powershell terminé avant PRET (code=${code}, signal=${signal}, stderr=${stderr.trim()})`));
+      });
+      enfant.stdout.setEncoding('utf8');
+      enfant.stderr.setEncoding('utf8');
+      enfant.stdout.on('data', surStdout);
+      enfant.stderr.on('data', surStderr);
+      enfant.once('error', surErreur);
+      enfant.once('exit', surSortie);
+    });
+
+    // Précondition noyau : NTFS renvoie STATUS_DELETE_PENDING, traduit en EPERM sur open('wx')
+    assert.throws(() => closeSync(openSync(cheminVerrou, 'wx')), { code: 'EPERM' });
+    // acquerirVerrou détecte verrouEnSuppression() === true et convertit EPERM en EVERROU
+    assert.throws(() => acquerirVerrou(dossier), { code: 'EVERROU' });
+
+    minuteur = setTimeout(() => {
+      if (!enfant.stdin.writableEnded) enfant.stdin.end();
+    }, 120);
+    assert.equal(await avecVerrou(dossier, () => 'acquis', { attenteMs: 5_000 }), 'acquis');
+    assert.equal(existsSync(cheminVerrou), false);
+  } finally {
+    if (minuteur) clearTimeout(minuteur);
+    if (enfant) {
+      if (!enfant.stdin.writableEnded) enfant.stdin.end();
+      if (enfant.exitCode === null && enfant.signalCode === null) {
+        const limite = setTimeout(() => {
+          try { enfant.kill(); } catch { /* déjà arrêté */ }
+        }, 3_000);
+        try {
+          await sortieEnfant;
+        } finally {
+          clearTimeout(limite);
+        }
+      } else {
+        await sortieEnfant;
+      }
+    }
+    rmSync(dossier, { recursive: true, force: true });
   }
 });
