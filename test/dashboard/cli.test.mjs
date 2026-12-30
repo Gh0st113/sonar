@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { acquerirVerrou } from '../../plugin/dashboard/lib/fichiers.mjs';
 
 const CLI = fileURLToPath(new URL('../../plugin/dashboard/cli.mjs', import.meta.url));
@@ -384,28 +384,43 @@ test('update : verrou pris, --auto abandonne en silence ; ouverture et commande 
 
     // Sans --sonar, un clone garderait ses données dans son dossier : celui d'essai est donné
     // CONSO_TOKENS_ATTENTE_MS=0 dans l'environnement parent ne doit pas couper l'attente du verrou
+    const journalErr = join(m.base, 'diag-err.log');
+    const capteur = join(m.base, 'capteur.mjs');
+    writeFileSync(capteur, [
+      'import { appendFileSync } from "node:fs";',
+      `const f = ${JSON.stringify(journalErr)};`,
+      'const log = msg => appendFileSync(f, `[pid=${process.pid} ${process.argv[1]}] ${msg}\\n`);',
+      'process.on("uncaughtException", e => {',
+      '  log(`UNCAUGHT code=${e?.code} syscall=${e?.syscall} path=${e?.path}\\n${e?.stack || e}`);',
+      '  process.exit(1);',
+      '});',
+      'process.on("unhandledRejection", e => { log(`UNHANDLED ${e?.stack || e}`); process.exit(1); });',
+      'const orig = console.error;',
+      'console.error = (...a) => { log(`ERR: ${a.join(" ")}`); orig(...a); };',
+      'process.on("exit", c => { if (c !== 0 && c !== 3) log(`EXIT=${c}`); });',
+    ].join('\n'));
+    writeFileSync(journalErr, '');
+    const nodeOpts = `--import ${pathToFileURL(capteur).href}`;
     const paires = [[['--sonar'], ''], [[], join(m.maison, '.conso-tokens')]];
     for (let tour = 0; tour < 4; tour++) {
       for (const [options, dossier] of paires) {
         const enfant = spawn(process.execPath, [CLI, 'update', ...options], {
           env: {
             ...process.env, HOME: m.maison, USERPROFILE: m.maison, CONSO_TOKENS_DIR: dossier,
-            CONSO_TOKENS_ATTENTE_MS: '0',
+            CONSO_TOKENS_ATTENTE_MS: '0', NODE_OPTIONS: nodeOpts,
           },
-          stdio: ['ignore', 'ignore', 'pipe'],
+          stdio: 'ignore',
         });
-        let stderr = '';
-        enfant.stderr.setEncoding('utf8');
-        enfant.stderr.on('data', morceau => { stderr += morceau; });
-        const fin = once(enfant, 'close');
+        const fin = once(enfant, 'exit');
         // Deux processus Node démarrent l'un après l'autre avant de demander le verrou
         await pause(1500);
-        assert.equal(enfant.exitCode, null, `tour=${tour} update ${options} : attend le verrou\n${stderr}`);
+        const trace = () => readFileSync(journalErr, 'utf8');
+        assert.equal(enfant.exitCode, null, `tour=${tour} update ${options} : attend le verrou\n${trace()}`);
         const tLib = Date.now();
         liberer();
         const resultat = await fin;
         const dt = Date.now() - tLib;
-        assert.deepEqual(resultat, [0, null], `tour=${tour} opts=${options} dt=${dt}ms\nSTDERR:\n${stderr}`);
+        assert.deepEqual(resultat, [0, null], `tour=${tour} opts=${options} dt=${dt}ms\nTRACE:\n${trace()}`);
         liberer = acquerirVerrou(m.donnees);
       }
     }
