@@ -136,7 +136,7 @@ test('agreger.mjs : refuse un 2e run si verrou actif sans toucher l’archive, e
     assert.ok(archiveApres.appels.msg_initial);
     assert.ok(archiveApres.appels.msg_apres);
     assert.deepEqual(
-      readdirSync(donneesDir).filter(n => n.endsWith('.tmp') || n.endsWith('.perime')),
+      readdirSync(donneesDir).filter(n => n.endsWith('.tmp') || n.endsWith('.perime') || n.endsWith('.fin')),
       [],
     );
   } finally {

@@ -384,21 +384,35 @@ test('update : verrou pris, --auto abandonne en silence ; ouverture et commande 
 
     // Sans --sonar, un clone garderait ses données dans son dossier : celui d'essai est donné
     // CONSO_TOKENS_ATTENTE_MS=0 dans l'environnement parent ne doit pas couper l'attente du verrou
+    const reprendreVerrou = async dossier => {
+      const limite = Date.now() + 2000;
+      for (;;) {
+        try {
+          return acquerirVerrou(dossier);
+        } catch (e) {
+          if (e.code !== 'EVERROU' || Date.now() >= limite) throw e;
+          await pause(50);
+        }
+      }
+    };
     for (const [options, dossier] of [[['--sonar'], ''], [[], join(m.maison, '.conso-tokens')]]) {
       const enfant = spawn(process.execPath, [CLI, 'update', ...options], {
         env: {
           ...process.env, HOME: m.maison, USERPROFILE: m.maison, CONSO_TOKENS_DIR: dossier,
           CONSO_TOKENS_ATTENTE_MS: '0',
         },
-        stdio: 'ignore',
+        stdio: ['ignore', 'ignore', 'pipe'],
       });
-      const fin = once(enfant, 'exit');
+      let stderr = '';
+      enfant.stderr.setEncoding('utf8');
+      enfant.stderr.on('data', morceau => { stderr += morceau; });
+      const fin = once(enfant, 'close');
       // Deux processus Node démarrent l'un après l'autre avant de demander le verrou
       await pause(1500);
-      assert.equal(enfant.exitCode, null, `update ${options} : attend le verrou`);
+      assert.equal(enfant.exitCode, null, `update ${options} : attend le verrou\n${stderr}`);
       liberer();
-      assert.deepEqual(await fin, [0, null]);
-      liberer = acquerirVerrou(m.donnees);
+      assert.deepEqual(await fin, [0, null], `update ${options}\n${stderr}`);
+      liberer = await reprendreVerrou(m.donnees);
     }
     liberer();
   } finally {

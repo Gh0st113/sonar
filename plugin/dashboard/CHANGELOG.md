@@ -64,6 +64,8 @@ All notable changes to `conso-tokens` are listed here. The format follows
 - Antigravity: `conso-tokens aggregate` now prints an unknown cost in its console summary (and on the assumed-price and
   unpriced-cache-write lines) instead of `0.00 $` or "underestimated" when the corresponding cost is `null`
   (Gh0st113/sonar#124).
+- Windows: an update that starts just as another process releases the data-folder lock (`.agreger.lock`) now waits
+  instead of failing with `EPERM`, while still failing immediately on an unwritable directory (Gh0st113/sonar#130).
 
 ## [0.15.0] - 2026-12-26
 

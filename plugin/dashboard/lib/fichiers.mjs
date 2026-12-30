@@ -1,6 +1,6 @@
 // Écriture atomique (fichier temporaire unique + renommage), verrou exclusif du dossier de données et chemins réels.
 import {
-  mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync,
+  lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -80,8 +80,37 @@ function erreurVerrouOccupe(dossier, etat) {
 
 const erreurAccesConcurrent = e => e.code === 'EBUSY' || e.code === 'EPERM' || e.code === 'EACCES';
 
-// Pose un verrou exclusif (`wx`) dans dossier ; récupère un verrou périmé (PID mort, expiré ou corrompu ancien)
-// par renommage atomique et re-vérification du contenu pour éviter d'effacer le verrou d'un autre concurrent.
+/**
+ * Indique si `.agreger.lock` est encore présent ou en cours de fermeture (`DELETE_PENDING`) dans `dossier`. Rend
+ * `false` si `dossier` lui-même est illisible ou si `.agreger.lock` n'existe pas (`ENOENT`), afin de laisser
+ * remonter immédiatement l'erreur d'ouverture sur un dossier non inscriptible.
+ * @param {string} dossier
+ * @param {string} cheminVerrou
+ * @returns {boolean}
+ */
+function verrouEnSuppression(dossier, cheminVerrou) {
+  let entrees;
+  try {
+    entrees = readdirSync(dossier);
+  } catch {
+    return false;
+  }
+  if (entrees.includes(NOM_VERROU)) return true;
+  try {
+    lstatSync(cheminVerrou);
+    return true;
+  } catch (e) {
+    return erreurAccesConcurrent(e);
+  }
+}
+
+/**
+ * Pose un verrou exclusif (`wx`) dans `dossier` ; récupère un verrou périmé (PID mort, expiré ou corrompu ancien)
+ * par renommage atomique et re-vérification du contenu pour éviter d'effacer le verrou d'un autre concurrent.
+ * @param {string} dossier
+ * @param {{ ageMaxMs?: number, delaiCorrompuMs?: number }} [options]
+ * @returns {() => void}
+ */
 export function acquerirVerrou(
   dossier,
   { ageMaxMs = DUREE_MAX_VERROU_MS, delaiCorrompuMs = DELAI_CORROMPU_MS } = {},
@@ -91,6 +120,7 @@ export function acquerirVerrou(
   const jeton = `${process.pid}-${Date.now()}-${compteurTmp++}`;
   const contenu = JSON.stringify({ pid: process.pid, creeLe: new Date().toISOString(), jeton });
 
+  let vuDisparu = false;
   for (let essai = 0; essai < ESSAIS_MAX_VERROU; essai++) {
     try {
       writeFileSync(cheminVerrou, contenu, { flag: 'wx' });
@@ -104,12 +134,33 @@ export function acquerirVerrou(
         } catch {
           return;
         }
+        const fin = `${cheminVerrou}.${process.pid}.${compteurTmp++}.fin`;
         try {
-          unlinkSync(cheminVerrou);
-        } catch { /* verrou déjà supprimé */ }
+          renameSync(cheminVerrou, fin);
+        } catch (e) {
+          if (e.code === 'ENOENT') return;
+          try { unlinkSync(cheminVerrou); } catch { /* verrou déjà supprimé */ }
+          return;
+        }
+        try {
+          const brutFin = readFileSync(fin, 'utf8');
+          if (parseVerrou(brutFin)?.jeton !== jeton) {
+            try {
+              writeFileSync(cheminVerrou, brutFin, { flag: 'wx' });
+            } catch { /* un verrou encore plus récent occupe déjà le chemin */ }
+          }
+        } catch { /* nettoyage de fin dans tous les cas */ }
+        try { unlinkSync(fin); } catch { /* nettoyage au mieux */ }
       };
     } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
+      if (e.code !== 'EEXIST') {
+        if (process.platform !== 'win32' || !erreurAccesConcurrent(e)) throw e;
+        if (!verrouEnSuppression(dossier, cheminVerrou)) {
+          if (vuDisparu || essai + 1 >= ESSAIS_MAX_VERROU) throw e;
+          vuDisparu = true;
+          continue;
+        }
+      }
     }
 
     let brut;
