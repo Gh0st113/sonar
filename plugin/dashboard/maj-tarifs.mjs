@@ -8,7 +8,7 @@ import { readFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { join, dirname, resolve, relative, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { choisirBase } from './lib/reglages.mjs';
+import { choisirBase, racineSonar, refusDansDepot } from './lib/reglages.mjs';
 import { ecrireAtomique } from './lib/fichiers.mjs';
 
 const AIDE = `Usage : conso-tokens prices [--page <fichier>]
@@ -159,7 +159,13 @@ if (estScriptPrincipal(import.meta.url)) {
     const dossier = resolve(base);
     const livre = join(ici, 'tarifs.json');
     const rel = relative(ici, dossier);
-    if (mode === 'paquet' && !rel.startsWith('..') && !isAbsolute(rel)) {
+    const racine = racineSonar({ ici, existe: existsSync, joindre: join });
+    if (racine !== null) {
+      const refus = refusDansDepot({
+        racine, ici, chemin: dossier, relatif: relative, reglages: true, origine: 'CONSO_TOKENS_DIR',
+      });
+      if (refus) throw new Error(refus);
+    } else if (mode === 'paquet' && !rel.startsWith('..') && !isAbsolute(rel)) {
       throw new Error(
         `CONSO_TOKENS_DIR (${dossier}) est dans le dossier du paquet installé (${ici}) : `
         + "une mise à jour l'effacerait.",

@@ -231,13 +231,41 @@ export function lireCreditsFable(valeur) {
   return lues;
 }
 
+// Racine du dépôt sonar quand le code y est lancé (plugin/dashboard d'un clone ou d'un worktree, où .git est un
+// fichier), sinon null : plugin installé par une application, ou paquet npm dans le node_modules d'un projet git.
+export function racineSonar({ ici, existe, joindre = (a, b) => `${a}/${b}` }) {
+  const plugin = joindre(ici, '..');
+  const racine = joindre(plugin, '..');
+  const manifeste = joindre(joindre(plugin, '.claude-plugin'), 'plugin.json');
+  return existe(manifeste) && existe(joindre(racine, '.git')) ? racine : null;
+}
+
+// Dossiers de données que git ignore dans le dossier du code
+export const DOSSIERS_DONNEES = ['data', 'donnees'];
+
+// Message de refus d'un emplacement que git pourrait publier, ou null s'il est permis. Dans tout le dépôt sonar, seuls
+// data/ et donnees/ du dossier du code sont permis, plus ce dossier lui-même pour les réglages (reglages: true).
+// Pur : `relatif` est path.relative, qui suit la casse du système.
+export function refusDansDepot({ racine, ici, chemin, origine, relatif, reglages = false }) {
+  const dehors = /^(?:\.\.(?:[\\/]|$)|[A-Za-z]:|[\\/])/;
+  if (dehors.test(relatif(racine, chemin))) return null;
+  const r = relatif(ici, chemin);
+  if (r === '' ? reglages : DOSSIERS_DONNEES.includes(r.split(/[\\/]/)[0])) return null;
+  return `${origine} (${chemin}) est dans le dépôt sonar (${racine}), hors de data/ ou donnees/ du tableau de bord : `
+    + `les données pourraient être publiées. Choisir un dossier hors du dépôt, ou data/ (ou donnees/) dans ${ici}.`;
+}
+
 // Dossier de base des réglages et données (issue #19). Pur : les présences de fichiers sont passées par `existe`.
-// CONSO_TOKENS_DIR non vide → ce dossier. Sinon, dossier du code contenant .git, config.local.json ou donnees/ → mode
-// « clone », base = dossier du code (comportement d'origine). Sinon (paquet npm installé) → mode « paquet », base =
-// <maison>/.conso-tokens. Le mode sert aussi aux messages (avertissement de première archive).
+// CONSO_TOKENS_DIR non vide → ce dossier. Sinon, dossier du code contenant .git, config.local.json ou donnees/, ou
+// placé dans un dépôt sonar (racineSonar) → mode « clone », base = dossier du code (comportement d'origine). Sinon
+// (paquet npm ou plugin installé) → mode « paquet », base = <maison>/.conso-tokens. CONSO_TOKENS_SONAR=1 (posé par
+// « update --sonar ») donne toujours le mode « paquet » : le bouton de sonar garde une seule archive, d'où qu'il soit
+// lancé. Le mode sert aussi aux messages et au contrôle du dépôt.
 export const INDICES_CLONE = ['.git', 'config.local.json', 'donnees'];
 export function choisirBase({ ici, existe, env = {}, maison, joindre = (a, b) => `${a}/${b}` }) {
-  const mode = INDICES_CLONE.some(n => existe(joindre(ici, n))) ? 'clone' : 'paquet';
+  const clone = env.CONSO_TOKENS_SONAR !== '1'
+    && (INDICES_CLONE.some(n => existe(joindre(ici, n))) || racineSonar({ ici, existe, joindre }) !== null);
+  const mode = clone ? 'clone' : 'paquet';
   let force = typeof env.CONSO_TOKENS_DIR === 'string' && env.CONSO_TOKENS_DIR.trim()
     ? env.CONSO_TOKENS_DIR.trim()
     : null;

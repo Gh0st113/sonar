@@ -32,12 +32,15 @@ Les noms français des commandes (maj, agreger, exporter, tarifs, servir, aide) 
 les noms français des options (--journaux pour --logs, --sortie pour --output, --journal-quota pour
 --quota-log, --sans-ouvrir pour --no-open).`;
 
-const AIDE_MAJ = `Usage : conso-tokens update [--logs <dossier>]... [--quota-log <fichier>] [--full]
+const AIDE_MAJ = `Usage : conso-tokens update [--logs <dossier>]... [--quota-log <fichier>] [--antigravity] [--full]
 
   Agrège les journaux puis exporte les tables (pas d'export si l'agrégation échoue).
   --logs <dossier>       dossier « projects » supplémentaire, répétable (ancien nom : --journaux)
   --quota-log <fichier>  journal du mod sonar (ancien nom : --journal-quota)
+  --antigravity          active la lecture d'Antigravity si aucun choix n'est enregistré
   --full                 relit tous les journaux même inchangés et réécrit l'archive
+  --sonar                réservé au plugin sonar : réglages et données dans ~/.conso-tokens, même depuis un clone
+                         (CONSO_TOKENS_DIR reste prioritaire)
   --help, -h             affiche cette aide`;
 
 const AIDE_PAGE = `Usage : conso-tokens page
@@ -47,8 +50,8 @@ const AIDE_PAGE = `Usage : conso-tokens page
 
 const demandeAide = args => args.includes('--help') || args.includes('-h');
 
-const lancer = (nom, args) => {
-  const r = spawnSync(process.execPath, [script(nom), ...args], { stdio: 'inherit' });
+const lancer = (nom, args, env = process.env) => {
+  const r = spawnSync(process.execPath, [script(nom), ...args], { stdio: 'inherit', env });
   if (r.error) { console.error(`conso-tokens : lancement de ${nom} impossible (${r.error.message})`); return 1; }
   return r.status ?? 1; // tué par un signal : échec
 };
@@ -57,8 +60,13 @@ const [cmdSaisi, ...args] = process.argv.slice(2);
 const cmd = Object.hasOwn(NOM_ANGLAIS, cmdSaisi ?? '') ? NOM_ANGLAIS[cmdSaisi] : cmdSaisi;
 if (Object.hasOwn(SCRIPTS, cmd ?? '')) process.exitCode = lancer(SCRIPTS[cmd], args);
 else if (cmd === 'maj') {
+  // --sonar ne concerne que cette commande : agreger et exporter reçoivent le même choix par l'environnement, pour lire
+  // et écrire dans le même dossier. Un doublon reste dans les options, qui le refusent.
+  const rangSonar = args.indexOf('--sonar');
+  const optionsAgreger = rangSonar === -1 ? args : args.toSpliced(rangSonar, 1);
+  const env = rangSonar === -1 ? process.env : { ...process.env, CONSO_TOKENS_SONAR: '1' };
   let optsMaj;
-  try { optsMaj = lireOptionsAgreger(args); }
+  try { optsMaj = lireOptionsAgreger(optionsAgreger); }
   catch (e) {
     console.error(`conso-tokens update : ${e.message}\n\n${AIDE_MAJ}`);
     process.exitCode = 2;
@@ -72,8 +80,8 @@ else if (cmd === 'maj') {
     } else if (optsMaj.aide) {
       console.log(AIDE_MAJ);
     } else {
-      const code = lancer('agreger.mjs', args);
-      process.exitCode = code !== 0 ? code : lancer('exporter.mjs', []);
+      const code = lancer('agreger.mjs', optionsAgreger, env);
+      process.exitCode = code !== 0 ? code : lancer('exporter.mjs', [], env);
     }
   }
 } else if (cmd === 'page') {

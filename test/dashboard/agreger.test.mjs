@@ -420,6 +420,33 @@ test('agreger.mjs (#130) : aucun journal Claude Code → Antigravity suffit s’
   });
 });
 
+test('agreger.mjs : aucun journal et Antigravity éteint par un choix → refus, même demandé par sonar', () => {
+  avecAntigravity(({ maison, donnees, configurer, lancer, lancerAvec }) => {
+    rmSync(join(maison, '.claude'), { recursive: true });
+    const choix = join(donnees, 'page-settings.json');
+    const refuser = quoi => {
+      for (const r of [lancer('--antigravity'), lancerAvec({ CONSO_TOKENS_ANTIGRAVITY: '1' })]) {
+        assert.equal(r.status, 1, quoi);
+        assert.match(r.stderr, /Aucun journal Claude Code/, quoi);
+        for (const nom of ['donnees.json', 'archive-appels.json', NOM_VERROU])
+          assert.equal(existsSync(join(donnees, nom)), false, `${quoi} : ${nom}`);
+      }
+    };
+    configurer({ antigravity: { enabled: false } });
+    refuser('éteint par config.local.json');
+    assert.equal(existsSync(choix), false);
+    configurer({});
+    writeFileSync(choix, JSON.stringify({ antigravity: { enabled: false } }));
+    refuser('éteint dans la page');
+    assert.deepEqual(JSON.parse(readFileSync(choix, 'utf8')), { antigravity: { enabled: false } });
+    // Aucun choix : la demande de sonar réussit et s'enregistre
+    rmSync(choix);
+    const r = lancer('--antigravity');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(choix, 'utf8')), { antigravity: { enabled: true } });
+  });
+});
+
 test('agreger.mjs (#130) : archive Antigravity, second passage, suppression ; aucun texte, ~/.gemini intact', () => {
   avecAntigravity(({ maison, donnees, f1, archive, configurer, lancer }) => {
     configurer({ antigravity: { enabled: true } });

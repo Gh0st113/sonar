@@ -1,9 +1,10 @@
 // Garde-fou de publication : une mise à jour des données ne doit RIEN changer dans le dépôt. Un fichier modifié,
 // nouveau ou supprimé (hors fichiers ignorés) donne une ligne « DÉPÔT », à citer telle quelle ; aucune ligne si tout
-// est propre. Ne regarde que le dépôt, pas un dossier de données placé ailleurs.
+// est propre. Ne regarde que le dossier donné (le tableau de bord, pas le reste du dépôt sonar), ni un dossier de
+// données placé ailleurs.
 import { execFileSync } from 'node:child_process';
 
-// Lignes « DÉPÔT : … » à afficher pour le dépôt qui contient dossier (aucune si tout est propre)
+// Lignes « DÉPÔT : … » à afficher pour les fichiers de dossier (aucune si tout est propre)
 export function etatDepot(dossier) {
   const git = (...args) => execFileSync('git', ['-C', dossier, ...args],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 2 ** 20 });
@@ -22,7 +23,7 @@ export function etatDepot(dossier) {
   }
   try {
     // -uall : chaque fichier non suivi est listé, même si status.showUntrackedFiles=no est réglé
-    const lignes = git('status', '--porcelain', '-uall').split(/\r?\n/).filter(Boolean);
+    const lignes = git('status', '--porcelain', '-uall', '--', '.').split(/\r?\n/).filter(Boolean);
     if (!lignes.length) return [];
     const etat = xy => {
       if (xy === '??') return 'nouveau';

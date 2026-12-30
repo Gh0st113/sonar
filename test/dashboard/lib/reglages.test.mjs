@@ -2,10 +2,12 @@
 // Purs : aucune donnée ni config.local.json nécessaire.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { posix } from 'node:path';
 import {
   lireCycle, lireResets, lireForfaits, lireCache, lireObjectifContexte, lireTrous, lireFuseau, FUSEAU_DEFAUT,
   lireDelaiMaj, lirePromotions, lireCreditsFable, lireAntigravity, DELAI_MAJ_DEFAUT,
   CYCLE_DEFAUT, nomsAnciens, choisirDossierDonnees, fabriquerNomProjet, NOM_SCRATCH_CLAUDE_DESKTOP,
+  choisirBase, INDICES_CLONE, racineSonar,
 } from '../../../plugin/dashboard/lib/reglages.mjs';
 import * as semaine from '../../../plugin/dashboard/lib/semaine.mjs';
 import { fabriquer } from '../../../plugin/dashboard/lib/semaine.mjs';
@@ -179,6 +181,30 @@ test('INDICES_CLONE : data/ n’en fait pas partie (un data/ égaré dans le paq
     assert.equal(choisirBase({ ici: '/paquet', maison: '/moi', env: {}, existe: p => p === '/paquet/data' }).mode,
       'paquet');
   });
+
+test('racineSonar : clone ou worktree de sonar seulement, pas un node_modules ni un plugin installé', () => {
+  const racine = (ici, presents) => racineSonar({ ici, joindre: posix.join, existe: p => presents.includes(p) });
+  const manifeste = '/sonar/plugin/.claude-plugin/plugin.json';
+  assert.equal(racine('/sonar/plugin/dashboard', [manifeste, '/sonar/.git']), '/sonar');
+  assert.equal(racine('/sonar/plugin/dashboard', [manifeste]), null);
+  assert.equal(racine('/sonar/plugin/dashboard', ['/sonar/.git']), null);
+  assert.equal(racine('/projet/node_modules/conso-tokens', ['/projet/.git']), null);
+});
+
+test('choisirBase : un dépôt sonar vaut un clone ; CONSO_TOKENS_SONAR=1 l’emporte sur chaque indice', () => {
+  const depot = ['/s/plugin/.claude-plugin/plugin.json', '/s/.git'];
+  const base = (presents, env) => choisirBase({
+    ici: '/s/plugin/dashboard', maison: '/moi', env, joindre: posix.join, existe: p => presents.includes(p),
+  });
+  assert.deepEqual(base(depot), { mode: 'clone', base: '/s/plugin/dashboard', force: false });
+  for (const presents of [depot, ...INDICES_CLONE.map(n => [`/s/plugin/dashboard/${n}`])]) {
+    assert.deepEqual(base(presents, { CONSO_TOKENS_SONAR: '1' }),
+      { mode: 'paquet', base: '/moi/.conso-tokens', force: false });
+    assert.equal(base(presents, { CONSO_TOKENS_SONAR: '0' }).mode, 'clone');
+  }
+  assert.deepEqual(base(depot, { CONSO_TOKENS_SONAR: '1', CONSO_TOKENS_DIR: '/ailleurs' }),
+    { mode: 'paquet', base: '/ailleurs', force: true });
+});
 
 test('choisirBase : CONSO_TOKENS_DIR en ~/ développé, chemin relatif refusé (il dépendrait du dossier courant)',
   async () => {

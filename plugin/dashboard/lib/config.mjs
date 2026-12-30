@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import {
   lireCycle, lireResets, lireForfaits, lireCache, lireObjectifContexte, lireTrous, lireFuseau, choisirBase, nomsAnciens,
   choisirDossierDonnees, fabriquerNomProjet, lireDelaiMaj, lirePromotions, lireCreditsFable,
-  choisirAntigravity,
+  choisirAntigravity, DOSSIERS_DONNEES, racineSonar, refusDansDepot,
 } from './reglages.mjs';
 import { lireChoixPage } from './choix-page.mjs';
 import { fabriquer } from './semaine.mjs';
@@ -19,6 +19,15 @@ export const ici = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const choix = choisirBase({ ici, existe: existsSync, env: process.env, maison: homedir(), joindre: join });
 export const MODE = choix.mode;
 export const BASE = resolve(choix.base);
+// Dépôt sonar autour du code, même lancé par sonar (mode « paquet ») : le garde-fou dépend de l'endroit, pas du mode
+const depot = racineSonar({ ici, existe: existsSync, joindre: join });
+if (depot !== null) {
+  const refus = refusDansDepot({
+    racine: depot, ici, chemin: BASE, relatif: relative, reglages: true,
+    origine: choix.force ? 'CONSO_TOKENS_DIR' : 'dossier des réglages',
+  });
+  if (refus) throw new Error(`conso-tokens : ${refus}`);
+}
 // Tarifs : celui livré avec le code (lecture seule en mode paquet) et celui que maj-tarifs.mjs écrit (prioritaire)
 export const TARIFS_LIVRES = join(ici, 'tarifs.json');
 export const TARIFS_ECRITS = join(BASE, 'tarifs.json');
@@ -48,7 +57,6 @@ const chemin = (k, p) => {
 // Dossier des données (donnees.json, archive-appels.json, releves.json, export/) : hors du dépôt de préférence.
 // Sans chemin explicite (dataDir ou dossierDonnees) : data/, ou donnees/
 // s'il est seul à exister (choisirDossierDonnees).
-const DOSSIERS_DONNEES = ['data', 'donnees'];
 export const DONNEES = c.dossierDonnees === undefined
   ? join(BASE, (() => {
     try {
@@ -58,9 +66,15 @@ export const DONNEES = c.dossierDonnees === undefined
     catch (e) { throw new Error(`conso-tokens : ${e.message}`); }
   })())
   : chemin('dossierDonnees', c.dossierDonnees);
-// Garde-fou, dans tous les modes : dans le dossier du code, les données ne vont QUE dans data/ ou donnees/
-// (ignorés par git) ; ailleurs, elles pourraient être commitées et publiées, ou écrasées par une mise à jour
-// du paquet → refus
+// Garde-fou, dans tous les modes : dans le dossier du code, et dans tout le dépôt sonar s'il est dedans, les données ne
+// vont QUE dans data/ ou donnees/ (ignorés par git) ; ailleurs, elles pourraient être commitées et publiées, ou
+// écrasées par une mise à jour du paquet → refus
+if (depot !== null) {
+  const refus = refusDansDepot({
+    racine: depot, ici, chemin: DONNEES, relatif: relative, origine: 'dataDir (ou dossierDonnees)',
+  });
+  if (refus) erreur(`${refus} Un chemin relatif part de ${BASE}.`);
+}
 const dansCode = p => {
   const r = relative(ici, p);
   return !(isAbsolute(r) || r === '..' || r.startsWith('..' + sep) || r.startsWith('../'));
@@ -69,7 +83,7 @@ const rel = relative(ici, DONNEES);
 if (dansCode(DONNEES) && !DOSSIERS_DONNEES.includes(rel.split(/[\\/]/)[0]))
   erreur(`dataDir (ou dossierDonnees) (${DONNEES}) est dans le dépôt hors de data/ ou donnees/ : les données pourraient être publiées. Choisir un dossier hors du dépôt, ou data/ (donnees/ aussi accepté).`);
 // Paquet installé : rien n'est écrit dans son dossier, même donnees/ (une mise à jour l'effacerait)
-if (MODE === 'paquet' && (dansCode(BASE) || dansCode(DONNEES)))
+if (depot === null && MODE === 'paquet' && (dansCode(BASE) || dansCode(DONNEES)))
   throw new Error(`conso-tokens : ${dansCode(BASE) ? `CONSO_TOKENS_DIR (${BASE})` : `dataDir (ou dossierDonnees) (${DONNEES})`} est dans le dossier du paquet installé (${ici}) : une mise à jour l'effacerait. Choisir un autre dossier.`);
 try { mkdirSync(DONNEES, { recursive: true }); }
 catch (e) { erreur(`dossier des données impossible à créer : ${DONNEES} (${e.code})`); }

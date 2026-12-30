@@ -1,12 +1,14 @@
 // Agrège les compteurs de jetons des journaux Claude Code (~/.claude/projects/**/*.jsonl) dans donnees.json.
 // Avec la clé de config antigravity (éteinte par défaut, #130), range aussi ceux des transcripts d'Antigravity à part
 // (archive-antigravity.json) et les chiffre dans donnees-antigravity.json : donnees.json n'en dépend pas.
-// Usage : node agreger.mjs [--output fichier.json] [--logs dossier]... [--quota-log quota-log.jsonl] [--full]
+// Usage : node agreger.mjs [--output fichier.json] [--logs dossier]... [--quota-log quota-log.jsonl] [--antigravity]
+//   [--full]
 //   --output (ancien nom : --sortie) : défaut donnees.json dans le dossier des données (lib/config.mjs)
 //   --logs (ancien nom : --journaux) : dossier « projects » de plus, au format Claude Code (ex. copie venue d'un autre
 //     PC), répétable
 //   --quota-log (ancien nom : --journal-quota) : journal du mod sonar ailleurs qu'à ~/.claude/sonar/quota-log.jsonl
 //     (son option quotaLogPath)
+//   --antigravity : allume la source Antigravity si aucun choix n'est enregistré (lancement par sonar)
 //   --full : relit tous les journaux même inchangés et réécrit l'archive
 // L'archive (archive-appels.json, dans le dossier des données) garde les compteurs de chaque réponse déjà vue : Claude
 // Code efface les journaux non modifiés depuis cleanupPeriodDays jours (30 par défaut).
@@ -23,15 +25,17 @@ import {
 import { agreger } from './lib/agregats.mjs';
 import { agregerAntigravity } from './lib/agregats-antigravity.mjs';
 import { ecrireChoixPage, lireChoixPage } from './lib/choix-page.mjs';
+import { DOSSIERS_DONNEES } from './lib/reglages.mjs';
 import { quotasHebdo } from './lib/quotas-antigravity.mjs';
 import { avecVerrou, ecrireAtomique } from './lib/fichiers.mjs';
 
 export const AIDE = 'Usage : conso-tokens aggregate [--output <fichier>] [--logs <dossier>]... '
-  + `[--quota-log <fichier>] [--full]
+  + `[--quota-log <fichier>] [--antigravity] [--full]
 
   --output <fichier>     fichier donnees.json de sortie (ancien nom : --sortie)
   --logs <dossier>       dossier « projects » supplémentaire, répétable (ancien nom : --journaux)
   --quota-log <fichier>  journal du mod sonar (ancien nom : --journal-quota)
+  --antigravity          active la lecture d'Antigravity si aucun choix n'est enregistré
   --full                 relit tous les journaux même inchangés et réécrit l'archive
   --help, -h             affiche cette aide`;
 
@@ -176,6 +180,22 @@ async function archiverAntigravity(archive, fichierArchive, { complet, nomProjet
   return { reponses: rattachees, champsAbsents: absents };
 }
 
+// Première archive : celle d'une autre installation n'est jamais reprise d'elle-même. tarifs.json n'est à copier que
+// hors du dossier du code : dans un clone, il est suivi par git et l'ancien remettrait de vieux prix.
+function annoncerNouvelleArchive({ DONNEES, BASE, ici }) {
+  const tarifs = BASE === ici ? '' : ' et son tarifs.json s\'il a été mis à jour,';
+  console.log(`Info : nouvelle archive des compteurs créée dans ${DONNEES}. Si vous aviez un clone de `
+    + `conso-tokens, copiez son config.local.json dans ${BASE} et, si ses données étaient dans son dossier `
+    + `data/ ou donnees/ (défaut) ou à un chemin relatif (dataDir), copiez aussi ce dossier de données dans `
+    + `${DONNEES},${tarifs} AVANT le prochain passage, pour garder son historique.`);
+  const autres = [join(homedir(), '.conso-tokens'), ici].flatMap(b => DOSSIERS_DONNEES.map(d => join(b, d)))
+    .filter(d => d !== DONNEES && existsSync(join(d, 'archive-appels.json')));
+  for (const d of autres) {
+    console.log(`Info : une autre archive existe dans ${d} : elle reste séparée. Pour la continuer, donner son dossier `
+      + 'parent à CONSO_TOKENS_DIR.');
+  }
+}
+
 async function main(argv) {
   let opts;
   try {
@@ -223,10 +243,9 @@ async function main(argv) {
 
   // Import dynamique après validation des options : config.mjs crée DONNEES sur le disque dès son chargement
   const {
-    DONNEES, BASE, MODE, TARIFS_ECRITS, TARIFS_LIVRES, REMISE_A_ZERO, RESETS, RESETS_PRECIS, CACHE, FUSEAU, nomProjet,
+    DONNEES, BASE, ici, TARIFS_ECRITS, TARIFS_LIVRES, REMISE_A_ZERO, RESETS, RESETS_PRECIS, CACHE, FUSEAU, nomProjet,
     PROMOTIONS, CREDITS_FABLE, ANTIGRAVITY,
   } = await import('./lib/config.mjs');
-  if (sansJournal && !ANTIGRAVITY.active && !opts.activerAntigravity) refuserSansJournal();
 
   const sortie = opts.sortie ?? join(DONNEES, 'donnees.json');
   const journalQuota = opts.journalQuota ?? join(homedir(), '.claude', 'sonar', 'quota-log.jsonl');
@@ -243,18 +262,16 @@ async function main(argv) {
       if (demanderAntigravity && !ANTIGRAVITY.verrouille && lireChoixPage(DONNEES) === undefined) {
         ecrireChoixPage(DONNEES, true);
       }
+      // Jugé une fois le choix fait : --antigravity ne rallume pas une source éteinte dans la page ou par la
+      // configuration, et rien ne serait lu
+      if (sansJournal && !ANTIGRAVITY.active) {
+        throw Object.assign(new Error('aucune source de journaux'), { code: 'ESANSJOURNAL' });
+      }
       const fichierReleves = choisirFichierReleves(DONNEES);
       const archive = lireArchive(fichierArchive);
       // Lue avant toute écriture : illisible, elle arrête le passage comme celle de Claude Code
       const archiveAntigravity = ANTIGRAVITY.active ? lireArchiveAntigravity(fichierArchiveAntigravity) : null;
-      // Paquet npm, premier passage : l'archive d'un clone éventuel n'est pas reprise d'elle-même
-      if (archive.nouvelle && MODE === 'paquet') {
-        console.log(`Info : nouvelle archive des compteurs créée dans ${DONNEES}. Si vous aviez un clone de `
-          + `conso-tokens, copiez son config.local.json dans ${BASE} et, si ses données étaient dans son dossier `
-          + `data/ ou donnees/ (défaut) ou à un chemin relatif (dataDir), copiez aussi ce dossier de données dans `
-          + `${DONNEES}, et son tarifs.json s'il a été mis à jour, AVANT le prochain passage, pour garder son `
-          + 'historique.');
-      }
+      if (archive.nouvelle) annoncerNouvelleArchive({ DONNEES, BASE, ici });
       const dejaArchives = archive.appels.size;
 
       const fichiers = [
@@ -316,6 +333,7 @@ async function main(argv) {
       console.error(`conso-tokens aggregate : ${e.message}`);
       process.exit(3);
     }
+    if (e?.code === 'ESANSJOURNAL') refuserSansJournal();
     throw e;
   }
 }
