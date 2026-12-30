@@ -3,7 +3,9 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { sourceLisible, vueAntigravity } from '../../plugin/dashboard/page/antigravity.js';
-import { aErreurLot, brancherHorloge, ctx, etat, suivreHeure } from '../../plugin/dashboard/page/app.js';
+import {
+  aErreurLot, brancherHorloge, ctx, etat, rechargementAPerdre, suivreHeure,
+} from '../../plugin/dashboard/page/app.js';
 import { vueClaude } from '../../plugin/dashboard/page/claude.js';
 import { LANGUES } from '../../plugin/dashboard/page/dico.js';
 import { brancherRechargement } from '../../plugin/dashboard/page/maj.js';
@@ -28,7 +30,7 @@ const regler = langue => {
   etat.langue = libelles.langue = langue;
   libelles.formats = LANGUES[langue];
 };
-before(() => { avant = { document: globalThis.document, etat: { ...etat } }; });
+before(() => { avant = { document: globalThis.document, location: globalThis.location, etat: { ...etat } }; });
 beforeEach(() => {
   serveurLocal = true;
   globalThis.document = {
@@ -40,7 +42,10 @@ beforeEach(() => {
 after(() => {
   Object.assign(etat, avant.etat);
   regler(avant.etat.langue);
-  globalThis.document = avant.document;
+  for (const nom of ['document', 'location']) {
+    if (avant[nom] === undefined) delete globalThis[nom];
+    else globalThis[nom] = avant[nom];
+  }
 });
 
 // Texte affiché `apres` ms après la lecture des journaux de Claude Code ; null : rien d'affiché
@@ -183,8 +188,10 @@ test('horloge : l\'âge suit chaque minute, et tout de suite au retour sur l\'on
 });
 
 // dashboard.html ouvert en fichier : `date` est celle du fichier voisin (null : fichier absent)
-function ouvrirEnFichier({ autonome = true } = {}) {
-  const lien = new Noeud('a'), tete = new Noeud('head'), ecouteurs = {}, vu = { recharges: 0, demandes: [] };
+function ouvrirEnFichier({ autonome = true, protocol = 'file:' } = {}) {
+  const lien = new Noeud('a'), tete = new Noeud('head'), ecouteurs = {};
+  const vu = { recharges: 0, demandes: [], aPerdre: false };
+  globalThis.location = { protocol };
   lien.hidden = true;
   let date = null;
   Object.assign(globalThis.document, {
@@ -204,7 +211,7 @@ function ouvrirEnFichier({ autonome = true } = {}) {
   });
   const ajouter = globalThis.addEventListener;
   globalThis.addEventListener = (type, f) => { ecouteurs[type] = f; };
-  try { brancherRechargement({ etat, recharger: () => { vu.recharges++; } }); }
+  try { brancherRechargement({ etat, aPerdre: () => vu.aPerdre, recharger: () => { vu.recharges++; } }); }
   finally { globalThis.addEventListener = ajouter; }
   const revenir = (dateFichier, visibilityState = 'visible', evenement = 'visibilitychange') => {
     date = dateFichier;
@@ -218,7 +225,6 @@ function ouvrirEnFichier({ autonome = true } = {}) {
 test('page en fichier : au retour sur l\'onglet, se recharge seulement si le fichier voisin est plus récent', () => {
   serveurLocal = false;
   etat.brutes = { reglages: reglages(LU_CLAUDE) };
-  etat.filtreSessions = { texte: '', projet: '', modele: '' };
   const { lien, tete, vu, revenir } = ouvrirEnFichier();
   try {
     assert.equal(lien.hidden, false);
@@ -230,10 +236,9 @@ test('page en fichier : au retour sur l\'onglet, se recharge seulement si le fic
     assert.equal(revenir('n\'importe quoi'), 0);
     globalThis.consoDateDonnees = undefined;
     assert.equal(revenir(null), 0, 'fichier voisin absent');
-    // Un filtre de sessions serait perdu
-    etat.filtreSessions.texte = 'projet';
-    assert.equal(revenir('2026-12-22T13:09:00.000Z'), 0);
-    etat.filtreSessions.texte = '';
+    vu.aPerdre = true;
+    assert.equal(revenir('2026-12-22T13:09:00.000Z'), 0, 'un filtre ou un tri serait perdu');
+    vu.aPerdre = false;
     assert.equal(revenir('2026-12-22T13:09:00.000Z'), 1);
     // Fenêtre restée visible à côté de l'appli : seul le focus change
     assert.equal(revenir('2026-12-22T13:09:00.000Z', 'visible', 'focus'), 2);
@@ -247,10 +252,96 @@ test('page en fichier : au retour sur l\'onglet, se recharge seulement si le fic
   }
 });
 
+test('page en fichier : visible sans avoir le focus, elle vérifie chaque minute ; pas pendant qu\'on s\'en sert', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.parse(LU_CLAUDE) });
+  serveurLocal = false;
+  etat.brutes = { reglages: reglages(LU_CLAUDE) };
+  const { ecouteurs, vu, revenir } = ouvrirEnFichier();
+  const minute = (visibilityState, focus) => {
+    Object.assign(globalThis.document, { visibilityState, hasFocus: () => focus });
+    t.mock.timers.tick(MINUTE);
+    return [vu.demandes.length, vu.recharges];
+  };
+  try {
+    revenir(LU_CLAUDE);
+    assert.deepEqual(minute('visible', false), [2, 0], 'rien de neuf');
+    revenir('2026-12-22T13:09:00.000Z', 'hidden');
+    assert.deepEqual(minute('hidden', false), [2, 0], 'onglet caché');
+    assert.deepEqual(minute('visible', true), [2, 0], 'page en cours d\'usage');
+    assert.deepEqual(minute('visible', false), [3, 1]);
+    // Molette, souris et clavier ne donnent pas le focus : la page attend une minute entière sans geste
+    for (const geste of ['wheel', 'pointermove', 'keydown']) {
+      const [demandes, recharges] = [vu.demandes.length, vu.recharges];
+      t.mock.timers.tick(MINUTE / 2);
+      ecouteurs[geste]();
+      t.mock.timers.tick(MINUTE / 2);
+      assert.deepEqual([vu.demandes.length, vu.recharges], [demandes, recharges], geste);
+      assert.deepEqual(minute('visible', false), [demandes + 1, recharges + 1], `${geste}, minute sans geste`);
+    }
+    vu.aPerdre = true;
+    assert.deepEqual(minute('visible', false), [7, 4], 'un filtre ou un tri serait perdu');
+  } finally {
+    delete globalThis.consoDateDonnees;
+  }
+});
+
+test('rechargement seul : attend si un filtre, un tri, des dates, un texte ou l\'outil affiché seraient perdus', () => {
+  const brutes = lesDeux();
+  for (const nom of ['jours', 'jours_antigravity']) brutes[nom] = ok([{ jour: '2026-12-22' }]);
+  const outils = ['claude', 'antigravity'].map(id => ({ id, coche: true }));
+  const panneau = { hidden: true };
+  let selection = '', memorise = null;
+  const remplaces = ['getSelection', 'localStorage'].map(nom => [
+    nom, Object.getOwnPropertyDescriptor(globalThis, nom),
+  ]);
+  const remplacer = (nom, value) => Object.defineProperty(globalThis, nom, { configurable: true, value });
+  remplacer('getSelection', () => ({ toString: () => selection }));
+  remplacer('localStorage', { getItem: cle => (cle === 'cc-source' ? memorise : null) });
+  globalThis.document.querySelector = s => (s === '[data-dates-panneau]' ? panneau : null);
+  const defaut = {
+    brutes, outils, ouverture: 'dernier', source: 'claude', unite: 'usd',
+    filtreSessions: { texte: '', projet: '', modele: '' },
+    tri: { champ: 'cout', sens: -1 }, triPlafond: { champ: 'semaine', sens: -1 },
+  };
+  const perdu = (modif = {}) => { Object.assign(etat, defaut, modif); return rechargementAPerdre(); };
+  try {
+    assert.equal(perdu(), false, 'aucun choix : la page rouvrirait le même outil');
+    assert.equal(perdu({ source: 'antigravity' }), true, 'choix refusé par le navigateur : l\'outil changerait');
+    memorise = 'antigravity';
+    assert.equal(perdu({ source: 'antigravity' }), false, 'dernier outil affiché : mémorisé');
+    assert.equal(perdu({ source: 'antigravity', ouverture: 'premier' }), true, 'la page rouvrirait Claude Code');
+    assert.equal(perdu({ ouverture: 'premier' }), false);
+    memorise = 'claude';
+    assert.equal(perdu({ filtreSessions: { texte: 'blog', projet: '', modele: '' } }), true);
+    assert.equal(perdu({ filtreSessions: { texte: '', projet: 'site', modele: '' } }), true);
+    assert.equal(perdu({ tri: { champ: 'cout', sens: 1 } }), true);
+    assert.equal(perdu({ tri: { champ: 'debut', sens: -1 } }), true);
+    assert.equal(perdu({ unite: 'jetons', tri: { champ: 'totalJetons', sens: -1 } }), false, 'tri de départ');
+    const triPlafond = { champ: 'consomme', sens: -1 };
+    assert.equal(perdu({ triPlafond }), true);
+    memorise = 'antigravity';
+    assert.equal(perdu({ triPlafond, source: 'antigravity' }), false, 'tableau absent de la vue Antigravity');
+    memorise = 'claude';
+    panneau.hidden = false;
+    assert.equal(perdu(), true, 'plage de dates en cours de saisie');
+    panneau.hidden = true;
+    selection = 'copier';
+    assert.equal(perdu(), true, 'texte sélectionné');
+  } finally {
+    for (const [nom, avantTest] of remplaces) {
+      if (avantTest) Object.defineProperty(globalThis, nom, avantTest);
+      else delete globalThis[nom];
+    }
+  }
+});
+
 test('page servie (serveur local ou hébergement) : ni lien Recharger, ni rechargement', () => {
-  for (const [local, autonome] of [[true, true], [true, false], [false, false]]) {
+  // Le dernier cas : dashboard.html copié tel quel sur un site
+  for (const [local, autonome, protocol] of [
+    [true, false, 'http:'], [false, false, 'https:'], [false, false, 'file:'], [false, true, 'https:'],
+  ]) {
     serveurLocal = local;
-    const { lien, ecouteurs } = ouvrirEnFichier({ autonome });
+    const { lien, ecouteurs } = ouvrirEnFichier({ autonome, protocol });
     assert.equal(lien.hidden, true);
     assert.deepEqual(ecouteurs, {});
   }

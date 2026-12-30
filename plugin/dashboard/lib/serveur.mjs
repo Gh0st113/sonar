@@ -170,13 +170,18 @@ export function lireOptionsServeur(argv) {
   return { port, sansOuvrir: noOpen || sansOuvrir, aide, delaiMajS, demo };
 }
 
+// Patience si sonar fait au même moment sa mise à jour en arrière-plan (environ 2 s). Au plus la moitié du délai de
+// l'étape : le reste sert au calcul, et la réponse est « déjà en cours » plutôt que « délai dépassé »
+const ATTENTE_VERROU_MS = 4000;
+
 function lancerScript(cheminScript, { delaiMs = DELAI_MAJ_MS, signal, env, args = [] } = {}) {
   return new Promise(resolveProm => {
     if (signal?.aborted) return resolveProm({ code: 1, stdout: '', stderr: 'Arrêt du serveur', expire: false });
     // windowsHide : lancé sans console, le serveur en ouvrirait une par script sous Windows
-    const opts = { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true };
-    if (env) opts.env = env;
-    const fils = spawn(process.execPath, [cheminScript, ...args], opts);
+    const fils = spawn(process.execPath, [cheminScript, ...args], {
+      stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+      env: { CONSO_TOKENS_ATTENTE_MS: String(Math.min(ATTENTE_VERROU_MS, delaiMs / 2)), ...(env ?? process.env) },
+    });
     const outChunks = [];
     const errChunks = [];
     let outTaille = 0;

@@ -76,11 +76,12 @@ d'accès. Tout reste sur votre ordinateur.
   navigateur par défaut (`rundll32`, `open` ou `xdg-open`), sans aucune requête réseau.
 - **Pendant 7 jours après l'ouverture du tableau de bord**, depuis l'une ou l'autre appli : à la fin d'une réponse, Sonar
   relance le même script en arrière-plan (`update --sonar --auto`), au plus toutes les 3 minutes, sans ouvrir le
-  navigateur : mêmes lectures, mêmes fichiers, aucune requête réseau. Quand vous revenez sur la page, elle lit la
-  date dans `dashboard-date.js`, à côté d'elle, et se recharge si les chiffres sont plus récents. Dans le même dossier,
-  `sonar-refresh.json` garde l'heure de la dernière ouverture et du dernier calcul, ainsi que les dossiers et
-  emplacements de journaux donnés par chaque appli. Sans ouverture depuis 7 jours, le script démarre, voit qu'il n'a
-  rien à faire et s'arrête : il ne lit aucun transcript et ne met rien à jour.
+  navigateur : mêmes lectures, mêmes fichiers, aucune requête réseau. Quand vous revenez sur la page, et chaque
+  minute quand elle est visible sans être utilisée, elle lit la date dans `dashboard-date.js`, à côté d'elle, et se
+  recharge si les chiffres sont plus récents. Dans le même dossier, `sonar-refresh.json` garde l'heure de la dernière
+  ouverture et du dernier calcul, ainsi que les dossiers et emplacements de journaux donnés par chaque appli. Après
+  7 jours sans ouverture, le script démarre, voit qu'il n'a rien à faire et s'arrête : il ne lit aucun transcript et ne
+  met rien à jour. Tant que `~/.conso-tokens` n'existe pas, le script n'est même pas lancé.
 
 Sans `cache` dans l'option `segments`, ni le transcript de session ni la fiche ne sont lus à l'ouverture (seuls les calculs du tableau de bord décrits ci-dessus parcourent les transcripts).
 

@@ -236,8 +236,9 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 ### Refresh button
 - **Need**: Re-read logs and reload tables from the local page without a terminal.
 - **Rule**: Shown only with `<meta name="conso-local-api" content="1">`. `POST /api/update` checks `Host`, `Origin`,
-  `Sec-Fetch-Site`, `Content-Type`, returns `409` when busy, enforces `updateTimeoutSeconds` (`5`–`3600` s, default
-  `120`), and shows duration and `CONTRÔLES`.
+  `Sec-Fetch-Site`, `Content-Type`, returns `409` when busy (at once for a second request, after up to 4 s for
+  a lock held by another process), enforces `updateTimeoutSeconds` (`5`–`3600` s, default `120`), and shows duration and
+  `CONTRÔLES`.
 - **How to check**: `test/dashboard/lib/serveur.test.mjs` (header checks, `409` busy, timeout priority).
 - **Code**: `plugin/dashboard/lib/serveur.mjs`, `plugin/dashboard/page/maj.js`.
 
@@ -340,15 +341,19 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Need**: Keep the open `dashboard.html` current without a server, a command or a click.
 - **Rule**: After an answer, sonar starts `cli.mjs update --sonar --auto`. It runs only if sonar opened the dashboard in
   the last 7 days (`--auto` is not an opening) and the last run is at least 3 minutes old; else it updates nothing. Exit
-  code `3` means "ask again later" (too soon, or data locked). A click waits up to 60 s for the lock. On return to the
-  tab or window, the page reads `dashboard-date.js` and reloads if it is newer. The Reload link always reloads.
+  code `3` means "ask again later" (too soon, or data locked). No process starts while `~/.conso-tokens` does not exist
+  (unless `CONSO_TOKENS_DIR` is set), and a successful click cancels the refresh that was due. A click, or
+  `conso-tokens update` by hand, waits up to 60 s for the lock. On return to the tab or window, and every minute while
+  visible without the focus nor a gesture (wheel, pointer, key) in the last minute, the page reads `dashboard-date.js`
+  and reloads if it is newer. The Reload link always reloads; over HTTP, neither is active.
 - **Settings**: `sonar-refresh.json` (data folder) keeps `openedAt`, `lastRunAt` and the paths given by each app, so that
   one app never drops the readings of the other. Deleting it stops the refresh until the next opening.
-- **Not covered**: `--auto` never turns the Antigravity reading on: that takes an opening. With a folder, model or
-  search filter on, the page does not reload by itself (the filter would be lost). In Antigravity, the last answer can
-  be missing until the next one. Safari, macOS and Linux were not tried.
+- **Not covered**: `--auto` never turns the Antigravity reading on: that takes an opening. The page does not
+  reload by itself when that would lose a filter, a sort, dates being entered, selected text or the tool on display. In
+  Antigravity, the last answer can be missing until the next one. Safari, macOS and Linux were not tried.
 - **How to check**: `test/dashboard/cli.test.mjs` (delays, paths, lock), `test/dashboard/age-page.test.mjs` (reload),
-  `test/claude/sonar.test.tsx` and `test/sonar/hook.test.mjs` (start after an answer).
+  `test/claude/sonar.test.tsx`, `test/sonar/hook.test.mjs` and `test/sonar/agy-dashboard.test.mjs` (start after an
+  answer, no process without the data folder).
 - **Code**: `plugin/dashboard/cli.mjs`, `plugin/dashboard/page/maj.js`, `plugin/claude/dashboard.ts`,
   `plugin/antigravity/lib/dashboard.mjs`.
 

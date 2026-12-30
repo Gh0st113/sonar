@@ -1403,6 +1403,69 @@ test('/sonar dashboard: nvm fallback (>=22), CLAUDE_CONFIG_DIR + --antigravity f
   ])
 })
 
+test('dashboard refresh: no process while never opened; a click includes the last answer, so nothing runs after it', FR, async ($, on) => {
+  const runs: string[] = []
+  let exitCode = 3
+  let clickCode = 1
+  let folder = false
+  const clock = mockEngine(on, {
+    git: 'no-repo',
+    onProcess: (argv) => {
+      if (argv[0] === 'open' || argv[0] === 'xdg-open') return { exitCode: 0, stdout: '', stderr: '' }
+      if (argv[0] !== 'node') return undefined
+      if (argv[1] === '--version') runs.push('probe')
+      else runs.push(argv.includes('--auto') ? 'auto' : 'click')
+      if (argv[1] === '--version') return { exitCode: 0, stdout: 'v22.11.0\n', stderr: '' }
+      return {
+        exitCode: argv.includes('--auto') ? exitCode : clickCode,
+        stdout: 'dashboard -> /Users/alice/.conso-tokens/data/dashboard.html\n',
+        stderr: '',
+      }
+    },
+  })
+  on('env.get', (_, e) => ({ value: ({ CLAUDE_PLUGIN_ROOT: '/plugins/sonar', HOME: '/Users/alice' } as Record<string, string>)[e.name] }))
+  on('fs.exists', (_, e) => ({ value: folder && enginePath(e.path) === '/Users/alice/.conso-tokens' }))
+  await startSession($)
+  const answer = async () => {
+    await $.turn.complete({ turnId: 't', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+    await clock.advance(1_000)
+  }
+
+  await answer()
+  await clock.advance(600_000)
+  expect(runs).toEqual([])
+
+  const since = () => runs.splice(0).filter(r => r !== 'probe')
+  // Asked again later (code 3), then a click fails: the pending refresh still runs, 3 minutes after the click.
+  folder = true
+  await answer()
+  expect(since()).toEqual(['auto'])
+  await runSonar($, 'dashboard')
+  exitCode = 0
+  await clock.advance(120_000)
+  expect(since()).toEqual(['click'])
+  await clock.advance(120_000)
+  expect(since()).toEqual(['auto'])
+
+  // Same with a click that works: the pending refresh is dropped.
+  await clock.advance(180_000)
+  exitCode = 3
+  await answer()
+  expect(since()).toEqual(['auto'])
+  clickCode = 0
+  await runSonar($, 'dashboard')
+  await clock.advance(600_000)
+  expect(since()).toEqual(['click'])
+
+  // An answer right after a click waits for the 3 minutes too.
+  exitCode = 0
+  await runSonar($, 'dashboard')
+  await answer()
+  expect(since()).toEqual(['click'])
+  await clock.advance(240_000)
+  expect(since()).toEqual(['auto'])
+})
+
 test('dashboard refresh: after an answer, at most every 3 minutes, and caught up by the timer; browser never opened', FR, async ($, on) => {
   const updates: string[][] = []
   let probes = 0

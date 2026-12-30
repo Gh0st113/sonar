@@ -230,9 +230,16 @@ async function runOpenDashboard($: EngineInterface): Promise<DashboardResult> {
     if (hasGemini) args.push('--antigravity')
   }
 
+  // This run includes the answers given so far: no background refresh for them, unless it fails.
+  const wasPending = autoPending
+  autoPending = false
+  nextAutoAt = (await $.clock.now()) + AUTO_INTERVAL_MS
   // Started once: a failure or a timeout is never retried with another Node.js.
   const res = await orUndefined(() => $.process.run([node, ...args], { timeoutMs: UPDATE_TIMEOUT_MS }))
-  if (!res || res.exitCode !== 0) return { ok: false }
+  if (!res || res.exitCode !== 0) {
+    autoPending ||= wasPending
+    return { ok: false }
+  }
 
   const consoDir = await orUndefined(() => $.env.get('CONSO_TOKENS_DIR'))
   const htmlPath = parseDashboardPath(res.stdout, home, consoDir, isWin ? '\\' : '/')
@@ -274,7 +281,11 @@ export async function refreshDashboard($: EngineInterface, answered = false): Pr
   autoPending = false
   const cliPath = await resolveDashboardCli($)
   if (!cliPath) return
-  autoNode ??= await findNode($, await homeFolder($), await detectWindows($, cliPath))
+  const home = await homeFolder($)
+  // No data folder: the dashboard was never opened, no process to start.
+  if (home && !(await orUndefined(() => $.env.get('CONSO_TOKENS_DIR')))
+    && (await orUndefined(() => $.fs.exists(`${home.replace(/[\\/]+$/, '')}/.conso-tokens`))) === false) return
+  autoNode ??= await findNode($, home, await detectWindows($, cliPath))
   if (!autoNode) return
   const args = [cliPath, 'update', '--sonar', '--auto']
   const res = await orUndefined(() => $.process.run([autoNode!, ...args], { timeoutMs: UPDATE_TIMEOUT_MS }))

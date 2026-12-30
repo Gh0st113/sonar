@@ -64,10 +64,12 @@ stays on your computer.
   `dashboard.html` in your default browser (`rundll32`, `open` or `xdg-open`). It makes no network request.
 - **For 7 days after you open the dashboard**, from either app: when an answer ends, Sonar runs the same script again in
   the background (`update --sonar --auto`), at most every 3 minutes, without opening the browser: same reads, same files,
-  no network request. The page reads the date in `dashboard-date.js`, beside it, when you come back to it, and
-  reloads if the figures are newer. `sonar-refresh.json`, in the same folder, keeps the time of the last opening and of
-  the last run, and the folders and log locations given by each app. Without an opening in the last 7 days, the script
-  starts, sees that there is nothing to do and stops: it reads no transcript and updates nothing.
+  no network request. The page reads the date in `dashboard-date.js`, beside it, when you come back to it, and every
+  minute while it is visible without being in use, then reloads if the figures are newer. `sonar-refresh.json`, in the
+  same folder, keeps the time of the last opening and of the last run, and the folders and log locations given by each
+  app. After 7 days without an opening, the script starts, sees that there is nothing to do and stops: it reads no
+  transcript and updates nothing. While `~/.conso-tokens` does not exist, the script
+  is not even started.
 
 Without `cache` in the `segments` option, neither the session transcript nor the record is read at session startup (only the dashboard runs described above read transcripts).
 

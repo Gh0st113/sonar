@@ -833,7 +833,7 @@ test('page/donnees.js (#104) : plage personnalisée AAAA-MM-JJ..AAAA-MM-JJ, vali
   assert.deepEqual(momentsDansPeriode(tables.pentes, plageJour, 'fin').map(p => p.plafond), [175]);
 });
 
-test('POST /api/update + verrou CLI actif : renvoie 409 occupe sans deadlock', async () => {
+test('POST /api/update + verrou CLI actif : attend, puis renvoie 409 occupe sans deadlock', async () => {
   const base = mkdtempSync(join(tmpdir(), 'conso-srv-lock-'));
   const ancienEnv = {
     HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CONSO_TOKENS_DIR: process.env.CONSO_TOKENS_DIR,
@@ -867,7 +867,7 @@ test('POST /api/update + verrou CLI actif : renvoie 409 occupe sans deadlock', a
       pid: bloqueur.pid, creeLe: new Date().toISOString(), jeton: 'cli-en-cours',
     }));
     const { port } = await srv.demarrer();
-    const r = await requete({
+    const actualiser = () => requete({
       port,
       method: 'POST',
       path: '/api/update',
@@ -878,11 +878,26 @@ test('POST /api/update + verrou CLI actif : renvoie 409 occupe sans deadlock', a
       },
       body: '{}',
     });
+    const debut = Date.now();
+    const r = await actualiser();
     assert.equal(r.statut, 409);
+    assert.ok(Date.now() - debut >= 4000, 'attend 4 s avant de renoncer');
     const corps = JSON.parse(r.texte);
     assert.equal(corps.ok, false);
     assert.equal(corps.erreur, 'occupe');
     assert.match(corps.message, /déjà en cours/);
+
+    // Mise à jour en arrière-plan de sonar, finie pendant l'attente : le clic aboutit
+    const reponse = actualiser();
+    setTimeout(() => rmSync(join(donneesDir, NOM_VERROU)), 700);
+    assert.equal((await reponse).statut, 200);
+
+    // Délai court : l'attente en prend la moitié, sinon « délai dépassé » (500) remplacerait « déjà en cours »
+    writeFileSync(join(donneesDir, NOM_VERROU), JSON.stringify({
+      pid: bloqueur.pid, creeLe: new Date().toISOString(), jeton: 'cli-en-cours',
+    }));
+    const court = await executerMajParDefaut(codeDir, { delaiMs: 2000 });
+    assert.equal(court.erreur, 'occupe', court.message);
   } finally {
     bloqueur.kill();
     await srv.arreter();

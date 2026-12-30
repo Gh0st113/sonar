@@ -275,12 +275,12 @@ test('update --sonar : chaque appli garde les chemins de l\'autre, et --auto les
   }
 });
 
-test('update --sonar : verrou pris, --auto abandonne sans rien dire et l\'ouverture attend', async () => {
+test('update : verrou pris, --auto abandonne en silence ; ouverture et commande à la main attendent', async () => {
   const m = maisonSonar();
   try {
     assert.equal(m.maj().status, 0);
     m.reglerSuivi({ lastRunAt: 0 });
-    const liberer = acquerirVerrou(m.donnees);
+    let liberer = acquerirVerrou(m.donnees);
     const auto = m.maj(['--auto']);
     assert.deepEqual([auto.status, auto.stdout, auto.stderr], [3, '', '']);
     assert.equal(m.lireSuivi().lastRunAt, 0, 'à redemander : le calcul n\'a pas eu lieu');
@@ -290,14 +290,20 @@ test('update --sonar : verrou pris, --auto abandonne sans rien dire et l\'ouvert
     assert.equal(m.maj(['--auto']).status, 0);
     m.reglerSuivi({ openedAt });
 
-    const enfant = spawn(process.execPath, [CLI, 'update', '--sonar'], {
-      env: { ...process.env, HOME: m.maison, USERPROFILE: m.maison, CONSO_TOKENS_DIR: '' }, stdio: 'ignore',
-    });
-    const fin = once(enfant, 'exit');
-    await pause(700);
-    assert.equal(enfant.exitCode, null, 'attend le verrou');
+    // Sans --sonar, un clone garderait ses données dans son dossier : celui d'essai est donné
+    for (const [options, dossier] of [[['--sonar'], ''], [[], join(m.maison, '.conso-tokens')]]) {
+      const enfant = spawn(process.execPath, [CLI, 'update', ...options], {
+        env: { ...process.env, HOME: m.maison, USERPROFILE: m.maison, CONSO_TOKENS_DIR: dossier }, stdio: 'ignore',
+      });
+      const fin = once(enfant, 'exit');
+      // Deux processus Node démarrent l'un après l'autre avant de demander le verrou
+      await pause(1500);
+      assert.equal(enfant.exitCode, null, `update ${options} : attend le verrou`);
+      liberer();
+      assert.deepEqual(await fin, [0, null]);
+      liberer = acquerirVerrou(m.donnees);
+    }
     liberer();
-    assert.deepEqual(await fin, [0, null]);
   } finally {
     rmSync(m.base, { recursive: true, force: true });
   }
