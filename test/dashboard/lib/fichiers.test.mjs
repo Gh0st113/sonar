@@ -2,9 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync,
+  chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, utimesSync,
+  writeFileSync,
 } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -105,5 +106,93 @@ test('liberer : un ancien détenteur ne supprime pas le verrou repris par un aut
     assert.equal(existsSync(cheminVerrou), true);
   } finally {
     rmSync(dossier, { recursive: true, force: true });
+  }
+});
+
+test('liberer : renomme le verrou pour permettre une réacquisition immédiate même si un lecteur est ouvert', () => {
+  const dossier = mkdtempSync(join(tmpdir(), 'conso-fin-'));
+  try {
+    const cheminVerrou = join(dossier, NOM_VERROU);
+    const lib1 = acquerirVerrou(dossier);
+    let lib2;
+    const fd = openSync(cheminVerrou, 'r');
+    try {
+      lib1();
+      lib2 = acquerirVerrou(dossier);
+    } finally {
+      closeSync(fd);
+    }
+    lib2();
+    assert.deepEqual(readdirSync(dossier), []);
+  } finally {
+    rmSync(dossier, { recursive: true, force: true });
+  }
+});
+
+test('avecVerrou : rejette immédiatement en EISDIR si .agreger.lock est un sous-dossier', async () => {
+  const dossier = mkdtempSync(join(tmpdir(), 'conso-eisdir-'));
+  try {
+    mkdirSync(join(dossier, NOM_VERROU));
+    const debut = Date.now();
+    await assert.rejects(
+      avecVerrou(dossier, () => 'jamais', { attenteMs: 5_000 }),
+      err => err.code === 'EISDIR',
+    );
+    assert.ok(Date.now() - debut < 1000);
+  } finally {
+    rmSync(dossier, { recursive: true, force: true });
+  }
+});
+
+test('avecVerrou : rejette immédiatement en EACCES sur dossier POSIX non inscriptible', {
+  skip: process.platform === 'win32' || process.getuid?.() === 0,
+}, async () => {
+  const base = mkdtempSync(join(tmpdir(), 'conso-ro-posix-'));
+  const dir = join(base, 'ro');
+  mkdirSync(dir);
+  chmodSync(dir, 0o555);
+  try {
+    const debut = Date.now();
+    await assert.rejects(
+      avecVerrou(dir, () => 'jamais', { attenteMs: 5_000 }),
+      err => err.code === 'EACCES',
+    );
+    assert.ok(Date.now() - debut < 1000);
+  } finally {
+    chmodSync(dir, 0o700);
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('avecVerrou : rejette immédiatement en EPERM/EACCES sur dossier Windows non inscriptible', {
+  skip: process.platform !== 'win32',
+}, async t => {
+  const base = mkdtempSync(join(tmpdir(), 'conso-ro-win-'));
+  const dir = join(base, 'ro');
+  mkdirSync(dir);
+  try {
+    execFileSync('icacls', [dir, '/deny', '*S-1-1-0:(WD,AD)'], { stdio: 'ignore' });
+    const temoin = join(dir, 'temoin.tmp');
+    let ecritureRefusee = false;
+    try {
+      writeFileSync(temoin, 'x');
+    } catch {
+      ecritureRefusee = true;
+    }
+    if (!ecritureRefusee) {
+      t.skip('ACL icacls sans effet sur ce système de fichiers');
+      return;
+    }
+    const debut = Date.now();
+    await assert.rejects(
+      avecVerrou(dir, () => 'jamais', { attenteMs: 5_000 }),
+      err => err.code === 'EPERM' || err.code === 'EACCES',
+    );
+    assert.ok(Date.now() - debut < 1000);
+  } finally {
+    try {
+      execFileSync('icacls', [dir, '/reset'], { stdio: 'ignore' });
+    } catch { /* nettoyage au mieux */ }
+    rmSync(base, { recursive: true, force: true });
   }
 });

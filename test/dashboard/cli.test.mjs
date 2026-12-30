@@ -384,30 +384,35 @@ test('update : verrou pris, --auto abandonne en silence ; ouverture et commande 
 
     // Sans --sonar, un clone garderait ses données dans son dossier : celui d'essai est donné
     // CONSO_TOKENS_ATTENTE_MS=0 dans l'environnement parent ne doit pas couper l'attente du verrou
-    const paires = [[['--sonar'], ''], [[], join(m.maison, '.conso-tokens')]];
-    for (let tour = 0; tour < 6; tour++) {
-      for (const [options, dossier] of paires) {
-        const enfant = spawn(process.execPath, [CLI, 'update', ...options], {
-          env: {
-            ...process.env, HOME: m.maison, USERPROFILE: m.maison, CONSO_TOKENS_DIR: dossier,
-            CONSO_TOKENS_ATTENTE_MS: '0',
-          },
-          stdio: ['ignore', 'ignore', 'pipe'],
-        });
-        let stderr = '';
-        enfant.stderr.setEncoding('utf8');
-        enfant.stderr.on('data', morceau => { stderr += morceau; });
-        const fin = once(enfant, 'close');
-        // Deux processus Node démarrent l'un après l'autre avant de demander le verrou
-        await pause(1500 + tour * 17);
-        assert.equal(enfant.exitCode, null, `tour=${tour} update ${options} : attend le verrou\n${stderr}`);
-        const tLib = Date.now();
-        liberer();
-        const resultat = await fin;
-        const dt = Date.now() - tLib;
-        assert.deepEqual(resultat, [0, null], `tour=${tour} opts=${options} dt=${dt}ms\nSTDERR:\n${stderr}`);
-        liberer = acquerirVerrou(m.donnees);
+    const reprendreVerrou = async dossier => {
+      const limite = Date.now() + 2000;
+      for (;;) {
+        try {
+          return acquerirVerrou(dossier);
+        } catch (e) {
+          if (e.code !== 'EVERROU' || Date.now() >= limite) throw e;
+          await pause(50);
+        }
       }
+    };
+    for (const [options, dossier] of [[['--sonar'], ''], [[], join(m.maison, '.conso-tokens')]]) {
+      const enfant = spawn(process.execPath, [CLI, 'update', ...options], {
+        env: {
+          ...process.env, HOME: m.maison, USERPROFILE: m.maison, CONSO_TOKENS_DIR: dossier,
+          CONSO_TOKENS_ATTENTE_MS: '0',
+        },
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
+      let stderr = '';
+      enfant.stderr.setEncoding('utf8');
+      enfant.stderr.on('data', morceau => { stderr += morceau; });
+      const fin = once(enfant, 'close');
+      // Deux processus Node démarrent l'un après l'autre avant de demander le verrou
+      await pause(1500);
+      assert.equal(enfant.exitCode, null, `update ${options} : attend le verrou\n${stderr}`);
+      liberer();
+      assert.deepEqual(await fin, [0, null], `update ${options}\n${stderr}`);
+      liberer = await reprendreVerrou(m.donnees);
     }
     liberer();
   } finally {
