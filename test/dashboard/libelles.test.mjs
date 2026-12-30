@@ -166,7 +166,7 @@ function manquants(langues, phrases, dico) {
     for (const f of ['nom', 'locale', 'decimal', 'sep']) {
       if (typeof fmt[f] !== 'string') probs.push(`${code} : ${f} absent de LANGUES`);
     }
-    for (const f of ['monnaie', 'heureInfo', 'heureUTC', 'plagePhrase']) {
+    for (const f of ['monnaie', 'heureInfo', 'heureUTC', 'plagePhrase', 'ordinal']) {
       if (typeof fmt[f] !== 'function') probs.push(`${code} : ${f} absent de LANGUES`);
     }
     for (const k of ref) if (p[k] === undefined) probs.push(`${code} : phrase « ${k} »`);
@@ -339,6 +339,33 @@ test('complétude : une sous-clé manquante d\'une table de PHRASES (ex. causes.
   delete sansPause.causes.pause;
   const probs = manquants({ en: LANGUES.en }, { fr: PHRASES.fr, en: sansPause }, DICO);
   assert.ok(probs.includes('en : causes.pause'), probs.slice(0, 3).join(' | '));
+});
+
+test('complétude : une fonction manquante de LANGUES (ex. ordinal) est signalée', () => {
+  const sansOrdinal = { ...LANGUES.en };
+  delete sansOrdinal.ordinal;
+  const probs = manquants({ en: sansOrdinal }, { fr: PHRASES.fr, en: PHRASES.en }, DICO);
+  assert.ok(probs.includes('en : ordinal absent de LANGUES'), probs.slice(0, 3).join(' | '));
+});
+
+test('documentation : l\'exemple LANGUES des deux README contient chaque clé requise', () => {
+  const attendues = Object.keys(LANGUES.en);
+  const readmes = [
+    ['plugin/dashboard/README.md', '../../plugin/dashboard/README.md'],
+    ['docs/dashboard/README.fr.md', '../../docs/dashboard/README.fr.md'],
+  ];
+  for (const [nom, chemin] of readmes) {
+    const texte = readFileSync(new URL(chemin, import.meta.url), 'utf8');
+    const bloc = texte.match(/```js\r?\n\s*zh:\s*\{([\s\S]*?)\r?\n\s*\}\r?\n\s*```/)?.[1];
+    assert.ok(bloc, `${nom} : exemple zh de LANGUES introuvable`);
+    for (const cle of attendues) {
+      assert.match(
+        bloc,
+        new RegExp(`(?:^|[,\\s])${cle}\\s*:`),
+        `${nom} : clé « ${cle} » absente de l'exemple LANGUES`,
+      );
+    }
+  }
 });
 
 test('défaut : la langue de repli est une langue de LANGUES', () => {

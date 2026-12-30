@@ -59,6 +59,8 @@ All notable changes to `conso-tokens` are listed here. The format follows
   excluding literal `'undefined'`) are now skipped and counted as unreadable (`illisibles`) instead of colliding under
   key `'undefined'` (`'undefined:advisor:<n>'`), and any legacy `'undefined'` keys in an existing archive are purged
   automatically (#210).
+- Documentation: both READMEs now note that Sonar's quota log is off by default (`quotaLog: true` in Claude,
+  `/sonar log on` in Antigravity) and include `ordinal` in the `LANGUES` example (#212).
 
 ## [0.15.0] - 2026-12-26
 
