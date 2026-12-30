@@ -232,6 +232,10 @@ archivées comprises, sans réécrire l'archive. Pour partager des captures d'é
 le menu Réglages remplace chaque nom de dossier par un libellé déterministe (`Dossier 1`, `Dossier 2`…) dans les
 graphiques, le tableau des sessions, les filtres et les exports CSV.
 
+**Les choix faits sur la page** (période, langue, unité, thème, outils affichés…) sont gardés par le navigateur, séparément
+pour chaque adresse. La page ouverte par `/sonar dashboard` et celle de `conso-tokens serve` ont donc chacune les leurs : si
+leurs chiffres diffèrent, comparez d'abord la période choisie.
+
 </details>
 
 <details>

@@ -230,6 +230,10 @@ archived answers included, without rewriting the archive. For sharing screenshot
 Settings menu replaces every folder name with a deterministic label (`Folder 1`, `Folder 2`…) across charts, session
 table, filters and CSV exports.
 
+**Choices made on the page** (period, language, unit, theme, tools shown…) are kept by the browser, separately for each
+address. The page opened by `/sonar dashboard` and the one of `conso-tokens serve` therefore each have their own: if their
+figures differ, compare the selected period first.
+
 </details>
 
 <details>
