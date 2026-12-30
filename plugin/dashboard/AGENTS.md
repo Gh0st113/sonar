@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for coding agents (Claude Code through `CLAUDE.md`, Codex, Gemini, others) working in this repository.
+Guidance for coding agents (Claude Code, Codex, Gemini, others) working in this repository.
 Per-module detail: `../../docs/dashboard/ARCHITECTURE.md`; release procedure: `../../docs/dashboard/RELEASING.md`.
 
 Local dashboard of Claude Code usage: API-price cost of the logs, per plan week / day / folder / model / session, plus
