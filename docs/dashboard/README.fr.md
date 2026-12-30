@@ -24,8 +24,8 @@ Il faut [Node.js](https://nodejs.org) 22 ou plus récent.
 - **Depuis Sonar** (Claude ou Antigravity) : tapez `/sonar tableau` (ou cliquez sur **Tableau de bord** dans le panneau
   Sonar) — Sonar met à jour l'archive, génère `~/.conso-tokens/data/dashboard.html` autonome et l'ouvre dans votre
   navigateur, sans `npm` ni serveur en arrière-plan. Pendant les 7 jours qui suivent, Sonar refait le fichier après vos
-  réponses (au plus toutes les 3 minutes) et la page ouverte se recharge quand vous y revenez, ou dans la minute
-  si elle reste visible.
+  réponses (au plus toutes les 3 minutes) et la page ouverte se recharge quand vous y revenez, ou dans la minute ou les
+  deux si elle reste visible.
 - **En autonome / avec des données simulées** :
 
 ```bash
@@ -365,9 +365,11 @@ clé, toute réponse Fable compte, comme en Max. Après l'avoir modifiée, lance
 
   Ce sont deux archives distinctes. Si `dataDir` est un chemin relatif, adaptez-le au nouveau dossier. Vérifiez que la
   page montre tout votre historique avant de supprimer l'ancien dossier.
-- **Journal de sonar déplacé (Claude)** : quand `quotaLogPath` est réglé dans les options du mod Claude, seul
-  `/sonar tableau` lancé depuis Claude connaît ce chemin. Partout ailleurs (Antigravity, npm, clone), ces relevés
-  manquent, sauf si vous lancez `update` avec `--quota-log <fichier>` : les réglages de Claude Code ne sont jamais lus.
+- **Journal de sonar ou dossier Claude déplacé (Claude)** : quand `quotaLogPath` (lu par `/sonar tableau` même quand
+  l'écriture `quotaLog` est coupée) ou `CLAUDE_CONFIG_DIR` est défini dans Claude, `/sonar tableau` mémorise chaque
+  réglage défini dans `sonar-refresh.json`, afin que les ouvertures depuis Antigravity et les mises à jour en
+  arrière-plan (`--auto`) le réutilisent aussi. Hors Sonar (npm, clone), passez `--quota-log <fichier>` ou
+  `CLAUDE_CONFIG_DIR` : les réglages de Claude Code ne sont jamais lus.
 - **Journaux d'un autre PC** : `conso-tokens aggregate --logs <chemin/.claude/projects>` (répétable).
 - **Lecture incrémentale** : les fichiers `.jsonl` inchangés (même taille et date de modification) sont sautés aux
   passages suivants et `archive-appels.json` n'est réécrite qu'en cas de changement. Passez `--full` (à `update` ou

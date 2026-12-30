@@ -180,7 +180,7 @@ function lancerScript(cheminScript, { delaiMs = DELAI_MAJ_MS, signal, env, args 
     // windowsHide : lancé sans console, le serveur en ouvrirait une par script sous Windows
     const fils = spawn(process.execPath, [cheminScript, ...args], {
       stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
-      env: { CONSO_TOKENS_ATTENTE_MS: String(Math.min(ATTENTE_VERROU_MS, delaiMs / 2)), ...(env ?? process.env) },
+      env: { ...(env ?? process.env), CONSO_TOKENS_ATTENTE_MS: String(Math.min(ATTENTE_VERROU_MS, delaiMs / 2)) },
     });
     const outChunks = [];
     const errChunks = [];

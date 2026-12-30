@@ -25,6 +25,8 @@ const AUTO_LATER = 3
 
 /** In-flight dashboard generation promise, shared across concurrent triggers. */
 let activeRun: Promise<DashboardResult> | null = null
+/** Reads activeRun across awaits so TypeScript does not keep an earlier null narrowing. */
+const currentRun = (): Promise<DashboardResult> | null => activeRun
 /** True while an answer is not yet known to be in the dashboard. */
 let autoPending = false
 /** Time (ms) before which no background refresh is started. */
@@ -210,12 +212,11 @@ async function runOpenDashboard($: EngineInterface): Promise<DashboardResult> {
   const args = [cliPath, 'update', '--sonar']
 
   const claudeDir = (await orUndefined(() => $.env.get('CLAUDE_CONFIG_DIR')))?.trim().replace(/[\\/]+$/, '')
-  if (claudeDir && await orUndefined(() => $.fs.exists(`${claudeDir}/projects`))) {
-    args.push('--logs', `${claudeDir}/projects`)
-  }
+  if (claudeDir) args.push('--claude-dir', claudeDir)
 
-  if (cfg.log !== null && cfg.log.trim()) {
-    const logPath = resolveLogPath(cfg.log, needsHome(cfg.log) ? home : undefined)
+  const rawLog = (cfg.log ?? cfg.logPath).trim()
+  if (rawLog) {
+    const logPath = resolveLogPath(rawLog, needsHome(rawLog) ? home : undefined)
     if (logPath) args.push('--quota-log', logPath)
   }
 
@@ -288,8 +289,12 @@ export async function refreshDashboard($: EngineInterface, answered = false): Pr
   autoNode ??= await findNode($, home, await detectWindows($, cliPath))
   if (!autoNode) return
   const args = [cliPath, 'update', '--sonar', '--auto']
+  const claudeDir = (await orUndefined(() => $.env.get('CLAUDE_CONFIG_DIR')))?.trim().replace(/[\\/]+$/, '')
+  if (claudeDir) args.push('--claude-dir', claudeDir)
   const res = await orUndefined(() => $.process.run([autoNode!, ...args], { timeoutMs: UPDATE_TIMEOUT_MS }))
   if (res?.exitCode !== AUTO_LATER) return
+  const running = currentRun()
+  if (running && (await running).ok) return
   autoPending = true
-  nextAutoAt = now + AUTO_RETRY_MS
+  nextAutoAt = (await $.clock.now()) + AUTO_RETRY_MS
 }

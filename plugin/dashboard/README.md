@@ -24,7 +24,7 @@ You need [Node.js](https://nodejs.org) 22 or later.
 - **From Sonar** (Claude or Antigravity): type `/sonar dashboard` (or click **Dashboard** in the Sonar pane) — Sonar
   updates your archive, builds a self-contained `~/.conso-tokens/data/dashboard.html` and opens it in your browser,
   with no `npm` command and no background server. For 7 days after that, Sonar redoes the file after your answers (at
-  most every 3 minutes) and the open page reloads when you come back to it, or within a minute if it stays visible.
+  most every 3 minutes) and the open page reloads when you come back to it, or within a minute or two if it stays visible.
 - **Standalone / with simulated data**:
 
 ```bash
@@ -352,9 +352,10 @@ feeds the gauge but not the caps; `fable` and `fableReset` optional):
 
   These are two separate archives. If `dataDir` is a relative path, adapt it to the new folder. Check that the page shows
   your whole history before you delete the old folder.
-- **Sonar log moved elsewhere (Claude)**: when `quotaLogPath` is set in the options of the Claude mod, only
-  `/sonar dashboard` run from Claude knows that path. Everywhere else (Antigravity, npm, clone), those readings are
-  missing unless you run `update` with `--quota-log <file>`: the settings of Claude Code are never read.
+- **Sonar log or Claude folder moved elsewhere (Claude)**: when `quotaLogPath` (still read by `/sonar dashboard` even
+  with `quotaLog` off) or `CLAUDE_CONFIG_DIR` is set in Claude, `/sonar dashboard` remembers whichever is set in
+  `sonar-refresh.json` so Antigravity openings and background refreshes (`--auto`) reuse it too. Outside Sonar (npm,
+  clone), pass `--quota-log <file>` or `CLAUDE_CONFIG_DIR`: the settings of Claude Code are never read.
 - **Logs from another PC**: `conso-tokens aggregate --logs <path/.claude/projects>` (repeatable).
 - **Incremental reading**: unchanged `.jsonl` files (same size and modification time) are skipped on subsequent runs and
   `archive-appels.json` is only rewritten when needed. Pass `--full` (to `update` or `aggregate`) to force re-reading

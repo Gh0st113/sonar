@@ -269,17 +269,23 @@ test('page en fichier : visible sans avoir le focus, elle vérifie chaque minute
     assert.deepEqual(minute('hidden', false), [2, 0], 'onglet caché');
     assert.deepEqual(minute('visible', true), [2, 0], 'page en cours d\'usage');
     assert.deepEqual(minute('visible', false), [3, 1]);
-    // Molette, souris et clavier ne donnent pas le focus : la page attend une minute entière sans geste
+    // Molette, souris et clavier ne donnent pas le focus : la page attend 60 s entières sans geste (59 s : bloqué)
     for (const geste of ['wheel', 'pointermove', 'keydown']) {
       const [demandes, recharges] = [vu.demandes.length, vu.recharges];
-      t.mock.timers.tick(MINUTE / 2);
+      t.mock.timers.tick(1000);
       ecouteurs[geste]();
-      t.mock.timers.tick(MINUTE / 2);
-      assert.deepEqual([vu.demandes.length, vu.recharges], [demandes, recharges], geste);
+      t.mock.timers.tick(59_000);
+      assert.deepEqual([vu.demandes.length, vu.recharges], [demandes, recharges], `${geste}, bloqué à 59 s`);
       assert.deepEqual(minute('visible', false), [demandes + 1, recharges + 1], `${geste}, minute sans geste`);
+      // Geste juste sur le battement : encore bloqué à 59 s, rechargé à +1 s (60 s exactes)
+      ecouteurs[geste]();
+      t.mock.timers.tick(59_000);
+      assert.deepEqual([vu.demandes.length, vu.recharges], [demandes + 1, recharges + 1], `${geste}, 59 s pile`);
+      t.mock.timers.tick(1000);
+      assert.deepEqual([vu.demandes.length, vu.recharges], [demandes + 2, recharges + 2], `${geste}, 60 s pile`);
     }
     vu.aPerdre = true;
-    assert.deepEqual(minute('visible', false), [7, 4], 'un filtre ou un tri serait perdu');
+    assert.deepEqual(minute('visible', false), [10, 7], 'un filtre ou un tri serait perdu');
   } finally {
     delete globalThis.consoDateDonnees;
   }
@@ -294,9 +300,10 @@ test('rechargement seul : attend si un filtre, un tri, des dates, un texte ou l\
   const remplaces = ['getSelection', 'localStorage'].map(nom => [
     nom, Object.getOwnPropertyDescriptor(globalThis, nom),
   ]);
+  const stockage = { 'cc-source': null, 'cc-outils': null, 'cc-ouverture': null };
   const remplacer = (nom, value) => Object.defineProperty(globalThis, nom, { configurable: true, value });
   remplacer('getSelection', () => ({ toString: () => selection }));
-  remplacer('localStorage', { getItem: cle => (cle === 'cc-source' ? memorise : null) });
+  remplacer('localStorage', { getItem: cle => stockage[cle] ?? null });
   globalThis.document.querySelector = s => (s === '[data-dates-panneau]' ? panneau : null);
   const defaut = {
     brutes, outils, ouverture: 'dernier', source: 'claude', unite: 'usd',
@@ -307,11 +314,11 @@ test('rechargement seul : attend si un filtre, un tri, des dates, un texte ou l\
   try {
     assert.equal(perdu(), false, 'aucun choix : la page rouvrirait le même outil');
     assert.equal(perdu({ source: 'antigravity' }), true, 'choix refusé par le navigateur : l\'outil changerait');
-    memorise = 'antigravity';
+    stockage['cc-source'] = 'antigravity';
     assert.equal(perdu({ source: 'antigravity' }), false, 'dernier outil affiché : mémorisé');
     assert.equal(perdu({ source: 'antigravity', ouverture: 'premier' }), true, 'la page rouvrirait Claude Code');
     assert.equal(perdu({ ouverture: 'premier' }), false);
-    memorise = 'claude';
+    stockage['cc-source'] = 'claude';
     assert.equal(perdu({ filtreSessions: { texte: 'blog', projet: '', modele: '' } }), true);
     assert.equal(perdu({ filtreSessions: { texte: '', projet: 'site', modele: '' } }), true);
     assert.equal(perdu({ tri: { champ: 'cout', sens: 1 } }), true);
@@ -319,15 +326,36 @@ test('rechargement seul : attend si un filtre, un tri, des dates, un texte ou l\
     assert.equal(perdu({ unite: 'jetons', tri: { champ: 'totalJetons', sens: -1 } }), false, 'tri de départ');
     const triPlafond = { champ: 'consomme', sens: -1 };
     assert.equal(perdu({ triPlafond }), true);
-    memorise = 'antigravity';
+    stockage['cc-source'] = 'antigravity';
     assert.equal(perdu({ triPlafond, source: 'antigravity' }), false, 'tableau absent de la vue Antigravity');
-    memorise = 'claude';
+    stockage['cc-source'] = 'claude';
     panneau.hidden = false;
     assert.equal(perdu(), true, 'plage de dates en cours de saisie');
     panneau.hidden = true;
     selection = 'copier';
     assert.equal(perdu(), true, 'texte sélectionné');
+    selection = '';
+
+    // 100 % Antigravity (sans choix cc-source) : recharge tant que Claude reste vide, retient dès qu'il a des données
+    const brutesAgySeul = { ...lesDeux(), jours: ok([]), jours_antigravity: ok([{ jour: '2026-12-22' }]) };
+    stockage['cc-source'] = null;
+    globalThis.consoSourcesDonnees = { claude: false, antigravity: true };
+    assert.equal(perdu({ brutes: brutesAgySeul, source: 'antigravity' }), false, '100 % Antigravity : recharge OK');
+    globalThis.consoSourcesDonnees = { claude: true, antigravity: true };
+    assert.equal(perdu({ brutes: brutesAgySeul, source: 'antigravity' }), true, 'Claude apparu : rechargement retenu');
+    globalThis.consoSourcesDonnees = { claude: true };
+    assert.equal(perdu({ brutes: brutesAgySeul, source: 'antigravity' }), true, 'Antigravity éteint : retenu');
+    delete globalThis.consoSourcesDonnees;
+
+    // Autre onglet qui change cc-outils ou cc-ouverture dans localStorage : l'outil changerait au rechargement
+    stockage['cc-source'] = 'antigravity';
+    stockage['cc-ouverture'] = 'premier';
+    assert.equal(perdu({ source: 'antigravity', ouverture: 'dernier' }), true, 'cc-ouverture changé ailleurs');
+    stockage['cc-ouverture'] = null;
+    stockage['cc-outils'] = 'claude,-antigravity';
+    assert.equal(perdu({ source: 'antigravity' }), true, 'cc-outils changé ailleurs');
   } finally {
+    delete globalThis.consoSourcesDonnees;
     for (const [nom, avantTest] of remplaces) {
       if (avantTest) Object.defineProperty(globalThis, nom, avantTest);
       else delete globalThis[nom];

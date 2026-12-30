@@ -47,6 +47,7 @@ const AIDE_MAJ = `Usage : conso-tokens update [--logs <dossier>]... [--quota-log
                          (CONSO_TOKENS_DIR reste prioritaire)
   --auto                 avec --sonar : mise à jour en arrière-plan après une réponse, seulement si le tableau de bord
                          a été ouvert dans les 7 derniers jours et si le dernier calcul a au moins 3 minutes
+  --claude-dir <dossier> avec --sonar : dossier de Claude Code (CLAUDE_CONFIG_DIR) transmis par sonar
   --help, -h             affiche cette aide`;
 
 const AIDE_PAGE = `Usage : conso-tokens page
@@ -71,17 +72,35 @@ const ATTENTE_CLIC_MS = MINUTE_MS;
 // Code de retour de --auto quand il faut redemander plus tard (calcul trop récent, ou verrou pris) : celui du verrou
 const PLUS_TARD = 3;
 
-const texteOuNull = v => (typeof v === 'string' && v ? v : null);
+const texteOuNull = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
+const memeDossier = (a, b) => (process.platform === 'win32' && a && b ? a.toLowerCase() === b.toLowerCase() : a === b);
+
+// --claude-dir ne sert qu'à --sonar (retransmis depuis Claude Desktop) : extrait avant lireOptionsAgreger
+function extraireClaudeDir(options) {
+  let dossier = null;
+  for (let i = 0; i < options.length; i++) {
+    if (options[i] !== '--claude-dir') continue;
+    if (dossier !== null) throw new Error('--claude-dir ne peut être donné qu’une fois');
+    const val = options[i + 1];
+    if (!val || !val.trim() || val.startsWith('-')) throw new Error('--claude-dir : dossier manquant');
+    dossier = val.trim();
+    options.splice(i, 2);
+    i--;
+  }
+  return dossier;
+}
 
 // Un suivi absent ou abîmé vaut un suivi vide : la prochaine ouverture le refait
 function lireSuivi(fichier) {
   let lu;
   try { lu = JSON.parse(readFileSync(fichier, 'utf8')); } catch { /* absent ou abîmé */ }
   const logs = lu?.claude?.logs;
+  const aConfigDir = Boolean(lu?.claude && Object.hasOwn(lu.claude, 'configDir'));
   return {
     openedAt: Number(lu?.openedAt) || 0,
     lastRunAt: Number(lu?.lastRunAt) || 0,
     claude: {
+      ...(aConfigDir ? { configDir: texteOuNull(lu.claude.configDir) } : {}),
       logs: Array.isArray(logs) ? logs.filter(texteOuNull) : [],
       quotaLog: texteOuNull(lu?.claude?.quotaLog),
     },
@@ -93,14 +112,17 @@ function lireSuivi(fichier) {
 const estRecent = (date, dureeMs, maintenant) => date <= maintenant && maintenant - date < dureeMs;
 
 // Code de retour de --auto s'il n'a rien à calculer, sinon null
-function refuserAuto(suivi, maintenant) {
+function refuserAuto(suivi, maintenant, claudeDirResolu) {
   // --auto ne compte pas comme une ouverture : les 7 jours se prolongeraient sans fin
   if (!estRecent(suivi.openedAt, OUVERTURE_MAX_MS, maintenant)) return 0;
+  // --auto venant d'un autre profil Claude (--claude-dir différent) : ignorer sans mélanger les archives
+  if (claudeDirResolu !== null && suivi.claude.configDir !== undefined
+    && !memeDossier(claudeDirResolu, suivi.claude.configDir)) return 0;
   return estRecent(suivi.lastRunAt, ECART_AUTO_MS, maintenant) ? PLUS_TARD : null;
 }
 
 // Prépare une mise à jour lancée par sonar. Rend { code } s'il n'y a rien à lancer, sinon { options, env } à passer.
-async function preparerSonar(auto, options, { dossiersLogs, journalQuota }) {
+async function preparerSonar(auto, options, { dossiersLogs, journalQuota }, claudeDirOpt) {
   process.env.CONSO_TOKENS_SONAR = '1';
   if (auto) {
     // config.mjs crée le dossier des données : jamais ouvert, le tableau de bord ne doit rien écrire
@@ -110,8 +132,10 @@ async function preparerSonar(auto, options, { dossiersLogs, journalQuota }) {
   }
   const { DONNEES } = await import('./lib/config.mjs');
   const fichier = join(DONNEES, FICHIER_SUIVI);
+  const estAntigravity = process.env.CONSO_TOKENS_ANTIGRAVITY === '1';
+  const claudeDirResolu = claudeDirOpt ? resolve(claudeDirOpt) : null;
   // Lu d'abord sans verrou : d'ordinaire, il n'y a rien à faire et rien n'est écrit
-  const refus = auto ? refuserAuto(lireSuivi(fichier), Date.now()) : null;
+  const refus = auto ? refuserAuto(lireSuivi(fichier), Date.now(), claudeDirResolu) : null;
   if (refus !== null) return { code: refus };
   const attenteMs = auto ? 0 : ATTENTE_CLIC_MS;
   let suivi;
@@ -119,15 +143,20 @@ async function preparerSonar(auto, options, { dossiersLogs, journalQuota }) {
     suivi = lireSuivi(fichier);
     const maintenant = Date.now();
     if (auto) {
-      const refusSousVerrou = refuserAuto(suivi, maintenant);
+      const refusSousVerrou = refuserAuto(suivi, maintenant, claudeDirResolu);
       if (refusSousVerrou !== null) return refusSousVerrou;
+      // Ouvert auparavant depuis Antigravity seul (ou 0.18.1) : un --auto Claude avec --claude-dir le mémorise une fois
+      if (claudeDirResolu !== null && suivi.claude.configDir === undefined) suivi.claude.configDir = claudeDirResolu;
     } else {
       suivi.openedAt = maintenant;
-      if (process.env.CONSO_TOKENS_ANTIGRAVITY === '1') {
+      if (estAntigravity) {
         suivi.antigravity = { dataDir: texteOuNull(process.env.SONAR_DATA_DIR) };
       } else {
+        const dirClaude = claudeDirOpt ?? texteOuNull(process.env.CLAUDE_CONFIG_DIR);
         suivi.claude = {
-          logs: dossiersLogs.map(d => resolve(d)), quotaLog: journalQuota === null ? null : resolve(journalQuota),
+          configDir: dirClaude ? resolve(dirClaude) : null,
+          logs: dossiersLogs.map(d => resolve(d)),
+          quotaLog: journalQuota === null ? null : resolve(journalQuota),
         };
       }
     }
@@ -140,6 +169,9 @@ async function preparerSonar(auto, options, { dossiersLogs, journalQuota }) {
 
   const { claude, antigravity } = suivi;
   const env = { ...process.env, CONSO_TOKENS_ATTENTE_MS: String(attenteMs) };
+  if (claude.configDir && (!estAntigravity || !texteOuNull(env.CLAUDE_CONFIG_DIR))) {
+    env.CLAUDE_CONFIG_DIR = claude.configDir;
+  }
   if (antigravity.dataDir && !env.SONAR_DATA_DIR) env.SONAR_DATA_DIR = antigravity.dataDir;
   return {
     env,
@@ -160,13 +192,17 @@ else if (cmd === 'maj') {
   // et écrire dans le même dossier. Un doublon reste dans les options, qui le refusent.
   const rangSonar = args.indexOf('--sonar');
   const optionsAgreger = rangSonar === -1 ? args : args.toSpliced(rangSonar, 1);
-  // --auto n'a de sens qu'avec --sonar : seul, il reste dans les options, refusé comme inconnu
-  const rangAuto = rangSonar === -1 ? -1 : optionsAgreger.indexOf('--auto');
-  const auto = rangAuto !== -1;
-  if (auto) optionsAgreger.splice(rangAuto, 1);
+  let claudeDirOpt = null;
+  let auto = false;
   let optsMaj;
-  try { optsMaj = lireOptionsAgreger(optionsAgreger); }
-  catch (e) {
+  try {
+    if (rangSonar !== -1) claudeDirOpt = extraireClaudeDir(optionsAgreger);
+    // --auto n'a de sens qu'avec --sonar : seul, il reste dans les options, refusé comme inconnu
+    const rangAuto = rangSonar === -1 ? -1 : optionsAgreger.indexOf('--auto');
+    auto = rangAuto !== -1;
+    if (auto) optionsAgreger.splice(rangAuto, 1);
+    optsMaj = lireOptionsAgreger(optionsAgreger);
+  } catch (e) {
     console.error(`conso-tokens update : ${e.message}\n\n${AIDE_MAJ}`);
     process.exitCode = 2;
   }
@@ -181,10 +217,10 @@ else if (cmd === 'maj') {
     } else {
       // Attend aussi une mise à jour en arrière-plan de sonar, qui peut tomber au même moment
       let pret = {
-        options: optionsAgreger, env: { CONSO_TOKENS_ATTENTE_MS: String(ATTENTE_CLIC_MS), ...process.env },
+        options: optionsAgreger, env: { ...process.env, CONSO_TOKENS_ATTENTE_MS: String(ATTENTE_CLIC_MS) },
       };
       if (rangSonar !== -1) {
-        try { pret = await preparerSonar(auto, optionsAgreger, optsMaj); }
+        try { pret = await preparerSonar(auto, optionsAgreger, optsMaj, claudeDirOpt); }
         catch (e) {
           if (e?.code !== 'EVERROU') throw e;
           if (!auto) console.error(`conso-tokens update : ${e.message}`);

@@ -18,6 +18,8 @@ export const DEFAULTS = {
   banner: false,
   // Quota reading log: null = disabled, otherwise the quotaLogPath option as is (empty = default path).
   log: null,
+  // Custom quota log path, kept even when quotaLog is off so the dashboard still reads an existing log.
+  logPath: '',
 };
 
 const toList = (v) => (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(',') : [])
@@ -65,7 +67,7 @@ export const hostLanguage = (intl, system) => (system && (!intl || /^en-us$/i.te
  * `hostLocale`: the environment's language (e.g. "fr-FR"), used when language = auto.
  * @param {object} [options] user plugin options (userConfig)
  * @param {string} [hostLocale] environment's language, used when language = auto
- * @returns {{ language: string, clock: string, pace: { warn: number, alert: number }, quota: { warn: number, alert: number }, segments: string[], branches: string[], banner: boolean, log: string | null }} full config
+ * @returns {{ language: string, clock: string, pace: { warn: number, alert: number }, quota: { warn: number, alert: number }, segments: string[], branches: string[], banner: boolean, log: string | null, logPath: string }} full config
  */
 export function readConfig(options = {}, hostLocale = '') {
   const o = options ?? {};
@@ -85,6 +87,7 @@ export function readConfig(options = {}, hostLocale = '') {
     // Option `banner`. The old `placement` is no longer read.
     banner: o.banner === true,
     log: o.quotaLog === true ? String(o.quotaLogPath ?? '') : null,
+    logPath: String(o.quotaLogPath ?? '').trim(),
   };
 }
 

@@ -898,6 +898,17 @@ test('POST /api/update + verrou CLI actif : attend, puis renvoie 409 occupe sans
     }));
     const court = await executerMajParDefaut(codeDir, { delaiMs: 2000 });
     assert.equal(court.erreur, 'occupe', court.message);
+
+    // CONSO_TOKENS_ATTENTE_MS=0 dans l'environnement parent ne coupe pas l'attente du serveur
+    const attenteEnv = executerMajParDefaut(codeDir, {
+      env: { ...process.env, CONSO_TOKENS_ATTENTE_MS: '0' },
+    });
+    const deverrouiller = setTimeout(() => rmSync(join(donneesDir, NOM_VERROU), { force: true }), 700);
+    try {
+      assert.equal((await attenteEnv).ok, true, 'le serveur impose sa propre attente malgré CONSO_TOKENS_ATTENTE_MS=0');
+    } finally {
+      clearTimeout(deverrouiller);
+    }
   } finally {
     bloqueur.kill();
     await srv.arreter();
