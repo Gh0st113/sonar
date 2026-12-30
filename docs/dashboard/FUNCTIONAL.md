@@ -12,8 +12,10 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
   `plugin/dashboard/lib/sources/antigravity.mjs`, `plugin/dashboard/lib/sources/antigravity-dossiers.mjs`).
 - **Separate tools**: Claude Code and Antigravity are never summed; the page holds only one tool's data at a time
   (`plugin/dashboard/page/app.js`, `plugin/dashboard/page/antigravity.js`).
-- **Unknown is `null`, never 0**: Antigravity keeps missing values as `null`. Exception: Claude `sessions`/`projets`
-  store unpriced replies at `$0` with an unpriced count; the page turns `$0` into `null` or marks rows partial
+- **Unknown is `null`, never 0**: Antigravity keeps missing values as `null`; `conso-tokens aggregate`'s console
+  summary also prints an unknown cost (never `0.00 $` or "underestimated") when `total.cout` or the assumed-price
+  share is `null` (`plugin/dashboard/agreger.mjs`). Exception: Claude `sessions`/`projets` store unpriced replies at
+  `$0` with an unpriced count; the page turns `$0` into `null` or marks rows partial
   (`plugin/dashboard/lib/tables.mjs`, `plugin/dashboard/page/claude.js`, `plugin/dashboard/page/vue-calcul.js`).
 - **Archive retention**: archived replies stay when old logs are deleted (`plugin/dashboard/lib/lecture.mjs`).
 - **API-equivalent cost**: public API rates are a yardstick, never a bill (`plugin/dashboard/lib/tarifs.mjs`).
