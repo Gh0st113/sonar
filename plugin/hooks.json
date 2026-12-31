@@ -1,5 +1,5 @@
 {
-  "sonar-telemetry": {
+  "sonar-session": {
     "SessionStart": [
       {
         "type": "command",

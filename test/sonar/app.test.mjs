@@ -452,6 +452,7 @@ test('panel page: a refresh asked for is never lost, a message can be read, an o
     const saved = await mountPanel(opts, (page) => french(page.now - 61_000, 'en'));
     assert.equal(saved.calls().length, 1);
     assert.match(saved.html(), /Sounding Antigravity/);
+    assert.doesNotMatch(saved.html(), /telemetry/i);
     assert.doesNotMatch(saved.html(), /undefined|class="gauge"/);
     // The refresh too answers in that format: the server from before the update still runs. Until it is restarted.
     for (const [lang, text] of [['en', /Sonar was updated: restart Antigravity\./], ['fr', /redémarrez Antigravity\./]]) {

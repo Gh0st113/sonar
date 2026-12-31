@@ -11,7 +11,7 @@ Show live usage limits pace, prompt cache warmth, git branch, and session cost.
 
 ## Procedure
 
-1. Call the MCP tool `sonar_open` on the `sonar_telemetry` server:
+1. Call the MCP tool `sonar_open` on the `sonar_panel` server:
    - Pass any arguments the user typed after `/sonar` in `args` (empty string if none).
    - If you know the active workspace path, pass it in `cwd` so git status reflects the current repository (any folder not opened as a workspace is ignored).
    - Calling `sonar_open` automatically opens or refreshes the **Sonar** interactive Side Pane (gauges, live auto-refresh, settings).
