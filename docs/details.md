@@ -144,7 +144,7 @@ Three ways to set them. New sessions use the new values; those already open keep
 
 - **In Claude Desktop**: open your plugins, then **sonar**, then its **Settings** tab. The values serve the sessions that run
   on this computer, not SSH, WSL or cloud ones.
-- **In Claude Code**: type `/plugin configure sonar@sonar-mods`. In a terminal, `claude plugin configure sonar@sonar-mods`
+- **In Claude Code**: in a session, type `/plugin configure sonar@sonar-mods`. In a terminal, `claude plugin configure sonar@sonar-mods`
   lists the options and those not set.
 - **By hand**: in `~/.claude/settings.json`, under `pluginConfigs["sonar@sonar-mods"].options` (the key is
   `<plugin>@<marketplace>` once installed).

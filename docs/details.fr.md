@@ -147,7 +147,7 @@ Trois façons de les régler. Les nouvelles sessions prennent les nouvelles vale
 
 - **Dans Claude Desktop** : ouvrez vos plugins, puis **sonar**, puis son onglet **Paramètres**. Les valeurs servent aux
   sessions lancées sur cet ordinateur, pas aux sessions SSH, WSL ou cloud.
-- **Dans Claude Code** : tapez `/plugin configure sonar@sonar-mods`. Dans un terminal,
+- **Dans Claude Code** : dans une session, tapez `/plugin configure sonar@sonar-mods`. Dans un terminal,
   `claude plugin configure sonar@sonar-mods` liste les options et celles qui ne sont pas réglées.
 - **À la main** : dans `~/.claude/settings.json`, sous `pluginConfigs["sonar@sonar-mods"].options` (la clé est
   `<plugin>@<catalogue>` une fois installé).

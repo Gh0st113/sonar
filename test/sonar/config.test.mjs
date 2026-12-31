@@ -53,6 +53,11 @@ test('config: defaults, auto language from the locale, invalid values ignored', 
 test('plugin options: the defaults declared, written under each field and used are the same', () => {
   const { userConfig } = JSON.parse(fs.readFileSync(new URL('../../plugin/.claude-plugin/plugin.json', import.meta.url), 'utf8'));
   const declared = Object.fromEntries(Object.entries(userConfig).map(([k, o]) => [k, o.default]));
+  assert.deepEqual(declared, {
+    language: 'auto', clock: 'auto', banner: DEFAULTS.banner, segments: SEGMENTS.join(','),
+    paceWarn: DEFAULTS.pace.warn, paceAlert: DEFAULTS.pace.alert, quotaWarn: DEFAULTS.quota.warn, quotaAlert: DEFAULTS.quota.alert,
+    protectedBranches: DEFAULTS.branches.join(','), quotaLog: false, quotaLogPath: DEFAULTS.logPath,
+  });
   for (const locale of ['', 'fr-FR', 'en-US']) assert.deepEqual(readConfig(declared, locale), readConfig({}, locale), locale);
   // The host leaves texts and numbers never set empty: the description is the only place where the user sees the default.
   for (const [key, o] of Object.entries(userConfig)) {
