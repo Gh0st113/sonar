@@ -1,11 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import vm from 'node:vm';
 
 import {
-  D, MANIFEST, withTempDir, callTool, mountPanel, useFakeHome,
+  D, H, MANIFEST, withTempDir, callTool, mountPanel, quota, useFakeHome,
 } from './antigravity-helpers.mjs';
-import { saveUserConfig } from '../../plugin/antigravity/lib/store.mjs';
+import {
+  USAGE_FILE, loadUserConfig, saveState, saveUserConfig,
+} from '../../plugin/antigravity/lib/store.mjs';
 import { handleRpcMessage } from '../../plugin/antigravity/bin/mcp-server.mjs';
 
 useFakeHome();
@@ -357,6 +361,66 @@ test('panel Settings: an update never touches what is being typed, a refused val
     assert.equal(p.field('s-pw').value, '');
     p.click('btn-settings');
     assert.equal(p.settings.innerHTML, '');
+  });
+});
+
+test('panel Settings: the other quota pools and the quota history can be hidden, the log goes on for every pool', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    saveUserConfig({ quotaLog: true, language: 'en' }, dir);
+    const start = Date.now() - 10 * 60_000;
+    // A measurement of both pools, recorded in the log by the next snapshot.
+    const measure = (n) => saveState({ usage: { fetchedAt: start + n * 60_000, groups: [
+      { id: 'gemini', name: 'Gemini Models', quotas: [quota('five_hour', 10 * n, start + 4 * H)] },
+      { id: '3p', name: 'Claude and GPT Models', quotas: [quota('five_hour', 20 * n, start + 4 * H)] },
+    ] } }, dir, USAGE_FILE);
+    const logged = () => fs.readFileSync(path.join(dir, 'quota-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+      .map((o) => [o.pool, o.five_hour.pct]);
+    measure(1);
+    await callTool('sonar_snapshot', {}, opts);
+    measure(2);
+    const p = await mountPanel(opts);
+    const cards = () => [/data-group="3p"/, /class="spark-svg"/].map((re) => re.test(p.html()));
+    const boxes = () => ['otherPools', 'quotaHistory'].map((k) => p.field(k).checked);
+    // What the browser sends goes to the real server, and its answer back to the page.
+    const toggle = async (key) => {
+      const call = p.toggle(key);
+      await p.answer(call, await callTool(call.name, call.args, opts));
+      return call.args;
+    };
+
+    // Never set: both shown.
+    p.click('btn-settings');
+    assert.deepEqual([cards(), boxes()], [[true, true], [true, true]]);
+    assert.match(p.settings.innerHTML, /Visible cards[\s\S]*Other quota pools[\s\S]*Quota history/);
+
+    // Each box hides its own card only; the active pool stays in the main card.
+    assert.deepEqual(await toggle('otherPools'), { otherPools: false });
+    assert.deepEqual([cards(), boxes()], [[false, true], [false, true]]);
+    assert.match(p.html(), /Gemini Models[\s\S]*20%/);
+    assert.deepEqual(await toggle('quotaHistory'), { quotaHistory: false });
+    assert.deepEqual([cards(), boxes()], [[false, false], [false, false]]);
+    assert.deepEqual([loadUserConfig(dir).otherPools, loadUserConfig(dir).quotaHistory, loadUserConfig(dir).quotaLog], [false, false, true]);
+
+    // Display only: the next measurement of every pool is still logged.
+    measure(3);
+    p.poll();
+    await p.answer(p.last(), await callTool('sonar_snapshot', {}, opts));
+    assert.deepEqual(cards(), [false, false]);
+    assert.deepEqual(logged(), [['gemini', 10], ['3p', 20], ['gemini', 20], ['3p', 40], ['gemini', 30], ['3p', 60]]);
+
+    // A result from before these settings, shown again by the host after an update: nothing is hidden.
+    await p.result(p.snap({ otherPools: undefined, quotaHistory: undefined }));
+    assert.deepEqual([cards(), boxes()], [[true, true], [true, true]]);
+    await p.result(p.snap({ otherPools: false, quotaHistory: false }));
+    assert.deepEqual([cards(), boxes()], [[false, false], [false, false]]);
+
+    // Back on; then the French labels.
+    await toggle('otherPools');
+    await toggle('quotaHistory');
+    assert.deepEqual([cards(), boxes()], [[true, true], [true, true]]);
+    await p.result(p.snap({}, { lang: 'fr' }));
+    assert.match(p.settings.innerHTML, /Cartes affichées[\s\S]*Autres groupes de quotas[\s\S]*Historique des quotas/);
   });
 });
 

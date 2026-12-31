@@ -42,6 +42,8 @@ const STRINGS = {
     quotaAlert: 'Limit alert (%)',
     segments: 'Visible segments',
     segNames: { quotas: 'Limits', cache: 'Cache', repo: 'Branch', cost: 'Cost' },
+    cards: 'Visible cards',
+    otherPools: 'Other quota pools',
     turns: (n) => `${n} turn${n > 1 ? 's' : ''}`,
     cached: (p) => `${p}% cached`,
   },
@@ -83,6 +85,8 @@ const STRINGS = {
     quotaAlert: 'Limite alerte (%)',
     segments: 'Segments affichés',
     segNames: { quotas: 'Quotas', cache: 'Cache', repo: 'Branche', cost: 'Coût' },
+    cards: 'Cartes affichées',
+    otherPools: 'Autres groupes de quotas',
     turns: (n) => `${n} tour${n > 1 ? 's' : ''}`,
     cached: (p) => `${p} % en cache`,
   },
@@ -299,6 +303,13 @@ function renderSettings(s, t) {
         ${segList.map((seg) => `<label class="check-row"><input type="checkbox" data-seg="${seg}"${activeSegs.has(seg) ? ' checked' : ''}> ${esc(t.segNames[seg])}</label>`).join('')}
       </div>
     </div>
+    <div class="field">
+      <label>${esc(t.cards)}</label>
+      <div class="segments-row">
+        <label class="check-row"><input type="checkbox" data-cfg-bool="otherPools"${c.otherPools !== false ? ' checked' : ''}> ${esc(t.otherPools)}</label>
+        <label class="check-row"><input type="checkbox" data-cfg-bool="quotaHistory"${c.quotaHistory !== false ? ' checked' : ''}> ${esc(t.history)}</label>
+      </div>
+    </div>
     <label class="check-row">
       <input type="checkbox" data-cfg-bool="banner"${c.banner ? ' checked' : ''}>
       ${esc(t.cliBanner)}
@@ -375,7 +386,8 @@ function render(quiet = false) {
       })()
     : '';
 
-  const secondaryHtml = (state.secondaryGroups ?? []).map((g) => `<details class="card secondary" data-group="${esc(g.id)}"${openSecondary.has(g.id) ? ' open' : ''}>
+  const otherPools = state.config?.otherPools === false ? [] : state.secondaryGroups ?? [];
+  const secondaryHtml = otherPools.map((g) => `<details class="card secondary" data-group="${esc(g.id)}"${openSecondary.has(g.id) ? ' open' : ''}>
     <summary>
       <span class="card-title">${esc(g.name || t.otherLimits)}</span>
       <span class="chev">▸</span>
@@ -383,7 +395,7 @@ function render(quiet = false) {
     <div class="secondary-body gauges-grid">${g.gauges.map(renderGauge).join('')}</div>
   </details>`).join('');
 
-  const sparkHtml = state.quotaLog?.enabled && state.quotaLog.entries?.length >= 2
+  const sparkHtml = state.config?.quotaHistory !== false && state.quotaLog?.enabled && state.quotaLog.entries?.length >= 2
     ? `<div class="card">
         <div class="card-head">
           <span class="card-title">${esc(t.history)}</span>
