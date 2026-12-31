@@ -204,7 +204,7 @@ reconstructions de cache et historique des quotas pour **Claude Code** et **Goog
 | `/sonar bandeau` | ajouter le bandeau |
 | `/sonar bandeau off` | retirer le bandeau (dans l’appli de bureau, sa croix en haut à droite fait pareil) |
 | `/sonar ttl` | dire combien de temps dure le cache, et si cette durée est forcée |
-| `/sonar ttl 5m` / `1h` / `auto` | régler la durée de vie du cache (`auto` la déduit) |
+| `/sonar ttl 5m` / `1h` / `auto` | régler la durée de vie du cache (`auto` la trouve dans les réponses) |
 | `/sonar masquer` / `/sonar afficher` | tout cacher / tout réafficher |
 
 Dans le CLI d'Antigravity (`agy`), les commandes slash de plugin prennent le préfixe `/sonar:sonar` (par exemple `/sonar:sonar bandeau`).

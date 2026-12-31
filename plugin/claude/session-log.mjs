@@ -1,4 +1,5 @@
 // Local log of a Claude Code session, and its record at Claude Desktop.
+import { writtenTtl } from '../core/cache.mjs';
 import { isNumber } from '../core/format.mjs';
 
 /**
@@ -53,8 +54,7 @@ export function findLastResponse(text) {
       start = at;
       r = { read: u.cache_read_input_tokens ?? 0, written: u.cache_creation_input_tokens ?? 0, fresh: u.input_tokens ?? 0 };
       if (typeof o.message.model === 'string') r.model = o.message.model;
-      const cc = u.cache_creation ?? {};
-      r.ttl = cc.ephemeral_1h_input_tokens > 0 ? '1h' : cc.ephemeral_5m_input_tokens > 0 ? '5m' : undefined;
+      r.ttl = writtenTtl(u.cache_creation);
       if (id === undefined) end = i;
       continue;
     }

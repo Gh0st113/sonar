@@ -25,7 +25,7 @@ lance et écrit est décrit dans [Données et confidentialité](#données-et-con
   panneau montre les deux.
 - `/sonar bandeau` : garder un œil sur les limites de 5 h et de la semaine et sur le cache pendant le travail, au-dessus de
   la zone de saisie.
-- `/sonar ttl 1h` : dire à Sonar que votre cache dure une heure, au lieu de le laisser déduire cette durée.
+- `/sonar ttl 1h` : dire à Sonar que votre cache dure une heure, au lieu de le laisser trouver cette durée.
 
 ```sh
 claude plugin marketplace add Gh0st113/sonar

@@ -35,12 +35,14 @@ export function orUndefined<T>(f: () => Promise<T>): Promise<T | undefined> {
 }
 
 /**
- * Cache lifetime forced by "/sonar ttl 5m|1h" (kept in the store): no deduction replaces it.
+ * Cache lifetime forced by "/sonar ttl 5m|1h", in this session or another one (kept in the store): it wins over
+ * what the answers say.
  * @param $ engine interface
- * @returns true if a lifetime is forced
+ * @returns the forced lifetime, undefined if none is
  */
-export async function isTtlForced($: EngineInterface) {
-  return (await orUndefined(() => $.store.get('ttl'))) !== undefined
+export async function forcedTtl($: EngineInterface): Promise<'5m' | '1h' | undefined> {
+  const kept = await orUndefined(() => $.store.get('ttl'))
+  return kept === '5m' || kept === '1h' ? kept : undefined
 }
 
 /**

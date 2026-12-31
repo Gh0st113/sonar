@@ -83,9 +83,13 @@ Systèmes : Windows (appli et terminal) et Linux (terminal, essayé sous Ubuntu)
 
 Le mod n'affiche le contexte nulle part : Claude Code le montre déjà.
 
-Durée de vie du cache : déduite des réponses (une lecture du cache après plus de 6 minutes prouve 1 h ; une réécriture complète
-indique 5 min), donnée par le moteur lors d'un changement de modèle, ou forcée par `/sonar ttl 5m` ou `1h`. Tant qu'elle est inconnue,
-le cache est affiché chaud pendant 5 minutes (« au moins jusqu'à »), incertain jusqu'à une heure, puis froid.
+Durée de vie du cache : lue dans chaque réponse du fil principal qui écrit dans le cache (5 min ou 1 h). Elle est donc en général
+connue dès la première, et un changement est suivi aussitôt (Claude Code peut passer à 5 min une fois la limite du forfait dépassée).
+Une réponse qui n'écrit rien garde la dernière durée connue. Le moteur la donne aussi lors d'un changement de modèle, et
+`/sonar ttl 5m` ou `1h` la force pour toutes les sessions, jusqu'à `auto` dans l'une d'elles ; une session déjà ouverte la reprend à sa
+réponse suivante. Quand le moteur ne la donne pas, elle est déduite (une lecture du cache après plus de 6 minutes prouve 1 h ; une
+réécriture complète indique 5 min). Tant qu'elle est inconnue, le cache est affiché chaud pendant 5 minutes (« au moins jusqu'à »),
+incertain jusqu'à une heure, puis froid.
 
 Session déjà commencée (reprise, appli relancée) : le mod n'a encore vu passer aucune réponse. Au chargement, il lit donc
 la dernière réponse du fil principal dans le journal local que Claude Code tient pour chaque session
@@ -131,7 +135,7 @@ changement de l'heure de remise (une remise dont le premier relevé dépasse dé
 | `/sonar bandeau` (`banner`) | ajoute le bandeau (quotas et cache en jauges) au-dessus de la saisie ; le pied garde le reste |
 | `/sonar bandeau off` (`banner off`) | retire le bandeau : le pied seul (par défaut) |
 | `/sonar ttl` | dit la durée du cache en cours : forcée, détectée ou inconnue pour l'instant |
-| `/sonar ttl 5m` / `1h` / `auto` | durée de vie du cache ; `auto` la déduit |
+| `/sonar ttl 5m` / `1h` / `auto` | durée de vie du cache ; `auto` la lit ou la déduit |
 | `/sonar masquer` / `afficher` (`hide` / `show`) | masquer pied et bandeau / les réafficher ; `/sonar bandeau` réaffiche aussi |
 
 Le choix du bandeau et une `ttl` forcée sont gardés d'une session à l'autre. Depuis la 0.9.0, l'emplacement choisi

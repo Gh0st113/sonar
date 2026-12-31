@@ -6,7 +6,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { SonarResponse } from './types'
 import { MAX_SESSION_SIZE, findLastResponse, projectFolder, recordResponse } from './session-log.mjs'
-import { cfg, homeFolder, isTtlForced, orUndefined } from './state.ts'
+import { cfg, homeFolder, orUndefined } from './state.ts'
 
 // The loader scan does not follow imports: each file that reads or writes an atom declares it here with the same
 // plugin and key as register.tsx (state is shared by plugin + key).
@@ -75,8 +75,9 @@ export async function restoreCache($: EngineInterface) {
   // An answer that arrived during the read wins: the write only fills a still-empty cache (update compares and
   // retries, with no window between the test and the write).
   await update($, cache, cur => cur ?? r.response)
+  // A forced lifetime is already there (session.start).
   const lifetime = r.ttl
-  if (lifetime && !(await isTtlForced($))) await update($, ttl, cur => cur ?? lifetime)
+  if (lifetime) await update($, ttl, cur => cur ?? lifetime)
 }
 
 /**

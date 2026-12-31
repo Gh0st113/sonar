@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TTL, inferTtl, cacheState } from '../../plugin/core/cache.mjs';
+import { TTL, inferTtl, cacheState, writtenTtl } from '../../plugin/core/cache.mjs';
 import { H, T0 } from './helpers.mjs';
 
 test('cache with known TTL: warm then cold, other model, nothing before a read/write', () => {
@@ -49,4 +49,13 @@ test('inferred TTL', () => {
   // With no prior cache (neither read nor written), a write 10 min later does not prove a 5 min TTL.
   assert.equal(inferTtl({ at: T0, read: 0, written: 0, fresh: 50, model: 'm' }, { at: T0 + 10 * 60_000, read: 0, written: 500, fresh: 1, model: 'm' }), undefined);
   assert.equal(inferTtl({ at: T0, read: 10, written: 0, fresh: 1, model: 'm' }, { at: T0 + 10 * 60_000, read: 0, written: 500, fresh: 1, model: 'm' }), '5m');
+});
+
+test('writtenTtl: the lifetime an answer wrote, undefined when it wrote nothing or does not say', () => {
+  assert.equal(writtenTtl({ ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 40 }), '1h');
+  assert.equal(writtenTtl({ ephemeral_5m_input_tokens: 40, ephemeral_1h_input_tokens: 0 }), '5m');
+  assert.equal(writtenTtl({ ephemeral_5m_input_tokens: 3, ephemeral_1h_input_tokens: 40 }), '1h');
+  assert.equal(writtenTtl({ ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 }), undefined);
+  assert.equal(writtenTtl({}), undefined);
+  assert.equal(writtenTtl(undefined), undefined);
 });
