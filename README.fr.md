@@ -72,7 +72,7 @@ Puis ouvrez une nouvelle session dans Claude Desktop (onglet **Code**), ou lance
 session déjà ouverte, tapez `/reload-plugins`. Les chiffres arrivent avec la première réponse.
 
 <details>
-<summary>Jamais ouvert de terminal, ou « claude » introuvable ? Pas à pas</summary>
+<summary>Jamais ouvert de terminal, ou « claude » ou « git » introuvable ? Pas à pas</summary>
 
 **1. Ouvrir un terminal.** Windows : touche Windows, tapez `PowerShell`, puis Entrée. macOS : Cmd + Espace, tapez
 `Terminal`, puis Entrée. Linux : votre terminal habituel.

@@ -74,7 +74,7 @@ Systems: Windows (desktop app and terminal) and Linux (terminal, tried on Ubuntu
 ## Install in Antigravity: requirements and update
 
 The install itself is in the [README](../README.md#install-in-antigravity). Before it, each of these three lines must print a
-version number (22 or more for the first): [Node.js](https://nodejs.org) 22 or later, git, and Antigravity's `agy` command.
+version number: [Node.js](https://nodejs.org) 22 or later, git, and Antigravity's `agy` command.
 
 ```sh
 node --version

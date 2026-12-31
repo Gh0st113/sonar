@@ -72,7 +72,7 @@ Then start a new session in Claude Desktop (**Code** tab), or run `claude` in th
 type `/reload-plugins`. The figures appear after the first reply.
 
 <details>
-<summary>Never opened a terminal, or "claude" not found? Step by step</summary>
+<summary>Never opened a terminal, or "claude" or "git" not found? Step by step</summary>
 
 **1. Open a terminal.** Windows: press the Windows key, type `PowerShell`, then Enter. macOS: Cmd + Space, type
 `Terminal`, then Enter. Linux: your usual terminal.
