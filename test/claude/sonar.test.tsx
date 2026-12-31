@@ -167,7 +167,7 @@ test('/sonar: the panel opens (gauges on desktop, text on terminal); otherwise t
   mockEngine(on, { pane: true })
   await startSession($)
   const r = await runSonar($, '')
-  expect(r).not.toContain('semaine')
+  expect(r).not.toMatch(/Limite 5 h|semaine/i)
   expect(r).toContain('Sonar : pied')
   const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await desktop.find({ type: 'Text', text: /^Semaine/ }))?.text).toMatch(/^Semaine 41 % \(20 %\/j, reset \S+ \d\d:\d\d\)$/)
@@ -355,7 +355,7 @@ test('session opened before the plugin: log over 4 MiB not read, nothing breaks'
   projects(on, { [f]: responseJsonl(T0 - 60_000) }, { [f]: 5 * 1024 * 1024 })
   await startSession($)
   await waitFor()
-  expect(await runSonar($, '')).not.toMatch(/^cache /m)
+  expect(await runSonar($, '')).not.toMatch(/^cache /im)
   expect(await footer($, 'desktop')).toBe('1,23 $')
 })
 
@@ -948,7 +948,7 @@ test('cold session: reading from another account, nothing', FR, async ($, on) =>
   await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
   const r = await runSonar($, '')
   expect(r).not.toContain('Limite 5 h')
-  expect(r).not.toContain('semaine')
+  expect(r).not.toMatch(/semaine/i)
 })
 
 test('cold session: the live value replaces the reading even when lower; reading gauge dimmed, no time line', FR, async ($, on) => {

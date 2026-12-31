@@ -18,4 +18,6 @@ test('gauge: one color per gauge, blue up to the common share, nothing to draw f
   assert.deepEqual(seen({ key: 'cache', level: 'ok', part: 0.15 }), [time, [[15, time]]]);
   assert.deepEqual(seen({ key: 'cache', level: 'warn', part: 0 }), [undefined, []]);
   assert.deepEqual(seen({ key: 'repo', level: 'warn' }), [undefined, []]);
+  assert.deepEqual(seen(undefined), [undefined, []]);
+  assert.deepEqual(seen(null), [undefined, []]);
 });

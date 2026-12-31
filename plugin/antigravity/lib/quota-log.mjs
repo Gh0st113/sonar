@@ -3,15 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readConfig } from '../../core/config.mjs';
-import { MAX_LOG_SIZE, archivePathOf, needsHome, resolveLogPath, takeReading } from '../../core/quota-log.mjs';
+import { LOG_WINDOWS, MAX_LOG_SIZE, archivePathOf, needsHome, resolveLogPath, takeReading } from '../../core/quota-log.mjs';
 import { mergeReading } from '../../core/quotas.mjs';
 import { ensureDir, readTextFile, remove, withLock, writeFileAtomic } from './io.mjs';
 import { own } from './pricing.mjs';
 import { isSafeLogPath } from './settings.mjs';
 import { detectHostLocale, getDataDir, loadState, saveState } from './store.mjs';
 import { isSince, steady } from './usage.mjs';
-
-const WINDOWS = ['five_hour', 'seven_day'];
 
 /** A quota log with no change gets one line per pool at this interval, to show that sonar was measuring. */
 const PRESENCE_MS = 15 * 60_000;
@@ -56,7 +54,7 @@ function isQuotaLogText(text) {
   const isReading = (l) => {
     try {
       const o = JSON.parse(l);
-      return Boolean(o?.ts && (o.five_hour || o.seven_day));
+      return Boolean(o?.ts && LOG_WINDOWS.some((k) => o[k]));
     } catch {
       return l.startsWith('{"ts":"');
     }
@@ -84,7 +82,7 @@ function lastOfPools(lines, now, enough = () => false) {
       const p = pools.get(o.pool) ?? { at, lines: new Set() };
       pools.set(o.pool, p);
       if (o.presence) continue;
-      for (const k of WINDOWS) {
+      for (const k of LOG_WINDOWS) {
         if (p[k] || !o[k]) continue;
         p[k] = o[k];
         p.lines.add(o);
@@ -108,19 +106,19 @@ function lastOfPools(lines, now, enough = () => false) {
 export function updateLogPools(text, readings, now = Date.now()) {
   const t = String(text ?? '');
   const lines = t.split(/\r?\n/);
-  const last = lastOfPools(lines, now, (pools) => readings.every((r) => WINDOWS.every((k) => !r[k] || pools.get(r.pool)?.[k])));
+  const last = lastOfPools(lines, now, (pools) => readings.every((r) => LOG_WINDOWS.every((k) => !r[k] || pools.get(r.pool)?.[k])));
   const added = readings.flatMap((measured) => {
     const at = Date.parse(measured.ts);
     const p = last.get(measured.pool);
     const since = p ? at - p.at : Infinity;
     if (!(since > 0) || at > now) return [];
     const r = { ...measured };
-    for (const k of WINDOWS) {
+    for (const k of LOG_WINDOWS) {
       if (!r[k] || !p?.[k]) continue;
       const [pct, resets] = steady(r[k].pct, r[k].resets_at, p[k].pct, p[k].resets_at, at);
       r[k] = resets ? { pct, resets_at: resets } : { pct };
     }
-    if (WINDOWS.some((k) => r[k] && (r[k].pct !== p?.[k]?.pct || r[k].resets_at !== p[k].resets_at))) return [r];
+    if (LOG_WINDOWS.some((k) => r[k] && (r[k].pct !== p?.[k]?.pct || r[k].resets_at !== p[k].resets_at))) return [r];
     return since >= PRESENCE_MS ? [{ ...r, presence: true }] : [];
   });
   if (added.length === 0) return undefined;
