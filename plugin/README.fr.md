@@ -89,7 +89,8 @@ Sans `cache` dans l'option `segments`, ni le transcript de session ni la fiche n
 Rythme de vos limites (5 h et semaine), état du cache, branche git et coût de la session pour **Antigravity Desktop** et le
 **CLI d'Antigravity (`agy`)**.
 
-- **Panneau** : ouvrez **Sonar** depuis le menu `+` du panneau latéral, la barre latérale gauche, ou tapez `/sonar`. Barres
+- **Panneau** : ouvrez **Plug-ins** > **Sonar** dans le volet à côté de la conversation, ou passez par son menu `+`, par la
+  barre latérale gauche, ou tapez `/sonar`. Barres
   de rythme pour les groupes Gemini et Claude/GPT, compte à rebours du cache et dernier défaut de cache, branche git,
   jetons et coût de la session, réglages. **Auto** suit la conversation ouverte dans Desktop ; vous pouvez aussi en choisir
   une autre.

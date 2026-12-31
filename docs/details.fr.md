@@ -7,6 +7,8 @@ particuliers, les options et le fonctionnement interne.
 
 ## Le pied, le bandeau et le panneau
 
+![Pied : cache chaud et coût de la session](pied.png)
+
 **Le pied** de la zone de saisie (toujours affiché), entre le mode de permission et le nom du modèle. Court (l'appli coupe un
 pied trop long par « … ») :
 
@@ -67,8 +69,70 @@ claude plugin install sonar@sonar-mods
 
 Le mod est alors lu **depuis ce dossier** : après une modification, `/reload-plugins` dans la session suffit.
 
-Systèmes : Windows (appli et terminal) et Linux (terminal, essayé sous Ubuntu) ; macOS attendu, pas encore essayé
-([testeurs bienvenus](https://github.com/Gh0st113/sonar/issues)).
+Systèmes : Windows, macOS et Linux dans le terminal (Claude Code essayé sous Ubuntu, le CLI d'Antigravity sous Debian 13).
+L'appli de bureau Antigravity n'a pas encore été essayée sous Linux
+([retours bienvenus](https://github.com/Gh0st113/sonar/issues)).
+
+## Installer dans Antigravity : prérequis et mise à jour
+
+L'installation elle-même est dans le [README](../README.fr.md#installer-dans-antigravity). Avant elle, chacune de ces trois lignes
+doit afficher un numéro de version : [Node.js](https://nodejs.org) 22 ou plus récent, git, et la commande `agy` d'Antigravity.
+
+```sh
+node --version
+```
+```sh
+git --version
+```
+```sh
+agy --version
+```
+
+- **Adresse d'installation** : jusqu'à la 0.11.0, elle finissait par `/antigravity` ; celle-là ne marche plus.
+- **Mettre à jour** : fermez Antigravity et vos sessions `agy`, puis relancez la commande d'installation, qui remplace la
+  copie installée. Une fenêtre ou une session restée ouverte peut encore chercher les anciens fichiers.
+
+### Ligne d'état du CLI Antigravity
+
+Facultative : elle affiche sonar en couleurs sous l'invite `agy`, avec un bandeau de jauges sur une ligne si vous tapez
+`/sonar:sonar bandeau`. Ouvrez `.gemini/antigravity-cli/settings.json`, dans votre dossier utilisateur, avec un éditeur de texte.
+
+- Si le fichier n'existe pas, créez-le (et son dossier au besoin), puis collez tout le bloc de votre système.
+- S'il contient déjà des réglages, gardez-les : copiez seulement la partie `"statusLine": { … }` à l'intérieur des accolades
+  existantes, séparée de ses voisines par une virgule.
+- S'il a déjà un `statusLine`, remplacez-le. Sous Windows, la commande donnée jusqu'à la 0.10.1 ne marchait pas.
+- **Migration en 0.13.0** : le chemin de compatibilité utilisé jusqu'à la 0.11.0 (`sonar/bin/statusline.mjs`) est supprimé.
+  Dans `.gemini/antigravity-cli/settings.json`, modifiez seulement `statusLine.command` et gardez tous les autres réglages :
+  - Sous Windows : remplacez `cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/bin/statusline.mjs` par
+    `cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/antigravity/bin/statusline.mjs`.
+  - Sous Linux et macOS : remplacez `node ~/.gemini/config/plugins/sonar/bin/statusline.mjs` par
+    `node ~/.gemini/config/plugins/sonar/antigravity/bin/statusline.mjs`.
+
+Sous Windows :
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/antigravity/bin/statusline.mjs",
+    "stack_with_default": true
+  }
+}
+```
+
+Sous Linux et macOS :
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "node ~/.gemini/config/plugins/sonar/antigravity/bin/statusline.mjs",
+    "stack_with_default": true
+  }
+}
+```
+
+Sonar ne réécrit jamais ce fichier tout seul : si votre commande nomme encore `sonar/bin/`, suivez la migration ci-dessus.
 
 ## Ce qui est affiché
 
@@ -268,7 +332,7 @@ L'appli de bureau Antigravity n'offre pas d'emplacements JSX sous ou au-dessus d
   - **Git** : `git --no-optional-locks -c core.fsmonitor=false status --porcelain=v1 --branch` (délai 3 s, cache 5 s). Le panneau ne la lance que dans un dossier ouvert comme espace de travail dans Antigravity : tout autre `cwd` passé à `sonar_open` n'est jamais lu, car la configuration d'un dépôt peut lancer des programmes. La `statusLine` du CLI utilise le dossier indiqué par `agy`.
   - **Coût** : reprend `cost.total_usd` lorsqu'il est fourni par la `statusLine` d'`agy`, sinon une estimation locale au prix catalogue public, qui n'est pas ce que facture un abonnement. Seules les versions exactes et publiées ont un prix : Claude Opus et Sonnet 4 à 5.6, Haiku 4.5 et 5.5, Gemini 4 Carbon, Neon et Hydrogen, Gemini Helium, et Gemini 2.5. Toute autre version ou variante (comme `gemini-4-hydrogen-tiered-high`) n'en a pas, plutôt qu'un prix deviné : seule, elle n'affiche aucun coût ; à côté de modèles connus, le coût porte un `≥`. `modelPricing` dans `config.json` fixe vos propres prix, par nom exact de modèle. À partir du 12 janvier 2027, Google facture l'écriture du cache de Gemini 4 à 1,25 fois le prix d'entrée ; le transcript ne la note pas, l'estimation sera donc un peu basse (au plus 10 % sur une session mesurée typique, 24 % sur la pire).
 - **Hooks de cycle de vie (`hooks.json` + `bin/hook.mjs`)** : `SessionStart` et `Stop` enregistrent la session active (`conversationId`, `transcriptPath`, `cwd`, `modelName`) pour que le panneau connaisse le dossier de chaque conversation et liste les récentes. Aucun hook par outil : les étapes d'un agent ne paient pas de démarrage de Node en plus. `Stop` lance aussi la mise à jour du tableau de bord en arrière-plan. Avec `quotaLog` activé, ils lancent aussi une mesure des quotas en arrière-plan et ajoutent `{ ts, source, app, conversationId, cwd, transcriptPath }` à `~/.gemini/sonar/sessions-index.jsonl` (une fois par dossier de conversation, jamais le contenu des échanges) pour que `conso-tokens` rattache les sessions Antigravity à leurs projets.
-- **Ligne d'état CLI (`bin/statusline.mjs`)** : lit le JSON envoyé sur `stdin` par `agy` et affiche sonar en couleurs ANSI. Les noms affichés envoyés par `agy` (avec leur champ `effort` séparé) sont normalisés avant de vérifier si le cache correspond au dernier modèle du transcript. Dans le CLI `agy`, les commandes slash de plugin prennent le préfixe `/sonar:sonar` (par exemple `/sonar:sonar langue fr`). Sous Windows, `agy` lance la ligne d'état avec `cmd /c`, où le `~` placé après `node` n'est pas remplacé par votre dossier utilisateur : le README donne une commande à part. Elle partage réglages et relevés de quotas avec l'appli de bureau.
+- **Ligne d'état CLI (`bin/statusline.mjs`)** : lit le JSON envoyé sur `stdin` par `agy` et affiche sonar en couleurs ANSI. Les noms affichés envoyés par `agy` (avec leur champ `effort` séparé) sont normalisés avant de vérifier si le cache correspond au dernier modèle du transcript. Dans le CLI `agy`, les commandes slash de plugin prennent le préfixe `/sonar:sonar` (par exemple `/sonar:sonar langue fr`). Sous Windows, `agy` lance la ligne d'état avec `cmd /c`, où le `~` placé après `node` n'est pas remplacé par votre dossier utilisateur : la [partie sur son installation](#ligne-détat-du-cli-antigravity) donne une commande à part. Elle partage réglages et relevés de quotas avec l'appli de bureau.
 - **Dossier de données** : Desktop et le CLI partagent `~/.gemini/sonar` (réglages, sessions, caches, `quota-log.jsonl`, `sessions-index.jsonl`). La version 0.10.0 gardait réglages et sessions dans un dossier `plugin_data/sonar` par application : ils sont repris une seule fois, au premier lancement de la nouvelle version, et les anciens dossiers restent tels quels. Les processus passent chacun leur tour grâce à un fichier `.lock` ; celui qui ne l'obtient pas n'écrit rien. Les relevés sont réécrits au rafraîchissement suivant ; un réglage non enregistré est signalé.
 
 ## Ancienne extension Windows et macOS
@@ -280,7 +344,7 @@ elle était installée, téléchargez le dépôt à son dernier état ([commit `
 
 ## Captures du README
 
-Les images de `docs/` sont des rendus reconstitués, pas des captures d'écran : `docs/captures/captures.html` redessine
+Les images de `docs/` (sauf `docs/dashboard/`) sont des rendus reconstitués, pas des captures d'écran : `docs/captures/captures.html` redessine
 le bandeau, le pied, les états d'une barre et le panneau avec les mêmes couleurs et proportions que le mod
 (`gaugeSvg` dans `plugin/claude/draw.tsx`). Une vue par ancre (`#bandeau-fr`, `#pied-en`, `#barres-fr`,
 `#panneau-en`…), capturée par Edge sans fenêtre, par exemple :
@@ -292,3 +356,12 @@ le bandeau, le pied, les états d'une barre et le panneau avec les mêmes couleu
 Tailles : bandeau 763×142, pied 763×78, barres 763×112, panneau 520×270. Après un changement de dessin dans le mod,
 reporter les couleurs ou les proportions dans `captures.html`, puis refaire les huit images (`.png` en français,
 `.en.png` en anglais).
+
+Le panneau Antigravity (`panneau-antigravity.png`, `panneau-antigravity.en.png`) vient de son vrai code
+(`plugin/antigravity/ui/`), nourri de chiffres d'exemple. Le script écrit une page, qu'Edge photographie (640×567, échelle 1,5).
+À refaire dans les deux langues après un changement du panneau. En français (pour l'anglais, `en` et `panneau-antigravity.en.png`) :
+
+```powershell
+node docs/captures/antigravity.mjs fr "$env:TEMP\panneau.html"
+& 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' --headless --disable-gpu --hide-scrollbars --virtual-time-budget=3000 --force-device-scale-factor=1.5 --window-size=640,567 --screenshot="$PWD\docs\panneau-antigravity.png" "file:///$(($env:TEMP -replace '\\','/'))/panneau.html"
+```
