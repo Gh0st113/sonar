@@ -15,7 +15,7 @@ import { keepReadings } from '../lib/quota-log.mjs';
 import {
   USAGE_FILE, detectHostLocale, getDataDir, loadState, loadUserConfig, saveState,
 } from '../lib/store.mjs';
-import { parseAgyTranscript } from '../lib/transcript.mjs';
+import { modelSlug, parseAgyTranscript } from '../lib/transcript.mjs';
 import { measureInBackground, parseStatusLineQuota } from '../lib/usage.mjs';
 import { buildSonarView, selectActiveGroup } from '../lib/view.mjs';
 
@@ -66,7 +66,14 @@ export async function renderFromStatusLinePayload(payload, {
   const txPath = p.transcript_path || (sessionId ? findTranscriptBySessionId(sessionId, homeDir) : undefined);
   const txFile = readTranscriptFile(txPath);
   const tx = txFile ? parseAgyTranscript(txFile.text, txFile.truncated) : undefined;
-  const model = (typeof p.model === 'string' ? p.model : (p.model?.id || p.model?.display_name)) || tx?.model;
+  const cleanModel = (v) => (typeof v === 'string' && v.trim() && v.trim().toLowerCase() !== 'auto' ? v.trim() : undefined);
+  const rawModel = typeof p.model === 'string' ? cleanModel(p.model) : (cleanModel(p.model?.id) || cleanModel(p.model?.display_name));
+  const effort = p.model && typeof p.model === 'object' ? p.model.effort : undefined;
+  const txModel = tx?.lastResponse?.model;
+  const txSlug = modelSlug(txModel);
+  const model = !rawModel ? tx?.model
+    : txSlug && (modelSlug(rawModel, effort) === txSlug || modelSlug(rawModel) === txSlug) ? txModel
+    : rawModel;
   // Figures that leave out the model's pool say nothing about it: use the latest that have it (none from the future: the
   // clock was set back).
   const { cliUsage, usage: measured } = loadState(dataDir, USAGE_FILE);

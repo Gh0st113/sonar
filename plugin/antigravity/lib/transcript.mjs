@@ -3,13 +3,32 @@ import { TTL, inferTtl } from '../../core/cache.mjs';
 import { H, isNumber } from '../../core/format.mjs';
 
 /**
- * True when the model is a Gemini one. Gemini's implicit cache has no fixed lifetime (on 252 real logs, a turn still
- * read it back 3 times in 4 after 6 to 20 min, 1 time in 2 after 1 to 3 h, and in none of the 3 later cases), so
- * inferAgyTtl never deduces one for it.
+ * True when the model is a Gemini one (including Antigravity's Orchestrator display names, backed by Gemini).
+ * Gemini's implicit cache has no fixed lifetime (on 252 real logs, a turn still read it back 3 times in 4 after 6 to
+ * 20 min, 1 time in 2 after 1 to 3 h, and in none of the 3 later cases), so inferAgyTtl never deduces one for it.
  * @param {string | undefined} model model name
  * @returns {boolean} true when the model is a Gemini one
  */
-export const isGemini = (model) => /gemini/i.test(model ?? '');
+export const isGemini = (model) => /gemini|^orchestrator\b/i.test(model ?? '');
+
+/**
+ * Canonical form of a model id or Antigravity CLI display name (plus optional separate effort) for equality checks against
+ * a transcript slug: e.g. both "Gemini Neon (High)" and "gemini-4-neon-high" map to "gemini-neon-high".
+ * @param {string | undefined} raw model id or display name
+ * @param {string | undefined} [effort] separate effort field from CLI statusLine stdin
+ * @returns {string} canonical slug for comparison, '' when empty
+ */
+export function modelSlug(raw, effort) {
+  let s = String(raw ?? '').trim().replace(/^models\//i, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const e = String(effort ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  s = s.replace(/^orchestrator-carbon(?=-|$)/, 'gemini-pro-orchestrator')
+    .replace(/^orchestrator-neon(?=-|$)/, 'gemini-pro-orchestrator-neon');
+  if (s && e && !/-(?:minimal|low|medium|x?high|max|thinking)$/.test(s)) s = `${s}-${e}`;
+  return s
+    .replace(/^gemini-4-(hydrogen|neon|carbon)(?=-|$)/, 'gemini-$1')
+    .replace(/^gemini-hydrogen-tiered(?=-|$)/, 'gemini-hydrogen');
+}
 
 /**
  * Deduces prompt cache TTL across two Antigravity PLANNER_RESPONSE steps, never for Gemini.

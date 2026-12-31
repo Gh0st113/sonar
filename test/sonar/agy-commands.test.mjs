@@ -6,7 +6,7 @@ import path from 'node:path';
 import {
   H, iso, withTempDir, callTool, bucket, useFakeHome,
 } from './antigravity-helpers.mjs';
-import { parseAgyCommand } from '../../plugin/antigravity/lib/commands.mjs';
+import { applyCommand, parseAgyCommand } from '../../plugin/antigravity/lib/commands.mjs';
 import { resolveAgyQuotaLogPath } from '../../plugin/antigravity/lib/quota-log.mjs';
 import {
   USAGE_FILE, detectHostLocale, loadState, loadUserConfig, saveState, saveUserConfig,
@@ -134,5 +134,26 @@ test('/sonar refresh: says so when the measurement failed, and only then', async
       if (back === undefined) delete process.env.SONAR_AGY_BIN;
       else process.env.SONAR_AGY_BIN = back;
     }
+  });
+});
+
+test('applyCommand: strips /sonar, /sonar:sonar and :sonar prefixes (agy CLI)', async () => {
+  await withTempDir((dir) => {
+    saveUserConfig({ language: 'fr' }, dir);
+    assert.deepEqual(applyCommand('/sonar:sonar', dir, dir), { forceRefresh: false });
+    assert.deepEqual(applyCommand(':sonar', dir, dir), { forceRefresh: false });
+
+    const r1 = applyCommand('/sonar:sonar lang en', dir, dir);
+    assert.equal(r1.message, 'Language: English.');
+    assert.equal(loadUserConfig(dir).language, 'en');
+
+    saveUserConfig({ language: 'fr' }, dir);
+    const r2 = applyCommand(':sonar lang en', dir, dir);
+    assert.equal(r2.message, 'Language: English.');
+    assert.equal(loadUserConfig(dir).language, 'en');
+
+    const r3 = applyCommand('/sonar:sonar banner', dir, dir);
+    assert.equal(r3.message, 'Banner turned on in the CLI status line.');
+    assert.equal(loadUserConfig(dir).banner, true);
   });
 });

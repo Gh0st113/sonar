@@ -69,13 +69,13 @@ export function refusal(name, dataDir) {
 
 /**
  * Parses and applies a /sonar command: saves settings changes and builds the reply message.
- * @param {string | undefined} argsStr raw command line, leading /sonar stripped
+ * @param {string | undefined} argsStr raw command line, leading /sonar, /sonar:sonar or :sonar stripped
  * @param {string} dataDir sonar data directory
  * @param {string} [homeDir] home directory, for quota log path resolution
  * @returns {{ forceRefresh: boolean, message?: string | Function }} outcome; message may be a function of the refreshed data
  */
 export function applyCommand(argsStr, dataDir, homeDir = os.homedir()) {
-  const raw = String(argsStr ?? '').trim().replace(/^\/sonar(\s+|$)/i, '');
+  const raw = String(argsStr ?? '').trim().replace(/^(?:\/sonar(?::sonar)?|:sonar)(\s+|$)/i, '');
   if (!raw) return { forceRefresh: false };
 
   const curCfg = readConfig(loadUserConfig(dataDir), detectHostLocale());

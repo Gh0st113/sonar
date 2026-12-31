@@ -162,3 +162,5 @@ commande d'Antigravity, qui peut aller en ligne.
 | `/sonar actualiser` | mesurer de nouveau les quotas |
 
 Les mots anglais marchent aussi : `dashboard`, `banner`, `hide`, `show`, `lang`, `clock`, `log`, `refresh`.
+
+Dans le CLI `agy`, les commandes slash de plugin prennent le préfixe `/sonar:sonar` (par exemple `/sonar:sonar langue fr`).
