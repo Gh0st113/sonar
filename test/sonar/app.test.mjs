@@ -10,6 +10,7 @@ import {
 import {
   USAGE_FILE, loadUserConfig, saveState, saveUserConfig,
 } from '../../plugin/antigravity/lib/store.mjs';
+import { recordSession } from '../../plugin/antigravity/lib/conversations.mjs';
 import { handleRpcMessage } from '../../plugin/antigravity/bin/mcp-server.mjs';
 
 useFakeHome();
@@ -379,6 +380,8 @@ test('panel Settings: the other quota pools and the quota history can be hidden,
     measure(1);
     await callTool('sonar_snapshot', {}, opts);
     measure(2);
+    // The hooks named the model: its pool is known before any response.
+    recordSession({ conversationId: 'a', modelName: 'gemini-4-carbon-high' }, dir);
     const p = await mountPanel(opts);
     const cards = () => [/data-group="3p"/, /class="spark-svg"/].map((re) => re.test(p.html()));
     const boxes = () => ['otherPools', 'quotaHistory'].map((k) => p.field(k).checked);
@@ -409,14 +412,33 @@ test('panel Settings: the other quota pools and the quota history can be hidden,
     assert.deepEqual(cards(), [false, false]);
     assert.deepEqual(logged(), [['gemini', 10], ['3p', 20], ['gemini', 20], ['3p', 40], ['gemini', 30], ['3p', 60]]);
 
+    // Another model: its own pool takes the main card, and the Gemini one is now hidden.
+    recordSession({ conversationId: 'a', modelName: 'claude-opus-5-6' }, dir);
+    p.poll();
+    await p.answer(p.last(), await callTool('sonar_snapshot', {}, opts));
+    assert.match(p.html(), /Claude and GPT Models[\s\S]*60%/);
+    assert.doesNotMatch(p.html(), /Gemini Models|data-group/);
+    recordSession({ conversationId: 'a', modelName: 'gemini-4-carbon-high' }, dir);
+
     // A result from before these settings, shown again by the host after an update: nothing is hidden.
     await p.result(p.snap({ otherPools: undefined, quotaHistory: undefined }));
     assert.deepEqual([cards(), boxes()], [[true, true], [true, true]]);
     await p.result(p.snap({ otherPools: false, quotaHistory: false }));
     assert.deepEqual([cards(), boxes()], [[false, false], [false, false]]);
 
+    // Unknown model, or no measurement of its pool: the other cards may hold the only useful figures, so they stay.
+    const hiding = { otherPools: false, quotaHistory: false };
+    const { session } = p.snap().structuredContent;
+    await p.result(p.snap(hiding, { session: { ...session, model: null } }));
+    assert.deepEqual([cards(), boxes()], [[true, false], [false, false]]);
+    await p.result(p.snap(hiding, { activeGroup: null }));
+    assert.deepEqual(cards(), [true, false]);
+    await p.result(p.snap(hiding));
+    assert.deepEqual(cards(), [false, false]);
+
     // Back on; then the French labels.
     await toggle('otherPools');
+    assert.deepEqual([cards(), boxes()], [[true, false], [true, false]]);
     await toggle('quotaHistory');
     assert.deepEqual([cards(), boxes()], [[true, true], [true, true]]);
     await p.result(p.snap({}, { lang: 'fr' }));

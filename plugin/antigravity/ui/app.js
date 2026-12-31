@@ -386,7 +386,9 @@ function render(quiet = false) {
       })()
     : '';
 
-  const otherPools = state.config?.otherPools === false ? [] : state.secondaryGroups ?? [];
+  // Hidden only beside the model's own pool: with an unknown model or an unmeasured pool, they may hold the only figures.
+  const hidePools = state.config?.otherPools === false && state.activeGroup && state.session?.model;
+  const otherPools = hidePools ? [] : state.secondaryGroups ?? [];
   const secondaryHtml = otherPools.map((g) => `<details class="card secondary" data-group="${esc(g.id)}"${openSecondary.has(g.id) ? ' open' : ''}>
     <summary>
       <span class="card-title">${esc(g.name || t.otherLimits)}</span>
