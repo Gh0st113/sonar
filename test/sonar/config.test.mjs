@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { DEFAULTS, SEGMENTS, hostLanguage, parseCommand, readConfig, systemLocale } from '../../plugin/core/config.mjs';
 import { FR } from './helpers.mjs';
 
@@ -47,6 +48,17 @@ test('config: defaults, auto language from the locale, invalid values ignored', 
   assert.equal(readConfig({ quotaLog: false, quotaLogPath: ' /custom/q.jsonl ' }).logPath, '/custom/q.jsonl');
   assert.equal(readConfig({ quotaLog: true, quotaLogPath: '/custom/q.jsonl' }).log, '/custom/q.jsonl');
   assert.equal(readConfig({ quotaLog: true, quotaLogPath: '/custom/q.jsonl' }).logPath, '/custom/q.jsonl');
+});
+
+test('plugin options: the defaults declared, written under each field and used are the same', () => {
+  const { userConfig } = JSON.parse(fs.readFileSync(new URL('../../plugin/.claude-plugin/plugin.json', import.meta.url), 'utf8'));
+  const declared = Object.fromEntries(Object.entries(userConfig).map(([k, o]) => [k, o.default]));
+  assert.deepEqual(readConfig(declared), readConfig({}));
+  // The host leaves texts and numbers never set empty: the description is the only place where the user sees the default.
+  for (const [key, o] of Object.entries(userConfig)) {
+    const said = key === 'quotaLogPath' ? 'Default, when empty: ~/.claude/sonar/quota-log.jsonl' : `Default: ${o.default === false ? 'off' : o.default}`;
+    assert.ok(o.description.endsWith(said), key);
+  }
 });
 
 test('/sonar command, in French and English', () => {

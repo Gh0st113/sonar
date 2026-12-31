@@ -207,6 +207,17 @@ both **Claude Code** and **Google Antigravity** (kept strictly separate).
 
 In the Antigravity CLI (`agy`), plugin slash commands use the `/sonar:sonar` prefix (for example `/sonar:sonar banner`).
 
+## Settings
+
+Language, clock, colour thresholds, items shown, protected branches, usage limit log:
+
+- **Claude Desktop**: open your plugins, then **sonar**, then the **Settings** tab. An empty field keeps the default, written
+  under it. New sessions use your settings.
+- **Claude Code in a terminal**: type `/plugin configure sonar@sonar-mods`.
+- **Antigravity**: **Settings** button of the Sonar panel.
+
+Each option is described in [docs/details.md](docs/details.md#options).
+
 ## FAQ
 
 <details>
