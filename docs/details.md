@@ -68,8 +68,8 @@ claude plugin install sonar@sonar-mods
 
 The mod is then read **from that folder**: after an edit, `/reload-plugins` in the session is enough.
 
-Systems: Windows (desktop app and terminal) and Linux (terminal, tried on Ubuntu); macOS expected, not tried yet
-([testers welcome](https://github.com/Gh0st113/sonar/issues)).
+Systems: Windows, macOS and Linux (terminal, tried on Ubuntu). On Linux, the Antigravity plugin only has automated tests
+([feedback welcome](https://github.com/Gh0st113/sonar/issues)).
 
 ## Install in Antigravity: requirements and update
 

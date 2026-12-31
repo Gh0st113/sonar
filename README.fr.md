@@ -212,9 +212,10 @@ ensuite tout seul, sans passer par le modèle.
 <details>
 <summary>Sur quels systèmes ?</summary>
 
-Dans Claude : Windows (Claude Desktop et terminal) et Linux (terminal). macOS devrait fonctionner mais n'a pas encore été essayé :
-[testeurs bienvenus](https://github.com/Gh0st113/sonar/issues). Dans le terminal, les barres sont remplacées par du
-texte. Dans Antigravity, sonar est essayé sous Windows.
+Sonar est essayé sous Windows et macOS, et sous Linux avec Claude Code dans le terminal. Sous Linux, le plugin Antigravity
+n'a pour l'instant que des tests automatiques : [retours bienvenus](https://github.com/Gh0st113/sonar/issues).
+
+Avec Claude Code dans le terminal, les barres sont remplacées par du texte.
 </details>
 
 <details>

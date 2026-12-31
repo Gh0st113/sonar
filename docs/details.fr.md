@@ -69,8 +69,8 @@ claude plugin install sonar@sonar-mods
 
 Le mod est alors lu **depuis ce dossier** : après une modification, `/reload-plugins` dans la session suffit.
 
-Systèmes : Windows (appli et terminal) et Linux (terminal, essayé sous Ubuntu) ; macOS attendu, pas encore essayé
-([testeurs bienvenus](https://github.com/Gh0st113/sonar/issues)).
+Systèmes : Windows, macOS et Linux (terminal, essayé sous Ubuntu). Sous Linux, le plugin Antigravity n'a que des tests
+automatiques ([retours bienvenus](https://github.com/Gh0st113/sonar/issues)).
 
 ## Installer dans Antigravity : prérequis et mise à jour
 
