@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readConfig } from '../../plugin/core/config.mjs';
+import { PALETTE, gaugeColor } from '../../plugin/core/gauge.mjs';
 import { takeReading } from '../../plugin/core/quota-log.mjs';
-import { freshQuotas, keptQuotas, pace } from '../../plugin/core/quotas.mjs';
-import { H, D, T0, iso, q5, q7 } from './helpers.mjs';
+import { earlyResetOf, freshQuotas, keptQuotas, mergeReading, pace } from '../../plugin/core/quotas.mjs';
+import { gauges } from '../../plugin/core/view.mjs';
+import { H, D, T0, FR, iso, q5, q7 } from './helpers.mjs';
 
 test('7d pace: on time, ahead, well ahead', () => {
   // mid-window (3.5 d elapsed): expected 50 %
@@ -117,4 +119,182 @@ test('fresh quotas: a more recent reading from the same account taken window by 
   assert.equal(freshQuotas([{ kind: 'five_hour', percentUsed: 90 }], T0 - 3 * H, following, T0, 'a')[0].percentUsed, 10);
   assert.deepEqual(freshQuotas(live, undefined, fresh, T0, 'b'), live);
   assert.deepEqual(seen(freshQuotas(live, T0 - 3 * H, undefined, T0, 'a')).map(x => x[1]), [40, 20, 5]);
+});
+
+// Issue #104: early window reset (% drops back to ~0 while resetsAt stays the same).
+test('early reset (7d, issue #104): 90% -> 0% -> 60% turns green into orange (warn) and 66% into red (alert), perDay unchanged', () => {
+  const end7 = iso(T0 + 2 * D); // Sun 10:00 -> Sun+7d 10:00, T0 = Fri 10:00 (2 d left)
+  const resetAt = T0 - 2 * D;   // Wed 10:00 (4 d left at reset)
+  const colorOf = (qs, now) => gaugeColor(gauges({ quotas: qs }, now, FR)[0]);
+
+  // Baseline without early reset: 5/7 elapsed (~71.4%), 60% looks green (ok).
+  const nominal = pace({ kind: 'seven_day', percentUsed: 60, resetsAt: end7 }, T0);
+  assert.equal(nominal.level, 'ok');
+  assert.equal(colorOf([{ kind: 'seven_day', percentUsed: 60, resetsAt: end7 }], T0), PALETTE.spare);
+
+  // Sequence: 90% before reset -> 0% at Wed 10:00 -> 60% at Fri 10:00.
+  const r1 = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 90, resetsAt: end7 }], resetAt - H), undefined, 'a');
+  const r2 = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 0, resetsAt: end7 }], resetAt), r1, 'a');
+  const r3 = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 60, resetsAt: end7 }], T0), r2, 'a');
+  assert.equal(earlyResetOf(r2, 'seven_day', end7, resetAt, 'a'), resetAt);
+  assert.equal(earlyResetOf(r3, 'seven_day', end7, T0, 'a'), resetAt);
+
+  const live60 = freshQuotas([{ kind: 'seven_day', percentUsed: 60, resetsAt: end7 }], T0, r3, T0, 'a');
+  assert.equal(live60[0].since, resetAt);
+  const p60 = pace(live60[0], T0);
+  assert.equal(p60.part, 0.5);
+  assert.equal(p60.expected, 50);
+  assert.equal(p60.ahead, 10);
+  assert.equal(p60.level, 'warn');
+  assert.equal(p60.perDay, 20);
+  assert.equal(colorOf(live60, T0), PALETTE.ahead);
+
+  // 66% at Fri 10:00: ahead = +16 > 15 -> alert (red).
+  const live66 = freshQuotas([{ kind: 'seven_day', percentUsed: 66, resetsAt: end7 }], T0, r3, T0, 'a');
+  assert.equal(pace(live66[0], T0).level, 'alert');
+  assert.equal(colorOf(live66, T0), PALETTE.alert);
+});
+
+test('early reset (5h discriminating): 85% -> 2% at T0 - 1h (resets T0 + 3h), 35% at T0 is warn and 45% is alert', () => {
+  const end5 = iso(T0 + 3 * H);
+  const resetAt = T0 - H;
+  // Without early reset: 2 h / 5 h = 40% elapsed -> 35% is ok (green).
+  assert.equal(pace({ kind: 'five_hour', percentUsed: 35, resetsAt: end5 }, T0).level, 'ok');
+
+  const r1 = mergeReading(takeReading([{ kind: 'five_hour', percentUsed: 85, resetsAt: end5 }], T0 - 2 * H), undefined, 'a');
+  const r2 = mergeReading(takeReading([{ kind: 'five_hour', percentUsed: 2, resetsAt: end5 }], resetAt), r1, 'a');
+  const r3 = mergeReading(takeReading([{ kind: 'five_hour', percentUsed: 35, resetsAt: end5 }], T0), r2, 'a');
+  const q35 = freshQuotas([{ kind: 'five_hour', percentUsed: 35, resetsAt: end5 }], T0, r3, T0, 'a')[0];
+  const p35 = pace(q35, T0);
+  assert.equal(p35.part, 0.25);
+  assert.equal(p35.ahead, 10);
+  assert.equal(p35.level, 'warn');
+  const q45 = freshQuotas([{ kind: 'five_hour', percentUsed: 45, resetsAt: end5 }], T0, r3, T0, 'a')[0];
+  assert.equal(pace(q45, T0).level, 'alert');
+});
+
+test('early reset: grace period kept right after reset, small drops ignored, normal reset purges, second reset updates', () => {
+  const end7 = iso(T0 + 4 * D);
+  const end5 = iso(T0 + 3 * H);
+  // Grace period right after early reset (f = 0 -> 100/7 for 7d, 20% for 5h).
+  const p7Grace = pace({ kind: 'seven_day', percentUsed: 10, resetsAt: end7, since: T0 }, T0);
+  assert.equal(p7Grace.part, 0);
+  assert.ok(Math.abs(p7Grace.expected - 100 / 7) < 1e-9);
+  assert.equal(p7Grace.level, 'ok');
+  assert.equal(pace({ kind: 'seven_day', percentUsed: 20, resetsAt: end7, since: T0 }, T0).level, 'warn');
+  assert.equal(pace({ kind: 'five_hour', percentUsed: 20, resetsAt: end5, since: T0 }, T0).level, 'ok');
+  assert.equal(pace({ kind: 'five_hour', percentUsed: 26, resetsAt: end5, since: T0 }, T0).level, 'warn');
+
+  // Small drops or thresholds not met: 50 -> 45, 15 -> 4, 90 -> 10 are ignored.
+  for (const [prev, next] of [[50, 45], [15, 4], [90, 10]]) {
+    const a = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: prev, resetsAt: end7 }], T0 - H), undefined, 'a');
+    const b = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: next, resetsAt: end7 }], T0), a, 'a');
+    assert.equal(earlyResetOf(b, 'seven_day', end7, T0, 'a'), undefined, `${prev} -> ${next}`);
+  }
+
+  // Normal reset (resets_at moved to the next week) purges earlyResets.
+  const hi = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 90, resetsAt: end7 }], T0 - 2 * H), undefined, 'a');
+  const er1 = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 0, resetsAt: end7 }], T0 - H), hi, 'a');
+  assert.equal(earlyResetOf(er1, 'seven_day', end7, T0, 'a'), T0 - H);
+  const nextEnd7 = iso(T0 + 11 * D);
+  const nextWeek = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 0, resetsAt: nextEnd7 }], T0), er1, 'a');
+  assert.equal(earlyResetOf(nextWeek, 'seven_day', nextEnd7, T0, 'a'), undefined);
+  assert.equal(nextWeek.earlyResets, undefined);
+
+  // Second early reset in the same week moves `since` forward.
+  const mid = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 50, resetsAt: end7 }], T0 + H), er1, 'a');
+  assert.equal(earlyResetOf(mid, 'seven_day', end7, T0 + H, 'a'), T0 - H);
+  const er2 = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 0, resetsAt: end7 }], T0 + 2 * H), mid, 'a');
+  assert.equal(earlyResetOf(er2, 'seven_day', end7, T0 + 2 * H, 'a'), T0 + 2 * H);
+  const after2 = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 30, resetsAt: end7 }], T0 + 3 * H), er2, 'a');
+  assert.equal(earlyResetOf(after2, 'seven_day', end7, T0 + 3 * H, 'a'), T0 + 2 * H);
+  // Multi-session merge: an in-memory reading still on the 1st reset merged with a store carrying the 2nd keeps the 2nd (`Math.max`).
+  const staleMem = { ...takeReading([{ kind: 'seven_day', percentUsed: 40, resetsAt: end7 }], T0 + 4 * H), earlyResets: { seven_day: { resets_at: end7, since: T0 - H } } };
+  const reconciled = mergeReading(staleMem, er2, 'a');
+  assert.equal(earlyResetOf(reconciled, 'seven_day', end7, T0 + 4 * H, 'a'), T0 + 2 * H);
+  assert.equal(freshQuotas([{ kind: 'seven_day', percentUsed: 40, resetsAt: end7, since: T0 - H }], T0 + 4 * H, er2, T0 + 4 * H, 'a')[0].since, T0 + 2 * H);
+
+  // Stale high `before` older than `selfEntry.since` (failed store write) does not shift `since` forward on a <= 5% measure.
+  const lowAfterReset = { ...takeReading([{ kind: 'seven_day', percentUsed: 4, resetsAt: end7 }], T0), earlyResets: { seven_day: { resets_at: end7, since: T0 - H } } };
+  const keptOrig = mergeReading(lowAfterReset, hi, 'a');
+  assert.equal(earlyResetOf(keptOrig, 'seven_day', end7, T0, 'a'), T0 - H);
+
+  // When a newer store reading replaces live in the same window, a newer `q.since` on live is kept over an older `n.since`.
+  const newerStoreOlderReset = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 60, resetsAt: end7 }], T0 + 4 * H), er1, 'a');
+  const mergedLive = freshQuotas([{ kind: 'seven_day', percentUsed: 30, resetsAt: end7, since: T0 + 2 * H }], T0 + 3 * H, newerStoreOlderReset, T0 + 4 * H, 'a');
+  assert.equal(mergedLive[0].percentUsed, 60);
+  assert.equal(mergedLive[0].since, T0 + 2 * H);
+});
+
+test('early reset: partial readings, bare counter without resets_at, account isolation and preservation', () => {
+  const end7 = iso(T0 + 4 * D);
+  const end5 = iso(T0 + 3 * H);
+
+  // Partial reading (five_hour only) between 90% and 0% on seven_day preserves high and detects early reset.
+  const r1 = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 90, resetsAt: end7 }], T0 - 2 * H), undefined, 'a');
+  const partial = mergeReading(takeReading([{ kind: 'five_hour', percentUsed: 10, resetsAt: end5 }], T0 - H), r1, 'a');
+  const r3 = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 0, resetsAt: end7 }], T0), partial, 'a');
+  assert.equal(earlyResetOf(r3, 'seven_day', end7, T0, 'a'), T0);
+  // Partial reading after an early reset preserves `since`.
+  const partialAfter = mergeReading(takeReading([{ kind: 'five_hour', percentUsed: 20, resetsAt: end5 }], T0 + H), r3, 'a');
+  assert.equal(earlyResetOf(partialAfter, 'seven_day', end7, T0 + H, 'a'), T0);
+
+  // Counter without resets_at (e.g. Antigravity unused 5h window): does not purge open entry or crash.
+  const bare = mergeReading({ ts: iso(T0 + 2 * H), five_hour: { pct: 0 }, seven_day: { pct: 15, resets_at: end7 } }, partialAfter, 'a');
+  assert.equal(earlyResetOf(bare, 'seven_day', end7, T0 + 2 * H, 'a'), T0);
+
+  // Account isolation: another account's reading never triggers or leaks earlyResets, and `compte` is preserved/never copied from `before`.
+  const otherAcc = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 0, resetsAt: end7 }], T0), r1, 'b');
+  assert.equal(otherAcc.compte, 'b');
+  assert.equal(earlyResetOf(otherAcc, 'seven_day', end7, T0, 'b'), undefined);
+  assert.equal(earlyResetOf(r3, 'seven_day', end7, T0, 'b'), undefined);
+  // Account-less session (terminal) never inherits `before.compte` or `before.earlyResets`.
+  const terminal = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 0, resetsAt: end7 }], T0), r1, undefined);
+  assert.equal(terminal.compte, undefined);
+  assert.equal(earlyResetOf(terminal, 'seven_day', end7, T0, undefined), undefined);
+  // Self `earlyResets` already detected in memory survive even when `before` belongs to another account.
+  const keptSelf = mergeReading(r3, { ...r1, compte: 'b' }, 'a');
+  assert.equal(keptSelf.compte, 'a');
+  assert.equal(earlyResetOf(keptSelf, 'seven_day', end7, T0, 'a'), T0);
+});
+
+test('early reset: silent session, startup/resume without `at`, cold session, clock set back, and non-mutation', () => {
+  const end7 = iso(T0 + 4 * D);
+  const resetAt = T0 - H;
+  const r1 = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 90, resetsAt: end7 }], T0 - 2 * H), undefined, 'a');
+  const rReset = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 2, resetsAt: end7 }], resetAt), r1, 'a');
+
+  // Silent warm session (`at` before reset, live at 90%): newer reading with early reset replaces 90% with 2% + `since`.
+  const live90 = Object.freeze([Object.freeze({ kind: 'seven_day', percentUsed: 90, resetsAt: end7 })]);
+  const silent = freshQuotas(live90, T0 - 2 * H, rReset, T0, 'a');
+  assert.equal(silent[0].percentUsed, 2);
+  assert.equal(silent[0].since, resetAt);
+  assert.equal(silent[0].readAt, resetAt);
+  assert.equal(live90[0].since, undefined); // live never mutated
+
+  // Startup / resume without `at` (`session.usage()` stale at 90%): replaced by 2% post-reset from store.
+  const resumed = freshQuotas(live90, undefined, rReset, T0, 'a');
+  assert.equal(resumed[0].percentUsed, 2);
+  assert.equal(resumed[0].since, resetAt);
+  assert.equal(resumed[0].readAt, resetAt);
+
+  // Cold session (`keptQuotas`): carries `since`.
+  const cold = keptQuotas(rReset, T0, 'a');
+  assert.equal(cold.length, 1);
+  assert.equal(cold[0].percentUsed, 2);
+  assert.equal(cold[0].since, resetAt);
+
+  // Clock set back: `r.ts > now` with `since <= now` is ignored; `beforeTs > currTs` ignores `before`.
+  const futureReading = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 10, resetsAt: end7 }], T0 + H), rReset, 'a');
+  assert.equal(earlyResetOf(futureReading, 'seven_day', end7, T0, 'a'), undefined);
+  assert.deepEqual(keptQuotas(futureReading, T0, 'a'), []);
+
+  const beforeInFuture = mergeReading(takeReading([{ kind: 'seven_day', percentUsed: 0, resetsAt: end7 }], T0 - 3 * H), r1, 'a');
+  assert.equal(earlyResetOf(beforeInFuture, 'seven_day', end7, T0, 'a'), undefined);
+
+  // Non-mutation of `r` and `before`.
+  const frozenBefore = Object.freeze({ ...r1, seven_day: Object.freeze({ ...r1.seven_day }), earlyResets: Object.freeze({ seven_day: Object.freeze({ ...r1.earlyResets.seven_day }) }) });
+  const frozenR = Object.freeze({ ts: iso(resetAt), seven_day: Object.freeze({ pct: 0, resets_at: end7 }) });
+  const merged = mergeReading(frozenR, frozenBefore, 'a');
+  assert.equal(earlyResetOf(merged, 'seven_day', end7, T0, 'a'), resetAt);
 });

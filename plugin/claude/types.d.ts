@@ -1,6 +1,11 @@
-/** `keptAt`: time (ms) of a kept reading taken out in a cold session (a minimum); `readAt`: read time of an exact
- * value (live, or a more recent reading from another session) */
-export type SonarQuota = { kind: string; percentUsed: number; resetsAt?: string; keptAt?: number; readAt?: number }
+/**
+ * One usage-limit quota for the display.
+ * @remarks
+ * `keptAt`: time (ms) of a kept reading taken out in a cold session (a minimum);
+ * `readAt`: read time of an exact value (live, or a more recent reading from another session);
+ * `since`: time (ms) of an early reset detected within the current window, used as the pace origin.
+ */
+export type SonarQuota = { kind: string; percentUsed: number; resetsAt?: string; keptAt?: number; readAt?: number; since?: number }
 
 /** usage of the session: quotas, time (ms) of the measure, estimated cost in USD */
 export type SonarUsage = {

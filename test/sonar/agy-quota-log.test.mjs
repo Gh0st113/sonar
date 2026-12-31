@@ -8,6 +8,8 @@ import {
   persistQuotaReadings, poolReadings, readQuotaLogHistory, updateLogPools,
 } from '../../plugin/antigravity/lib/quota-log.mjs';
 import { loadState, loadUserConfig, saveUserConfig } from '../../plugin/antigravity/lib/store.mjs';
+import { buildSonarView } from '../../plugin/antigravity/lib/view.mjs';
+import { PALETTE, gaugeColor } from '../../plugin/core/gauge.mjs';
 import { MAX_LOG_SIZE } from '../../plugin/core/quota-log.mjs';
 
 useFakeHome();
@@ -213,5 +215,45 @@ test('quota log: when the full log cannot be replaced, no archive is left behind
     locked.mock.restore();
     assert.equal(persist(3).written, true);
     assert.equal(files().length, 2);
+  });
+});
+
+test('early reset (issue #104): gemini pool turns orange without affecting 3p, quota-log.jsonl stays free of earlyResets', async () => {
+  await withTempDir((dir) => {
+    const logPath = path.join(dir, 'quota-log.jsonl');
+    const cfg = { language: 'en', quotaLog: true, quotaLogPath: logPath };
+    const end7 = T0 + 2 * D;
+    const resetAt = T0 - 2 * D;
+    const groups = (gPct, pPct) => [
+      { id: 'gemini', name: 'Gemini', quotas: [quota('seven_day', gPct, end7)] },
+      { id: '3p', name: 'Claude/GPT', quotas: [quota('seven_day', pPct, end7)] },
+    ];
+
+    persistQuotaReadings(groups(90, 50), resetAt - H, cfg, dir, dir);
+    persistQuotaReadings(groups(0, 55), resetAt, cfg, dir, dir);
+    persistQuotaReadings(groups(60, 60), T0, cfg, dir, dir);
+
+    const state = loadState(dir);
+    assert.equal(state.cachedReadings.gemini.earlyResets.seven_day.since, resetAt);
+    assert.equal(state.cachedReadings['3p'].earlyResets?.seven_day?.since, undefined);
+
+    const view = buildSonarView({
+      groups: groups(60, 60),
+      quotasFetchedAt: T0,
+      cachedReadings: state.cachedReadings,
+      model: 'gemini-4-neon',
+    }, T0, cfg, 'en-US');
+    const geminiWeek = view.allGauges.find((g) => g.key === 'seven_day');
+    const thirdPartyWeek = view.secondaryGroups.find((g) => g.id === '3p').gauges.find((g) => g.key === 'seven_day');
+    assert.equal(geminiWeek.level, 'warn');
+    assert.equal(gaugeColor(geminiWeek), PALETTE.ahead);
+    assert.equal(thirdPartyWeek.level, 'ok');
+    assert.equal(gaugeColor(thirdPartyWeek), PALETTE.spare);
+
+    // quota-log.jsonl schema stays intact: no `earlyResets` field written to disk, and gemini 0% reset line is logged.
+    const logged = fs.readFileSync(logPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(logged.length, 6);
+    assert.ok(logged.some((entry) => entry.pool === 'gemini' && entry.seven_day?.pct === 0));
+    assert.ok(logged.every((entry) => !Object.hasOwn(entry, 'earlyResets')));
   });
 });

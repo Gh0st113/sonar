@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readConfig } from '../../core/config.mjs';
 import { MAX_LOG_SIZE, archivePathOf, needsHome, resolveLogPath, takeReading } from '../../core/quota-log.mjs';
+import { mergeReading } from '../../core/quotas.mjs';
 import { ensureDir, readTextFile, remove, withLock, writeFileAtomic } from './io.mjs';
 import { own } from './pricing.mjs';
 import { isSafeLogPath } from './settings.mjs';
@@ -158,7 +159,10 @@ export function keepReadings(groups, now, dataDir = getDataDir()) {
   if (newer(loadState(dataDir)).length === 0) return readings;
   saveState((cur) => ({
     ...cur,
-    cachedReadings: { ...(cur.cachedReadings ?? {}), ...Object.fromEntries(newer(cur).map((r) => [r.pool, r])) },
+    cachedReadings: {
+      ...(cur.cachedReadings ?? {}),
+      ...Object.fromEntries(newer(cur).map((r) => [r.pool, mergeReading(r, own(cur.cachedReadings, r.pool))])),
+    },
   }), dataDir);
   return readings;
 }
