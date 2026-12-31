@@ -15,7 +15,8 @@ import type { SonarRepo, SonarUsage, SonarResponse } from './types'
 import { inferTtl } from '../core/cache.mjs'
 import { hostLanguage, parseCommand, systemLocale } from '../core/config.mjs'
 import { parseGitStatus, repoNameOf } from '../core/git.mjs'
-import { needsHome, archivePathOf, resolveLogPath, readingKey, takeReading } from '../core/quota-log.mjs'
+import { LOG_WINDOWS, needsHome, archivePathOf, resolveLogPath, readingKey, takeReading } from '../core/quota-log.mjs'
+import { freshQuotas, mergeReading } from '../core/quotas.mjs'
 import { SEP_FOOTER, toText } from '../core/view.mjs'
 import { updateLog } from './quota-log.mjs'
 import { KEPT_KEY, account, cfg, configure, homeFolder, isTtlForced, orUndefined, setAccount, txt } from './state.ts'
@@ -51,6 +52,9 @@ let gitRunning = false
 let logFilePath: string | undefined
 let lastKey = ''
 let pendingWrite: Promise<unknown> = Promise.resolve()
+// Kept reading in memory (detects early resets immediately without waiting for $.store, survives /clear) and write queue.
+let sessionReading: Reading | undefined
+let pendingKeep: Promise<unknown> = Promise.resolve()
 
 // ——— Constants ———
 const PANE = 'sonar'
@@ -115,24 +119,56 @@ function logReading($: EngineInterface, r: Reading, now: number) {
 }
 
 /**
- * The live reading is kept in the store (for everyone, log or not).
+ * The live reading is merged with the stored reading and kept in the store (for everyone, log or not).
  * @remarks
- * A new session takes it out as a minimum while the engine has nothing (quotas.mjs, keptQuotas). The live value
- * always overwrites it, even lower; several sessions: the last write wins, without a lock (at worst a slightly
- * older reading, shown with its age). Rewritten at each measure, same figures: the shown age is that of the last
- * read, not of the last change. A session that does not know its account (terminal) does not overwrite a reading
- * that carries one: it could be from another account, and the "other account" protection would be skipped.
+ * A new session takes it out as a minimum while the engine has nothing (quotas.mjs, keptQuotas), and early window
+ * resets are persisted in `earlyResets` until `resets_at` moves. Writes are serialized on `pendingKeep` so an older
+ * store read cannot clobber a newer measure; `prevSession` and the stored reading are ordered chronologically before
+ * applying the raw reading `r`, so two sessions seeing the same reset keep the earlier `since`. A session that does
+ * not know its account (terminal) does not overwrite a reading that carries one (or when `store.get` fails): it could
+ * be from another account, and the "other account" protection would be skipped. An older reading never overwrites a
+ * strictly newer non-future stored reading of the same account.
  * @param $ engine interface
- * @param r reading of the measure
+ * @param r raw reading of the measure
+ * @param prevSession previous in-memory reading before `r`
+ * @param local reading already merged against `prevSession`
+ * @param now time of the measure, in ms
  */
-function keepReading($: EngineInterface, r: Reading) {
-  void (async () => {
-    if (!account) {
-      const before = await $.store.get(KEPT_KEY) as { compte?: unknown } | undefined
-      if (before?.compte) return
+function keepReading($: EngineInterface, r: Reading, prevSession: Reading | undefined, local: Reading, now: number) {
+  const acct = account
+  pendingKeep = pendingKeep.then(async () => {
+    if (acct !== account) return
+    let readOk = true
+    const before = await $.store.get(KEPT_KEY).catch(() => {
+      readOk = false
+      return undefined
+    }) as { ts?: unknown; compte?: unknown } | undefined
+    const beforeTs = Date.parse(String(before?.ts ?? ''))
+    const usableBefore = before && Number.isFinite(beforeTs) && beforeTs <= now
+      && !(acct && before.compte && acct !== before.compte)
+      && !(!acct && before.compte)
+      ? before : undefined
+    const prevTs = Date.parse(String(prevSession?.ts ?? ''))
+    const orderedPrev = !prevSession ? usableBefore
+      : (!usableBefore || !(beforeTs > prevTs)) ? mergeReading(prevSession, usableBefore, acct)
+      : mergeReading(usableBefore, prevSession, acct)
+    const merged = mergeReading(r, orderedPrev, acct)
+    if (sessionReading === local) sessionReading = merged
+    const curNow = await $.clock.now()
+    const skipStore = (!acct && (!readOk || Boolean(before?.compte)))
+      || (beforeTs > now && beforeTs <= curNow && !(acct && before?.compte && acct !== before.compte))
+    if (!skipStore) await orUndefined(() => $.store.set(KEPT_KEY, merged))
+    const hasDiffSince = LOG_WINDOWS.some((k: string) => {
+      const ms = (merged?.earlyResets?.[k] as { since?: unknown } | undefined)?.since
+      const ls = (local?.earlyResets?.[k] as { since?: unknown } | undefined)?.since
+      return ms !== ls
+    })
+    if (hasDiffSince) {
+      await update($, usage, cur => (cur?.at === now
+        ? { ...cur, quotas: freshQuotas(cur.quotas.map(({ since: _, ...q }) => q), now, merged, now, acct) }
+        : cur))
     }
-    await $.store.set(KEPT_KEY, account ? { ...r, compte: account } : r)
-  })().catch(() => undefined)
+  }).catch(() => undefined)
 }
 
 // ——— Git and timer ———
@@ -244,6 +280,7 @@ async function onSessionStart(
     lastGitAt = 0
     logFilePath = undefined
     lastKey = ''
+    sessionReading = undefined
     const id = await orUndefined(() => $.env.get('CLAUDE_CODE_ACCOUNT_UUID'))
     setAccount(id && /^[\w-]+$/.test(id) ? id : undefined)
     await update($, usage, () => null)
@@ -359,14 +396,21 @@ export const register: Register = (on, options) => {
   on('session.measure', async ($, e, next) => {
     try {
       const now = await $.clock.now()
-      const m = toUsage(e, now)
-      await update($, usage, () => m)
+      let m = toUsage(e, now)
       // One reading per measure, dated of the measure: the session never takes its own reading for a more recent one
       // (freshQuotas). Without quota (out of subscription), nothing to log nor keep.
       const r = takeReading(m.quotas, now)
+      let prevSession: Reading | undefined
+      let local: Reading | undefined
       if (r) {
+        prevSession = sessionReading
+        local = sessionReading = mergeReading(r, prevSession, account)
+        m = { ...m, quotas: freshQuotas(m.quotas, now, local, now, account) }
+      }
+      await update($, usage, () => m)
+      if (r && local) {
         logReading($, r, now)
-        keepReading($, r)
+        keepReading($, r, prevSession, local, now)
       }
     } catch { /* same */ }
     return next(e)

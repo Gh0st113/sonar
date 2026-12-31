@@ -116,6 +116,10 @@ session's next response takes over again. Only readings received with a response
 hands back when a session already under way is opened date from its last response, at an unknown time; they show
 without an age and give way to any kept reading.
 
+Early window reset: when a 5h or 7d limit drops from at least 20% to 5% or less without its reset time changing, pace
+is recomputed from that drop with the same start-of-window grace and kept locally until the reset time moves (a reset
+whose first post-reset reading is already above 5% is not detected).
+
 ## `/sonar` command (English or French words)
 
 | Command | Effect |

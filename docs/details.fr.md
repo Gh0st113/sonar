@@ -118,6 +118,10 @@ remise à zéro. La réponse suivante de la session reprend la main. Seuls les r
 les quotas que le moteur redonne à l'ouverture d'une session déjà commencée datent de sa dernière réponse, d'heure
 inconnue ; ils s'affichent sans âge et cèdent à tout relevé gardé.
 
+Remise à zéro anticipée : lorsqu'un quota 5 h ou 7 j retombe d'au moins 20 % à 5 % ou moins sans que son heure de remise
+change, le rythme repart de cette chute avec la même marge de début de fenêtre et reste gardé localement jusqu'au
+changement de l'heure de remise (une remise dont le premier relevé dépasse déjà 5 % n'est pas détectée).
+
 ## Commande `/sonar` (mots français ou anglais)
 
 | Commande | Effet |

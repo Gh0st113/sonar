@@ -49,7 +49,7 @@ let gitRuns = 0
 let gitBroken = false
 let openPanes: { id: string }[] = []
 // `ownStore`: no mocked store, the test plugs in its own.
-function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo'; pane?: boolean; tail?: string; store?: Record<string, unknown>; ownStore?: boolean; surfaces?: ('desktop' | 'terminal')[] | 'failing'; gitSlow?: boolean; onProcess?: (argv: string[], timeoutMs?: number) => Promise<{ exitCode: number; stdout: string; stderr: string } | undefined> | { exitCode: number; stdout: string; stderr: string } | undefined } = {}) {
+function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo'; pane?: boolean; tail?: string; store?: Record<string, unknown>; ownStore?: boolean; surfaces?: ('desktop' | 'terminal')[] | 'failing'; gitSlow?: boolean; rateLimits?: { kind: string; percentUsed: number; resetsAt?: string }[]; onProcess?: (argv: string[], timeoutMs?: number) => Promise<{ exitCode: number; stdout: string; stderr: string } | undefined> | { exitCode: number; stdout: string; stderr: string } | undefined } = {}) {
   const clock = mock.clock(on, { now: T0 })
   // Reset between tests: a call from a previous test must not pass for the current one.
   argvTail = []
@@ -65,7 +65,7 @@ function mockEngine(on: On, opts: { git?: 'ok' | 'main' | 'failing' | 'no-repo';
   if (!opts.ownStore) mock.store(on, opts.store)
   on('command.register', () => ({ value: { command: 'sonar' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.usage', () => ({ value: { startedAt: T0, context: { window: 200_000 }, rateLimits: [] } }))
+  on('session.usage', () => ({ value: { startedAt: T0, context: { window: 200_000 }, rateLimits: opts.rateLimits ?? [] } }))
   on('session.repo', () => ({ value: opts.git === 'no-repo' ? null : { root: 'C:/Code/projet-a', remote: 'git@github.com:octo/projet-a.git', internal: false, name: null } }))
   on('process.run', async (_, e) => {
     if (opts.onProcess) {
@@ -1636,4 +1636,292 @@ test('dashboard refresh: --auto forwards CLAUDE_CONFIG_DIR and handles code 3 ra
   autoCode = 0
   await clock.advance(120_000)
   expect(updates).toHaveLength(5)
+})
+
+// Issue #104: early window reset (% drops back to ~0 while resetsAt stays the same).
+test('early reset: banner SVG turns orange after reset, persists across sessions, and keeps 20 %/j', FR, async ($, on) => {
+  const clock = mockEngine(on, { git: 'no-repo', ownStore: true })
+  const store = visibleStore(on)
+  mock.env(on, { CLAUDE_CODE_ACCOUNT_UUID: 'compte-a' })
+  const D = 24 * H
+  const end7 = iso(T0 + 4 * D)
+  const week = (pct: number) => ({ ...USAGE, rateLimits: [{ kind: 'seven_day', percentUsed: pct, resetsAt: end7 }] })
+
+  await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
+  await runSonar($, 'bandeau')
+  // Baseline without early reset: 60% with 2 d left of 7 d (71.4% elapsed) is green (#3fa66b).
+  await $.session.measure({ ...USAGE, rateLimits: [{ kind: 'seven_day', percentUsed: 60, resetsAt: iso(T0 + 2 * D) }] })
+  const bannerColor = async (pattern = /^60 %$/) => {
+    const ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
+    const svg = ((await ui.findAll({ type: 'Svg' } as never))[0] as { props?: { source?: string } })?.props?.source ?? ''
+    const text = (await ui.find({ type: 'Text', text: pattern }))?.props
+    await ui.unmount()
+    return { textColor: text?.color, dimColor: text?.dimColor, bars: rects(svg).slice(1) }
+  }
+  expect((await bannerColor()).textColor).toBe('#3fa66b')
+
+  await $.session.measure(week(90))
+  await waitFor()
+  // Early reset on the same window, then 2 days later 60% used with 2 days left of 4 (50% elapsed -> +10 pts -> orange).
+  await clock.advance(60_000)
+  const resetAt = T0 + 60_000
+  await $.session.measure(week(0))
+  await waitFor()
+  await clock.advance(2 * D - 60_000)
+  await $.session.measure(week(60))
+  await waitFor()
+
+  const first = await bannerColor()
+  expect(first.textColor).toBe('#e0913a')
+  expect(first.bars[0]?.fill).toBe('#e0913a')
+  expect(await runSonar($, '')).toContain('20 %/j')
+  expect((store.releve as { earlyResets?: { seven_day?: { since?: number } } })?.earlyResets?.seven_day?.since).toBe(resetAt)
+
+  // Persists across a new session: cold session before any measure already draws dimmed orange (`≥ 60 %`).
+  await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
+  await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
+  const cold = await bannerColor(/^≥ 60 %$/)
+  expect(cold.textColor).toBe('#e0913a')
+  expect(cold.dimColor).toBe(true)
+  // And after the first live measurement in the new session, still orange.
+  await $.session.measure(week(60))
+  await waitFor()
+  const next = await bannerColor()
+  expect(next.textColor).toBe('#e0913a')
+  expect(next.bars[0]?.fill).toBe('#e0913a')
+})
+
+test('early reset: session.start with stale 90% from session.usage() yields to 2% post-reset in store', FR, async ($, on) => {
+  const D = 24 * H
+  const end7 = iso(T0 + 2 * D).replace('.000Z', 'Z')
+  const resetAt = T0 - 2 * D
+  mockEngine(on, {
+    git: 'no-repo',
+    rateLimits: [{ kind: 'seven_day', percentUsed: 90, resetsAt: end7 }],
+    store: {
+      releve: {
+        ts: iso(resetAt),
+        compte: 'compte-a',
+        seven_day: { pct: 2, resets_at: end7 },
+        earlyResets: { seven_day: { resets_at: end7, since: resetAt } },
+      },
+    },
+  })
+  mock.env(on, { CLAUDE_CODE_ACCOUNT_UUID: 'compte-a' })
+
+  await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
+  const r = await runSonar($, '')
+  expect(r).toContain('Semaine 2 %')
+  expect(r).not.toContain('90 %')
+})
+
+test('early reset: terminal session without account detects reset in memory without overwriting account store', FR, async ($, on) => {
+  const end5 = iso(T0 + 4 * H)
+  const stored = { ts: iso(T0 - H), compte: 'compte-a', five_hour: { pct: 50, resets_at: end5.replace('.000Z', 'Z') } }
+  const clock = mockEngine(on, { git: 'no-repo', ownStore: true })
+  const store = visibleStore(on, { releve: stored })
+  const five = (pct: number) => ({ ...USAGE, rateLimits: [{ kind: 'five_hour', percentUsed: pct, resetsAt: end5 }] })
+
+  await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'terminal', isInteractive: true })
+  await runSonar($, 'bandeau')
+  await $.session.measure(five(85))
+  await clock.advance(60_000)
+  await $.session.measure(five(2))
+  await clock.advance(H - 60_000)
+  await $.session.measure(five(35))
+  await waitFor()
+
+  // Account A's kept reading in the store was never overwritten.
+  expect(store.releve).toEqual(stored)
+  // Yet this terminal session detected its own early reset (35% vs 25% elapsed -> +10 pts -> orange, vs 40% green nominally).
+  let ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^35 %$/ }))?.props.color).toBe('#e0913a')
+  await ui.unmount()
+
+  // After /clear (session.end without session.start), `sessionReading` still carries the early reset in memory.
+  await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
+  await $.session.measure(five(35))
+  await waitFor()
+  expect(store.releve).toEqual(stored)
+  ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^35 %$/ }))?.props.color).toBe('#e0913a')
+  await ui.unmount()
+})
+
+test('early reset: future-dated store reading (clock set back) is repaired on the next measure', FR, async ($, on) => {
+  const end5 = iso(T0 + 4 * H)
+  const end5z = end5.replace('.000Z', 'Z')
+  mockEngine(on, { git: 'no-repo', ownStore: true })
+  const store = visibleStore(on, {
+    releve: { ts: iso(T0 + 5 * H), compte: 'compte-a', five_hour: { pct: 90, resets_at: end5z } },
+  })
+  mock.env(on, { CLAUDE_CODE_ACCOUNT_UUID: 'compte-a' })
+
+  await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
+  await $.session.measure({ ...USAGE, rateLimits: [{ kind: 'five_hour', percentUsed: 25, resetsAt: end5 }] })
+  await waitFor()
+
+  expect((store.releve as { ts?: string; compte?: string; five_hour?: { pct?: number } })).toMatchObject({
+    ts: iso(T0),
+    compte: 'compte-a',
+    five_hour: { pct: 25, resets_at: end5z },
+  })
+})
+
+test('early reset: two sessions seeing the same reset keep the earlier T1 in store and recalibrate session B', FR, async ($, on) => {
+  const end7 = iso(T0 + 4 * H)
+  const end7z = end7.replace('.000Z', 'Z')
+  const clock = mockEngine(on, { git: 'no-repo', ownStore: true })
+  const store = visibleStore(on)
+  mock.env(on, { CLAUDE_CODE_ACCOUNT_UUID: 'compte-a' })
+  const week = (pct: number) => ({ ...USAGE, rateLimits: [{ kind: 'seven_day', percentUsed: pct, resetsAt: end7 }] })
+
+  // Session B sees 90% at T0.
+  await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
+  await runSonar($, 'bandeau')
+  await $.session.measure(week(90))
+  await waitFor()
+
+  // Meanwhile Session A sees the early reset (0%) at T1 = T0 + 10 min and writes it to store.releve.
+  const T1 = T0 + 10 * 60_000
+  store.releve = {
+    ts: iso(T1),
+    compte: 'compte-a',
+    seven_day: { pct: 0, resets_at: end7z },
+    earlyResets: { seven_day: { resets_at: end7z, since: T1 } },
+  }
+
+  // At T2 = T0 + 2 h, Session B sees 2%: store and Session B's own bar must keep T1 (110/230 = 47.8% elapsed), not T2 (0%).
+  await clock.advance(2 * H)
+  await $.session.measure(week(2))
+  await waitFor()
+
+  expect((store.releve as { earlyResets?: { seven_day?: { since?: number } } }).earlyResets?.seven_day?.since).toBe(T1)
+  const ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
+  const svg = ((await ui.findAll({ type: 'Svg' } as never))[0] as { props?: { source?: string } })?.props?.source ?? ''
+  await ui.unmount()
+  expect(rects(svg).slice(1)).toEqual([{ w: 47.8, fill: '#3fa66b' }, { w: 2, fill: '#5b8def' }])
+})
+
+test('early reset: delayed keepReading does not overwrite a newer concurrent store write (now < beforeTs <= curNow)', FR, async ($, on) => {
+  const end5 = iso(T0 + 4 * H)
+  const end5z = end5.replace('.000Z', 'Z')
+  const clock = mockEngine(on, { git: 'no-repo', ownStore: true })
+  mock.env(on, { CLAUDE_CODE_ACCOUNT_UUID: 'compte-a' })
+  const store: Record<string, unknown> = {
+    releve: { ts: iso(T0 - H), compte: 'compte-a', five_hour: { pct: 20, resets_at: end5z } },
+  }
+  let releaseGet: (() => void) | undefined
+  on('store.get' as never, (async (_: unknown, e: { key: string }) => {
+    if (e.key === 'releve' && !releaseGet) {
+      await new Promise<void>(r => { releaseGet = r })
+    }
+    return { value: store[e.key] }
+  }) as never)
+  on('store.set' as never, ((_: unknown, e: { key: string; value: unknown }) => {
+    store[e.key] = e.value
+    return { value: undefined }
+  }) as never)
+  on('store.delete' as never, ((_: unknown, e: { key: string }) => {
+    delete store[e.key]
+    return { value: undefined }
+  }) as never)
+
+  await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
+  await $.session.measure({ ...USAGE, rateLimits: [{ kind: 'five_hour', percentUsed: 25, resetsAt: end5 }] })
+  await waitFor()
+  expect(releaseGet).toBeDefined()
+
+  // While m1's store.get is paused, clock advances 5 min and another session writes 40% at T0 + 3 min.
+  const concurrent = { ts: iso(T0 + 3 * 60_000), compte: 'compte-a', five_hour: { pct: 40, resets_at: end5z } }
+  store.releve = concurrent
+  await clock.advance(5 * 60_000)
+  releaseGet!()
+  await waitFor()
+
+  // Delayed m1 (now = T0 < beforeTs = T0 + 3 min <= curNow = T0 + 5 min) must NOT overwrite concurrent.
+  expect(store.releve).toEqual(concurrent)
+})
+
+test('early reset: pendingKeep serializes concurrent store reads so m2 is never clobbered by m1', FR, async ($, on) => {
+  const end5 = iso(T0 + 4 * H)
+  const end5z = end5.replace('.000Z', 'Z')
+  const clock = mockEngine(on, { git: 'no-repo', ownStore: true })
+  mock.env(on, { CLAUDE_CODE_ACCOUNT_UUID: 'compte-a' })
+  const store: Record<string, unknown> = {
+    releve: { ts: iso(T0 - H), compte: 'compte-a', five_hour: { pct: 85, resets_at: end5z }, earlyResets: { five_hour: { resets_at: end5z, high: true } } },
+  }
+  let releaseFirstGet: (() => void) | undefined
+  let releveGets = 0
+  on('store.get' as never, (async (_: unknown, e: { key: string }) => {
+    if (e.key === 'releve' && ++releveGets === 1) {
+      await new Promise<void>(r => { releaseFirstGet = r })
+    }
+    return { value: store[e.key] }
+  }) as never)
+  on('store.set' as never, ((_: unknown, e: { key: string; value: unknown }) => {
+    store[e.key] = e.value
+    return { value: undefined }
+  }) as never)
+  on('store.delete' as never, ((_: unknown, e: { key: string }) => {
+    delete store[e.key]
+    return { value: undefined }
+  }) as never)
+
+  const five = (pct: number) => ({ ...USAGE, rateLimits: [{ kind: 'five_hour', percentUsed: pct, resetsAt: end5 }] })
+  await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
+  await runSonar($, 'bandeau')
+
+  // m1 (2%) triggers first store.get which pauses; while paused, m2 (35% one hour later) arrives.
+  await $.session.measure(five(2))
+  await waitFor()
+  expect(releaseFirstGet).toBeDefined()
+  await clock.advance(H)
+  await $.session.measure(five(35))
+  // Release m1's delayed store.get: pendingKeep writes m1 then runs m2 without clobbering usage or losing `since`.
+  releaseFirstGet!()
+  await waitFor()
+
+  expect((store.releve as { five_hour?: { pct?: number }; earlyResets?: { five_hour?: { since?: number } } }).five_hour?.pct).toBe(35)
+  expect((store.releve as { earlyResets?: { five_hour?: { since?: number } } }).earlyResets?.five_hour?.since).toBe(T0)
+  const ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^35 %$/ }))?.props.color).toBe('#e0913a')
+  await ui.unmount()
+})
+
+test('early reset: small drop ignored and account switch never leaks previous account state', FR, async ($, on) => {
+  const end5 = iso(T0 + 4 * H)
+  const clock = mockEngine(on, { git: 'no-repo', ownStore: true })
+  const store = visibleStore(on)
+  let currentAccount = 'compte-a'
+  on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CODE_ACCOUNT_UUID' ? currentAccount : undefined }))
+  const five = (pct: number) => ({ ...USAGE, rateLimits: [{ kind: 'five_hour', percentUsed: pct, resetsAt: end5 }] })
+
+  // Small drop (50% -> 45% -> 35% at 3 h left of 5 h = 40% elapsed): stays green (#3fa66b).
+  await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
+  await runSonar($, 'bandeau')
+  await $.session.measure(five(50))
+  await clock.advance(60_000)
+  await $.session.measure(five(45))
+  await clock.advance(H - 60_000)
+  await $.session.measure(five(35))
+  await waitFor()
+  let ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^35 %$/ }))?.props.color).toBe('#3fa66b')
+  await ui.unmount()
+
+  // Account A records 85%, then switch to account B at 2% -> 35%: no false early reset for B (stays green).
+  await $.session.measure(five(85))
+  await waitFor()
+  currentAccount = 'compte-b'
+  await $.session.start({ cwd: 'C:/Code/projet-a', surface: 'desktop', isInteractive: true })
+  await $.session.measure(five(2))
+  await waitFor()
+  await $.session.measure(five(35))
+  await waitFor()
+  expect((store.releve as { compte?: string; earlyResets?: { five_hour?: { since?: number } } }).compte).toBe('compte-b')
+  expect((store.releve as { earlyResets?: { five_hour?: { since?: number } } }).earlyResets?.five_hour?.since).toBeUndefined()
+  ui = await $.ui.mount({ ...BANNER, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^35 %$/ }))?.props.color).toBe('#3fa66b')
+  await ui.unmount()
 })
