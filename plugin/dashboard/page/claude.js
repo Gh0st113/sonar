@@ -1,53 +1,53 @@
-// Source Claude Code (#152) : tables de l'export → tables de la page commune, de même forme que celles d'Antigravity.
-// Un modèle sans tarif est compté à 0 $ dans l'export : ici son coût devient null (« inconnu »), pour ne pas passer
-// pour une consommation gratuite. Module sans DOM, testable directement sous Node.
-import { preparerSessions, tablesClaude } from './antigravity.js';
-import { noterModelesConnus } from './modeles.js';
+// Claude Code source (#152): export tables -> shared-page tables, matching the shape of Antigravity's tables.
+// An unpriced model is stored as $0 in the export: here its cost becomes null ("unknown") so it never looks free.
+// DOM-free module, testable directly under Node.
+import { claudeTables, prepareSessions } from './antigravity.js';
+import { registerKnownModels } from './models.js';
 
-const COUTS = ['cout', 'coutEntree', 'coutEcriture', 'coutLecture', 'coutSortie'];
-const estSansTarif = r => r.sansTarif === true || r.sansTarif === 'true';
+const COSTS = ['cout', 'coutEntree', 'coutEcriture', 'coutLecture', 'coutSortie'];
+const isUnpriced = r => r.sansTarif === true || r.sansTarif === 'true';
 
-function preparerLigne(r) {
-  const sansTarif = estSansTarif(r);
-  const couts = sansTarif ? Object.fromEntries(COUTS.filter(c => c in r).map(c => [c, null])) : {};
-  return { ...r, ...couts, coutSuppose: 0, appelsSansTarif: sansTarif ? r.appels : 0, appelsIncomplets: 0 };
+function prepareRow(r) {
+  const unpriced = isUnpriced(r);
+  const costs = unpriced ? Object.fromEntries(COSTS.filter(c => c in r).map(c => [c, null])) : {};
+  return { ...r, ...costs, coutSuppose: 0, appelsSansTarif: unpriced ? r.appels : 0, appelsIncomplets: 0 };
 }
 
-// Une session mêle plusieurs modèles : avec des réponses sans tarif, son coût est partiel, ou inconnu s'il vaut 0.
-// Export d'avant (jusqu'à la 0.14) : seul le modèle principal est connu.
-function preparerSession(r) {
-  const appelsSansTarif = r.appelsSansTarif ?? (estSansTarif(r) ? r.appels : 0);
-  return { ...r, cout: appelsSansTarif > 0 && !r.cout ? null : r.cout, appelsSansTarif };
+// A session mixes several models: with unpriced replies its cost is partial, or unknown if $0.
+// Older export (up to 0.14): only the main model is known.
+function prepareSession(r) {
+  const unpricedCalls = r.appelsSansTarif ?? (isUnpriced(r) ? r.appels : 0);
+  return { ...r, cout: unpricedCalls > 0 && !r.cout ? null : r.cout, appelsSansTarif: unpricedCalls };
 }
 
-// Compteurs absents d'un export d'avant la 0.10 : non fournis, jamais 0
-const SANS_DETAIL = {
+// Counters absent from exports before 0.10: not provided, never 0
+const NO_DETAIL = {
   semaine: null, entree: null, ecritureCache: null, lectureCache: null, sortie: null,
 };
 
-export function vueClaude(brutes) {
-  const tables = tablesClaude(brutes);
-  const deriver = (table, fn) => (
+export function claudeView(raw) {
+  const tables = claudeTables(raw);
+  const derive = (table, fn) => (
     table?.status === 'ok' ? { status: 'ok', data: fn(table.data) } : { status: 'error', data: [] }
   );
-  const { details, heures, modeles, sessions, ...autres } = tables;
-  const resultat = {
-    ...autres,
+  const { details, heures, modeles, sessions, ...others } = tables;
+  const result = {
+    ...others,
     modeles: details
-      ? deriver(details, lignes => lignes.map(preparerLigne))
-      : deriver(modeles, lignes => lignes.map(r => preparerLigne({ ...SANS_DETAIL, ...r }))),
-    // Absente d'un export plus ancien : la carte le dit, sans bannière d'erreur
-    heures: heures ? deriver(heures, lignes => lignes.map(preparerLigne)) : { status: 'absente', data: [] },
-    sessions: deriver(sessions, lignes => preparerSessions(lignes.map(preparerSession))),
+      ? derive(details, rows => rows.map(prepareRow))
+      : derive(modeles, rows => rows.map(r => prepareRow({ ...NO_DETAIL, ...r }))),
+    // Absent from an older export: the card explains it, without an error banner
+    heures: heures ? derive(heures, rows => rows.map(prepareRow)) : { status: 'missing', data: [] },
+    sessions: derive(sessions, rows => prepareSessions(rows.map(prepareSession))),
   };
-  noterModelesConnus(resultat);
-  return resultat;
+  registerKnownModels(result);
+  return result;
 }
 
-// Table (avant la 0.10) ou colonnes (jusqu'à la 0.14) absentes d'un ancien export. Une table vide n'a pas de colonnes.
-export function detailAbsent(brutes) {
-  const session = brutes?.sessions?.data?.[0], dossier = brutes?.projets?.data?.[0];
-  return Object.hasOwn(brutes ?? {}, 'modeles') && !Object.hasOwn(brutes, 'details')
+// Table (before 0.10) or columns (up to 0.14) absent from an old export. An empty table has no columns.
+export function missingDetail(raw) {
+  const session = raw?.sessions?.data?.[0], folder = raw?.projets?.data?.[0];
+  return Object.hasOwn(raw ?? {}, 'modeles') && !Object.hasOwn(raw, 'details')
     || Boolean(session) && !('lectureCache' in session)
-    || Boolean(dossier) && !('appelsSansTarif' in dossier);
+    || Boolean(folder) && !('appelsSansTarif' in folder);
 }

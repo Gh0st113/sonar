@@ -1,6 +1,6 @@
 # Tests for the bundled conso-tokens dashboard, on every PR and push that changes plugin/dashboard/, test/dashboard/
 # or a file they depend on.
-# Runs from plugin/dashboard/; the checks in test/dashboard/lib/controles.test.mjs need exported data from the demo generator.
+# Runs from plugin/dashboard/; the checks in test/dashboard/lib/checks.test.mjs need exported data from the demo generator.
 name: dashboard
 
 on:
@@ -64,9 +64,9 @@ jobs:
           DEMO_HOME: ${{ runner.temp }}/demo-home
           CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
         run: |
-          node demo/generer-demo.mjs "$DEMO_HOME"
-          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node agreger.mjs
-          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node exporter.mjs
+          node demo/generate-demo.mjs "$DEMO_HOME"
+          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node aggregate.mjs
+          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node export.mjs
 
       - name: Tests
         env:

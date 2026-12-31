@@ -1,5 +1,5 @@
-// Applique le thème enregistré avant le premier rendu pour éviter tout flash clair/sombre.
-// Script classique synchrone chargé dans <head>, compatible avec Content-Security-Policy script-src 'self'.
+// Apply the saved theme before first render to avoid a light/dark flash.
+// Classic synchronous script loaded in <head>, compatible with Content-Security-Policy script-src 'self'.
 (() => {
   try {
     const theme = localStorage.getItem('cc-theme');
@@ -7,6 +7,6 @@
       document.documentElement.dataset.theme = theme;
     }
   } catch {
-    // Stockage local indisponible (navigation privée stricte ou contexte restreint) : repli système.
+    // Local storage unavailable (strict private browsing or restricted context): fall back to system theme.
   }
 })();

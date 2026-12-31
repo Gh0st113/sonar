@@ -1,0 +1,112 @@
+// Overview strip for a chart wider than its card: a track shows the full period, a frame shows the visible slice.
+// Acts as a scrollbar (click, drag, arrow keys). Shared by the hours card and the cap scatter plots.
+import { tr } from './glossary.js';
+import { el } from './view-utils.js';
+
+const TRACK_HEIGHT = 12;
+
+// margin: width of the fixed vertical axis overlapping the start of the frame
+export const visibleWidth = (frame, container, margin) => (
+  Math.max(1, (frame.clientWidth || container.clientWidth || 600) - margin)
+);
+
+// Drag the chart itself. Below 4 px, treat it as a shaky click.
+function attachDrag(frame) {
+  let startX = null, startScroll = 0;
+  frame.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0) return;
+    startX = ev.clientX;
+    startScroll = frame.scrollLeft;
+  });
+  frame.addEventListener('pointermove', ev => {
+    if (startX === null) return;
+    const dx = ev.clientX - startX;
+    if (Math.abs(dx) > 4) frame.scrollLeft = startScroll - dx;
+  });
+  const release = () => { startX = null; };
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) frame.addEventListener(type, release);
+}
+
+function attachTrack(track, { frame, ratio, jump }) {
+  const goTo = clientX => {
+    const rect = track.getBoundingClientRect();
+    if (!rect.width) return;
+    const r = ratio(), free = Math.max(1e-6, 1 - r);
+    const fraction = Math.min(1, Math.max(0, ((clientX - rect.left) / rect.width - r / 2) / free));
+    frame.scrollLeft = fraction * (frame.scrollWidth - frame.clientWidth);
+  };
+  let dragging = false;
+  track.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0) return;
+    dragging = true;
+    track.setPointerCapture?.(ev.pointerId);
+    goTo(ev.clientX);
+  });
+  track.addEventListener('pointermove', ev => { if (dragging) goTo(ev.clientX); });
+  const stop = () => { dragging = false; };
+  track.addEventListener('pointerup', stop);
+  track.addEventListener('pointercancel', stop);
+  track.addEventListener('keydown', ev => {
+    const maxScroll = Math.max(0, frame.scrollWidth - frame.clientWidth);
+    const targets = {
+      ArrowLeft: frame.scrollLeft - jump(), ArrowRight: frame.scrollLeft + jump(), Home: 0, End: maxScroll,
+    };
+    if (!Object.hasOwn(targets, ev.key)) return;
+    ev.preventDefault();
+    frame.scrollLeft = Math.min(maxScroll, Math.max(0, targets[ev.key]));
+  });
+}
+
+export function clearOverview(overviewEl) {
+  if (!overviewEl) return;
+  overviewEl.hidden = true;
+  overviewEl.replaceChildren();
+}
+
+// wide: chart scrolls; otherwise the full track is shown without interaction. step: width of one column.
+// drawBackground(svg, trackWidth, height): data summary. onScroll(position, visibleWidth): called on every move.
+export function attachOverview(overviewEl, container, {
+  frame, wide, margin, width, step, title, drawBackground, onScroll = () => {},
+}) {
+  if (wide) attachDrag(frame);
+  const ratio = () => {
+    const visible = visibleWidth(frame, container, margin);
+    return Math.min(1, visible / Math.max(visible, width - margin));
+  };
+  let overviewFrame = null;
+  if (overviewEl) {
+    overviewEl.hidden = false;
+    const action = wide ? [el('span', '', tr('vue.apercuAction'))] : [];
+    const track = el('div', 'cc-heures-apercu-piste');
+    overviewEl.replaceChildren(el('div', 'cc-heures-apercu-tete', el('span', '', title), ...action), track);
+    const trackWidth = track.clientWidth || container.clientWidth || 600;
+    const svg = globalThis.d3.select(track).append('svg')
+      .attr('viewBox', `0 0 ${trackWidth} ${TRACK_HEIGHT}`).attr('preserveAspectRatio', 'none')
+      .attr('aria-hidden', 'true');
+    drawBackground(svg, trackWidth, TRACK_HEIGHT);
+    overviewFrame = el('div', 'cc-heures-apercu-cadre');
+    overviewFrame.style.width = '100%';
+    overviewFrame.style.left = '0%';
+    track.append(overviewFrame);
+    if (wide) {
+      track.tabIndex = 0;
+      const jump = () => Math.max(step, visibleWidth(frame, container, margin) * 0.25);
+      attachTrack(track, { frame, ratio, jump });
+    }
+  }
+  if (!wide) return;
+  const sync = () => {
+    // Drawing already replaced (source then period changed in the same frame): would overwrite with old dates
+    if (frame.isConnected === false) return;
+    const visible = visibleWidth(frame, container, margin), r = ratio();
+    const maxScroll = Math.max(1, Math.max(visible, width - margin) - visible);
+    const fraction = Math.min(1, Math.max(0, frame.scrollLeft / maxScroll));
+    if (overviewFrame) {
+      overviewFrame.style.width = `${r * 100}%`;
+      overviewFrame.style.left = `${fraction * (1 - r) * 100}%`;
+    }
+    onScroll(frame.scrollLeft, visible);
+  };
+  frame.addEventListener('scroll', sync, { passive: true });
+  requestAnimationFrame(sync);
+}

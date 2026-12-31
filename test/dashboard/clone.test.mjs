@@ -1,6 +1,6 @@
-// Tests du tableau de bord lancé depuis un clone de sonar (plugin/dashboard) : dossier de base, option --sonar et
-// garde-fou des données. Le code est copié dans un faux dépôt, avec un faux dossier personnel : rien n'est lu ni écrit
-// ailleurs. Lancer : node --test
+// Tests for the dashboard run from a sonar clone (plugin/dashboard): base folder, --sonar option, and data
+// safety guard. Code is copied into a fake repository with a fake home directory: nothing is read or written
+// elsewhere. Run: node --test
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -12,167 +12,167 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CODE = fileURLToPath(new URL('../../plugin/dashboard', import.meta.url));
-const PAGE_TARIFS = fileURLToPath(new URL('./tests-pricing-20261113.md', import.meta.url));
-// Données locales éventuelles : jamais copiées
-const PERSONNELS = /^(?:data|donnees|config\.local\.json.*|releves\.json|readings\.json)$/;
-// Chemin réel : le dossier temporaire peut être un lien (macOS) ou un nom court (Windows), que Node résout pour le code
+const PRICES_PAGE = fileURLToPath(new URL('./test-pricing-20261113.md', import.meta.url));
+// Any local personal data: never copied
+const PERSONAL = /^(?:data|donnees|config\.local\.json.*|releves\.json|readings\.json)$/;
+// Real path: temp dir may be a symlink (macOS) or short name (Windows), which Node resolves for the code
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'conso-clone-')));
 after(() => rmSync(base, { recursive: true, force: true }));
 
-let rang = 0;
-// Un dépôt neuf par test : { racine, ici, maison, lancer(script, args, env) }
-function fauxDepot({ git = true } = {}) {
-  const dossier = join(base, String(rang++));
-  const racine = join(dossier, 'sonar');
-  const ici = join(racine, 'plugin', 'dashboard');
-  const maison = join(dossier, 'maison');
-  const journaux = join(maison, '.claude', 'projects', 'C--projet');
-  mkdirSync(journaux, { recursive: true });
-  writeFileSync(join(journaux, 's1.jsonl'), `${JSON.stringify({
+let counter = 0;
+// Fresh fake repo per test: { root, here, home, run(script, args, env) }
+function fakeRepo({ git = true } = {}) {
+  const dir = join(base, String(counter++));
+  const root = join(dir, 'sonar');
+  const here = join(root, 'plugin', 'dashboard');
+  const home = join(dir, 'home');
+  const logs = join(home, '.claude', 'projects', 'C--projet');
+  mkdirSync(logs, { recursive: true });
+  writeFileSync(join(logs, 's1.jsonl'), `${JSON.stringify({
     type: 'assistant',
     timestamp: '2026-11-15T10:00:00.000Z',
     message: { id: 'msg_clone', model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: 20 } },
   })}\n`);
-  cpSync(CODE, ici, { recursive: true, filter: f => !PERSONNELS.test(relative(CODE, f)) });
-  mkdirSync(join(racine, 'plugin', '.claude-plugin'));
-  writeFileSync(join(racine, 'plugin', '.claude-plugin', 'plugin.json'), '{}');
-  // Un worktree a un fichier .git : la présence suffit
-  if (git) writeFileSync(join(racine, '.git'), 'gitdir: absent\n');
-  const env = { ...process.env, HOME: maison, USERPROFILE: maison };
-  for (const nom of ['CONSO_TOKENS_DIR', 'CONSO_TOKENS_SONAR', 'CONSO_TOKENS_ANTIGRAVITY', 'CLAUDE_CONFIG_DIR'])
-    delete env[nom];
-  const lancer = (script, args = [], plus = {}) => spawnSync(process.execPath, [join(ici, script), ...args],
-    { cwd: dossier, env: { ...env, ...plus }, encoding: 'utf8' });
-  return { racine, ici, maison, lancer };
+  cpSync(CODE, here, { recursive: true, filter: f => !PERSONAL.test(relative(CODE, f)) });
+  mkdirSync(join(root, 'plugin', '.claude-plugin'));
+  writeFileSync(join(root, 'plugin', '.claude-plugin', 'plugin.json'), '{}');
+  // A worktree has a .git file: its presence is enough
+  if (git) writeFileSync(join(root, '.git'), 'gitdir: absent\n');
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  for (const name of ['CONSO_TOKENS_DIR', 'CONSO_TOKENS_SONAR', 'CONSO_TOKENS_ANTIGRAVITY', 'CLAUDE_CONFIG_DIR'])
+    delete env[name];
+  const run = (script, args = [], extra = {}) => spawnSync(process.execPath, [join(here, script), ...args],
+    { cwd: dir, env: { ...env, ...extra }, encoding: 'utf8' });
+  return { root, here, home, run };
 }
-const archive = dossier => join(dossier, 'archive-appels.json');
+const archive = dir => join(dir, 'archive-appels.json');
 
-test('clone : update lit et garde l’archive de plugin/dashboard/data, sans toucher à ~/.conso-tokens', () => {
-  const { ici, maison, lancer } = fauxDepot();
-  const r = lancer('cli.mjs', ['update']);
+test('clone: update reads and stores archive in plugin/dashboard/data without touching ~/.conso-tokens', () => {
+  const { here, home, run } = fakeRepo();
+  const r = run('cli.mjs', ['update']);
   assert.equal(r.status, 0, r.stderr);
-  assert.ok(existsSync(archive(join(ici, 'data'))));
-  assert.ok(existsSync(join(ici, 'data', 'dashboard.html')));
-  assert.equal(existsSync(join(maison, '.conso-tokens')), false);
-  // Le premier passage prévient, sans proposer de copier tarifs.json par-dessus celui que git suit
-  assert.match(r.stdout, /nouvelle archive des compteurs/);
+  assert.ok(existsSync(archive(join(here, 'data'))));
+  assert.ok(existsSync(join(here, 'data', 'dashboard.html')));
+  assert.equal(existsSync(join(home, '.conso-tokens')), false);
+  // First run prints a notice, without suggesting copying tarifs.json over the git-tracked one
+  assert.match(r.stdout, /new counter archive/);
   assert.doesNotMatch(r.stdout, /tarifs\.json/);
-  assert.doesNotMatch(lancer('cli.mjs', ['update']).stdout, /nouvelle archive/);
+  assert.doesNotMatch(run('cli.mjs', ['update']).stdout, /new counter archive/);
 });
 
-test('plugin installé (sans .git) : toujours ~/.conso-tokens', () => {
-  const { ici, maison, lancer } = fauxDepot({ git: false });
-  const r = lancer('cli.mjs', ['update']);
+test('installed plugin (no .git): always uses ~/.conso-tokens', () => {
+  const { here, home, run } = fakeRepo({ git: false });
+  const r = run('cli.mjs', ['update']);
   assert.equal(r.status, 0, r.stderr);
-  assert.ok(existsSync(archive(join(maison, '.conso-tokens', 'data'))));
-  assert.equal(existsSync(join(ici, 'data')), false);
+  assert.ok(existsSync(archive(join(home, '.conso-tokens', 'data'))));
+  assert.equal(existsSync(join(here, 'data')), false);
   assert.match(r.stdout, /tarifs\.json/);
 });
 
-test('clone : update --sonar garde ~/.conso-tokens pour agreger et exporter, malgré chaque indice de clone', () => {
-  const { ici, maison, lancer } = fauxDepot();
-  // Config du clone volontairement fausse : la lire arrêterait tout
-  writeFileSync(join(ici, 'config.local.json'), 'illisible');
-  mkdirSync(join(ici, 'donnees'));
-  const r = lancer('cli.mjs', ['update', '--sonar', '--full']);
+test('clone: update --sonar keeps ~/.conso-tokens for aggregate and export despite every clone marker', () => {
+  const { here, home, run } = fakeRepo();
+  // Intentionally invalid clone config: reading it would fail the run
+  writeFileSync(join(here, 'config.local.json'), 'unreadable');
+  mkdirSync(join(here, 'donnees'));
+  const r = run('cli.mjs', ['update', '--sonar', '--full']);
   assert.equal(r.status, 0, r.stderr);
-  const donnees = join(maison, '.conso-tokens', 'data');
-  assert.ok(existsSync(archive(donnees)));
-  assert.ok(existsSync(join(donnees, 'dashboard.html')));
-  assert.equal(existsSync(archive(join(ici, 'donnees'))), false);
+  const data = join(home, '.conso-tokens', 'data');
+  assert.ok(existsSync(archive(data)));
+  assert.ok(existsSync(join(data, 'dashboard.html')));
+  assert.equal(existsSync(archive(join(here, 'donnees'))), false);
 });
 
-test('clone : chaque première archive signale celle de l’autre lancement, une fois', () => {
-  const { ici, maison, lancer } = fauxDepot();
-  assert.doesNotMatch(lancer('cli.mjs', ['update', '--sonar']).stdout, /autre archive/);
-  const r = lancer('cli.mjs', ['update']);
-  assert.ok(r.stdout.includes(`une autre archive existe dans ${join(maison, '.conso-tokens', 'data')}`), r.stdout);
-  assert.doesNotMatch(lancer('cli.mjs', ['update']).stdout, /autre archive/);
-  rmSync(join(maison, '.conso-tokens'), { recursive: true });
-  const parSonar = lancer('cli.mjs', ['update', '--sonar']);
-  assert.ok(parSonar.stdout.includes(`une autre archive existe dans ${join(ici, 'data')}`), parSonar.stdout);
+test('clone: each first archive reports the other installation\'s archive, once', () => {
+  const { here, home, run } = fakeRepo();
+  assert.doesNotMatch(run('cli.mjs', ['update', '--sonar']).stdout, /another archive/);
+  const r = run('cli.mjs', ['update']);
+  assert.ok(r.stdout.includes(`another archive exists in ${join(home, '.conso-tokens', 'data')}`), r.stdout);
+  assert.doesNotMatch(run('cli.mjs', ['update']).stdout, /another archive/);
+  rmSync(join(home, '.conso-tokens'), { recursive: true });
+  const bySonar = run('cli.mjs', ['update', '--sonar']);
+  assert.ok(bySonar.stdout.includes(`another archive exists in ${join(here, 'data')}`), bySonar.stdout);
 });
 
-test('--sonar : réservé à update, une seule fois ; CONSO_TOKENS_DIR reste prioritaire', () => {
-  const { maison, lancer } = fauxDepot();
+test('--sonar: reserved for update, once only; CONSO_TOKENS_DIR still takes precedence', () => {
+  const { home, run } = fakeRepo();
   for (const args of [['aggregate', '--sonar'], ['export', '--sonar'], ['prices', '--sonar'], ['page', '--sonar'],
     ['update', '--sonar', '--sonar']]) {
-    const r = lancer('cli.mjs', args);
+    const r = run('cli.mjs', args);
     assert.equal(r.status, 2, args.join(' '));
-    assert.match(r.stderr, /option inconnue « --sonar »/);
+    assert.match(r.stderr, /unknown option "--sonar"/);
   }
-  const ailleurs = join(maison, 'ailleurs');
-  assert.equal(lancer('cli.mjs', ['update']).status, 0);
-  const force = lancer('cli.mjs', ['update', '--sonar'], { CONSO_TOKENS_DIR: ailleurs });
-  assert.equal(force.status, 0, force.stderr);
-  assert.doesNotMatch(force.stdout, /autre archive/);
-  assert.ok(existsSync(archive(join(ailleurs, 'data'))));
-  assert.equal(existsSync(join(maison, '.conso-tokens')), false);
+  const elsewhere = join(home, 'elsewhere');
+  assert.equal(run('cli.mjs', ['update']).status, 0);
+  const forced = run('cli.mjs', ['update', '--sonar'], { CONSO_TOKENS_DIR: elsewhere });
+  assert.equal(forced.status, 0, forced.stderr);
+  assert.doesNotMatch(forced.stdout, /another archive/);
+  assert.ok(existsSync(archive(join(elsewhere, 'data'))));
+  assert.equal(existsSync(join(home, '.conso-tokens')), false);
 });
 
-test('garde-fou : dans le dépôt, dataDir seulement dans data/ ou donnees/ du tableau de bord', () => {
-  const { racine, ici, maison, lancer } = fauxDepot();
-  const essayer = dataDir => {
-    writeFileSync(join(ici, 'config.local.json'), JSON.stringify({ dataDir }));
-    return lancer('cli.mjs', ['update']);
+test('guard: inside the repo, dataDir only allowed in data/ or donnees/ of the dashboard', () => {
+  const { root, here, home, run } = fakeRepo();
+  const tryDir = dataDir => {
+    writeFileSync(join(here, 'config.local.json'), JSON.stringify({ dataDir }));
+    return run('cli.mjs', ['update']);
   };
-  for (const permis of ['data', './donnees', 'data/pc1', join(maison, 'conso'), '../../../hors-depot'])
-    assert.equal(essayer(permis).status, 0, permis);
-  for (const refuse of ['../data', '../../data', './autre', '.', '..', '../..', '../core', join(racine, 'docs')]) {
-    const r = essayer(refuse);
-    assert.notEqual(r.status, 0, refuse);
-    assert.match(r.stderr, /dataDir \(ou dossierDonnees\).*dans le dépôt sonar/, refuse);
-    assert.ok(r.stderr.includes(`Un chemin relatif part de ${ici}`), r.stderr);
+  for (const allowed of ['data', './donnees', 'data/pc1', join(home, 'conso'), '../../../outside-repo'])
+    assert.equal(tryDir(allowed).status, 0, allowed);
+  for (const refused of ['../data', '../../data', './other', '.', '..', '../..', '../core', join(root, 'docs')]) {
+    const r = tryDir(refused);
+    assert.notEqual(r.status, 0, refused);
+    assert.match(r.stderr, /dataDir \(or dossierDonnees\).*inside the sonar repository/, refused);
+    assert.ok(r.stderr.includes(`A relative path starts from ${here}`), r.stderr);
   }
-  for (const d of [join(racine, 'data'), join(racine, 'plugin', 'data'), join(ici, 'autre'), join(racine, 'docs')])
+  for (const d of [join(root, 'data'), join(root, 'plugin', 'data'), join(here, 'other'), join(root, 'docs')])
     assert.equal(existsSync(d), false, d);
 });
 
-test('garde-fou : un lien, une autre casse ou un nom avec « : » ne le contournent pas', () => {
-  const { racine, ici, maison, lancer } = fauxDepot();
-  // Jonction sous Windows : aucun droit particulier, contrairement à un lien symbolique
-  const lien = join(maison, 'lien');
-  symlinkSync(racine, lien, 'junction');
-  const refuses = [lien, join(lien, 'conso', 'neuf'), join(lien, 'docs')];
-  // Même dossier pour le disque ? Vrai sous Windows, et sous macOS par défaut
-  const majuscules = racine.toUpperCase();
-  if (existsSync(majuscules)) refuses.push(join(majuscules, 'conso'));
-  if (process.platform !== 'win32') refuses.push(join(racine, 'c:conso'));
-  for (const refuse of refuses) for (const args of [['update'], ['prices', '--page', PAGE_TARIFS]]) {
-    const r = lancer('cli.mjs', args, { CONSO_TOKENS_DIR: refuse });
-    assert.notEqual(r.status, 0, `${args[0]} ${refuse}`);
-    assert.match(r.stderr, /CONSO_TOKENS_DIR .*dans le dépôt sonar/);
+test('guard: symlinks, different casing, or names with ":" cannot bypass it', () => {
+  const { root, here, home, run } = fakeRepo();
+  // Junction on Windows: requires no special privileges, unlike a symlink
+  const link = join(home, 'link');
+  symlinkSync(root, link, 'junction');
+  const refusedList = [link, join(link, 'conso', 'new'), join(link, 'docs')];
+  // Case-insensitive filesystem? True on Windows and macOS by default
+  const uppercase = root.toUpperCase();
+  if (existsSync(uppercase)) refusedList.push(join(uppercase, 'conso'));
+  if (process.platform !== 'win32') refusedList.push(join(root, 'c:conso'));
+  for (const refused of refusedList) for (const args of [['update'], ['prices', '--page', PRICES_PAGE]]) {
+    const r = run('cli.mjs', args, { CONSO_TOKENS_DIR: refused });
+    assert.notEqual(r.status, 0, `${args[0]} ${refused}`);
+    assert.match(r.stderr, /CONSO_TOKENS_DIR .*inside the sonar repository/);
   }
-  for (const nom of ['data', 'tarifs.json', 'conso', 'docs', 'c:conso'])
-    assert.equal(existsSync(join(racine, nom)), false, nom);
-  // Par le lien aussi, data/ du tableau de bord reste permis ; un data/ placé ailleurs par un lien l'est également
-  assert.equal(lancer('cli.mjs', ['update'], { CONSO_TOKENS_DIR: join(lien, 'plugin', 'dashboard') }).status, 0);
-  rmSync(join(ici, 'data'), { recursive: true });
-  const ailleurs = join(maison, 'ailleurs');
-  mkdirSync(ailleurs);
-  symlinkSync(ailleurs, join(ici, 'data'), 'junction');
-  assert.equal(lancer('cli.mjs', ['update']).status, 0);
-  assert.ok(existsSync(archive(ailleurs)));
+  for (const name of ['data', 'tarifs.json', 'conso', 'docs', 'c:conso'])
+    assert.equal(existsSync(join(root, name)), false, name);
+  // Through the link too, dashboard's data/ remains allowed; a symlinked data/ pointing elsewhere works as well
+  assert.equal(run('cli.mjs', ['update'], { CONSO_TOKENS_DIR: join(link, 'plugin', 'dashboard') }).status, 0);
+  rmSync(join(here, 'data'), { recursive: true });
+  const elsewhere = join(home, 'elsewhere');
+  mkdirSync(elsewhere);
+  symlinkSync(elsewhere, join(here, 'data'), 'junction');
+  assert.equal(run('cli.mjs', ['update']).status, 0);
+  assert.ok(existsSync(archive(elsewhere)));
 });
 
-test('garde-fou : CONSO_TOKENS_DIR dans le dépôt refusé, pour update (même par sonar) et prices', () => {
-  const { racine, ici, lancer } = fauxDepot();
-  const livre = readFileSync(join(ici, 'tarifs.json'), 'utf8');
-  for (const refuse of [racine, join(racine, 'conso'), join(racine, 'plugin'), join(ici, 'lib')]) {
-    const env = { CONSO_TOKENS_DIR: refuse };
-    for (const args of [['update'], ['update', '--sonar'], ['prices', '--page', PAGE_TARIFS]]) {
-      const r = lancer('cli.mjs', args, env);
-      assert.notEqual(r.status, 0, `${args[0]} ${refuse}`);
-      assert.match(r.stderr, /CONSO_TOKENS_DIR .*dans le dépôt sonar/);
+test('guard: CONSO_TOKENS_DIR inside the repo is refused for update (even --sonar) and prices', () => {
+  const { root, here, run } = fakeRepo();
+  const bundled = readFileSync(join(here, 'tarifs.json'), 'utf8');
+  for (const refused of [root, join(root, 'conso'), join(root, 'plugin'), join(here, 'lib')]) {
+    const env = { CONSO_TOKENS_DIR: refused };
+    for (const args of [['update'], ['update', '--sonar'], ['prices', '--page', PRICES_PAGE]]) {
+      const r = run('cli.mjs', args, env);
+      assert.notEqual(r.status, 0, `${args[0]} ${refused}`);
+      assert.match(r.stderr, /CONSO_TOKENS_DIR .*inside the sonar repository/);
     }
-    for (const nom of ['data', 'tarifs.json']) assert.equal(existsSync(join(refuse, nom)), false);
+    for (const name of ['data', 'tarifs.json']) assert.equal(existsSync(join(refused, name)), false);
   }
-  const permis = { CONSO_TOKENS_DIR: join(ici, 'data') };
-  assert.equal(lancer('cli.mjs', ['update', '--sonar'], permis).status, 0);
-  assert.equal(lancer('cli.mjs', ['prices', '--page', PAGE_TARIFS], permis).status, 0);
-  assert.ok(existsSync(join(ici, 'data', 'tarifs.json')));
-  assert.equal(readFileSync(join(ici, 'tarifs.json'), 'utf8'), livre);
-  // Sans variable, un clone met à jour son propre tarifs.json, comme avant
-  assert.equal(lancer('cli.mjs', ['prices', '--page', PAGE_TARIFS]).status, 0);
-  assert.notEqual(readFileSync(join(ici, 'tarifs.json'), 'utf8'), livre);
+  const allowed = { CONSO_TOKENS_DIR: join(here, 'data') };
+  assert.equal(run('cli.mjs', ['update', '--sonar'], allowed).status, 0);
+  assert.equal(run('cli.mjs', ['prices', '--page', PRICES_PAGE], allowed).status, 0);
+  assert.ok(existsSync(join(here, 'data', 'tarifs.json')));
+  assert.equal(readFileSync(join(here, 'tarifs.json'), 'utf8'), bundled);
+  // Without env var, a clone updates its own tarifs.json as before
+  assert.equal(run('cli.mjs', ['prices', '--page', PRICES_PAGE]).status, 0);
+  assert.notEqual(readFileSync(join(here, 'tarifs.json'), 'utf8'), bundled);
 });

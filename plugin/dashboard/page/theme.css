@@ -1,5 +1,5 @@
-/* Thème local de conso-tokens — cockpit chaleureux (palette Anthropic claire et sombre).
-   100 % hors ligne, zéro police externe. */
+/* Local theme for conso-tokens — warm cockpit (light and dark Anthropic palette).
+   100 % offline, zero external fonts. */
 :root {
   color-scheme: light;
   --font-anthropic-sans: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
@@ -26,7 +26,7 @@
   --barre-ctrl-h: 45px;
   --ctrl-h: 45px;
 
-  /* Surfaces et typographie — thème clair */
+  /* Surfaces and typography — light theme */
   --cc-page-bg: #f7f5f0;
   --cc-sidebar-bg: #f1eee7;
   --cc-surface-subtle: #f5f2eb;
@@ -36,8 +36,8 @@
   --color-border-line: #e5e0d6;
   --cc-filet-fiche: var(--color-border-line);
 
-  /* Accent terracotta et statuts : assez foncés pour rester lisibles (4,5) sur leur propre fond pâle. Les graphiques
-     prennent --cc-serie-0, plus clair. */
+  /* Terracotta accent and statuses: dark enough to stay readable (4.5) on their own pale background. Charts
+     use --cc-serie-0, which is lighter. */
   --cc-accent: #a83d19;
   --cc-accent-hover: #8f3214;
   --cc-accent-soft: rgba(168, 61, 25, 0.12);
@@ -48,7 +48,7 @@
   --color-warn-soft: rgba(145, 64, 10, 0.13);
   --color-err-soft: rgba(194, 65, 54, 0.1);
 
-  /* Graphiques et infobulles */
+  /* Charts and tooltips */
   --cds-border: #d7d1c5;
   --cds-surface-popover: #ffffff;
   --cds-text-secondary: #59544c;
@@ -59,9 +59,9 @@
   --cds-chart-reference: #8b8478;
   --cds-chart-status-critical: #c24136;
 
-  /* Plafonds et resets */
+  /* Caps and resets */
   --cc-serie-0: #c85a38;
-  /* Modèles de Claude Code : familles sémantiques partagées avec la vue Antigravity (modeles.js) */
+  /* Claude Code models: semantic families shared with the Antigravity view (models.js) */
   --cc-opus-0: #c53d22;
   --cc-opus-1: #7c3218;
   --cc-opus-2: #3d1b13;
@@ -108,7 +108,7 @@
     --cds-chart-status-critical: #f87171;
 
     --cc-serie-0: #e87a58;
-    /* Modèles de Claude Code : familles sémantiques partagées avec la vue Antigravity (modeles.js) */
+    /* Claude Code models: semantic families shared with the Antigravity view (models.js) */
     --cc-opus-0: #f26a47;
     --cc-opus-1: #a15a44;
     --cc-opus-2: #5a3f37;
@@ -155,7 +155,7 @@
   --cds-chart-status-critical: #f87171;
 
   --cc-serie-0: #e87a58;
-  /* Modèles de Claude Code : familles sémantiques partagées avec la vue Antigravity (modeles.js) */
+  /* Claude Code models: semantic families shared with the Antigravity view (models.js) */
   --cc-opus-0: #f26a47;
   --cc-opus-1: #a15a44;
   --cc-opus-2: #5a3f37;
@@ -184,22 +184,22 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Textes fixes : portée strictement sous .cc pour ne jamais cacher <html lang="fr">.
-   Une langue ajoutée à LANGUES ajoute ici son « .cc:not(.cc-lang-xx) [lang="xx"] ». */
+/* Static text: scoped strictly under .cc so <html lang="fr"> is never hidden.
+   A language added to LANGUAGES adds its ".cc:not(.cc-lang-xx) [lang="xx"]" rule here. */
 .cc:not(.cc-lang-fr) [lang="fr"],
 .cc:not(.cc-lang-en) [lang="en"] { display: none; }
 .cc:not(.cc-jetons) .cc-jet, .cc.cc-jetons .cc-usd { display: none; }
 
-/* Éléments propres à une source (#130) : cachés par CSS et non par l'attribut hidden, que d'autres règles pilotent */
+/* Source-specific elements (#130): hidden by CSS rather than the hidden attribute, which other rules toggle */
 .cc:not(.cc-source-antigravity) [data-pour="antigravity"],
 .cc.cc-source-antigravity [data-pour="claude"] { display: none !important; }
 
-/* Vue Antigravity : accent bleu et une teinte par famille de modèles (modeles.js), vérifiées pour les daltoniens et
-   distinctes de celles de la vue Claude (sauf Carbon, noir par choix, et Opus et Sonnet, partagés).
-   Pour Google, la lumière de chaque élément : Carbon graphite puis diamant, Helium jaune (sa raie, vue dans le Soleil),
-   Hydrogen rose (nébuleuses) et bleu (ses autres raies), Neon vert (laser hélium-néon, car son tube rouge-orangé
-   ressemble trop à Opus).
-   Posées sur .cc et non sur :root, pour que la vue Claude garde ses couleurs. */
+/* Antigravity view: blue accent and one hue per model family (models.js), checked for colour blindness and
+   distinct from Claude view colours (except Carbon, black by choice, and shared Opus and Sonnet).
+   For Google, the light of each element: Carbon graphite then diamond, Helium yellow (its solar spectral line),
+   Hydrogen pink (nebulae) and blue (its other lines), Neon green (helium-neon laser, since its red-orange tube
+   looks too close to Opus).
+   Set on .cc rather than :root so the Claude view keeps its own colours. */
 .cc.cc-source-antigravity {
   --cc-accent: #3d5a94;
   --cc-accent-hover: #334c7e;
@@ -213,7 +213,7 @@ html, body {
   --cc-vue-g0: #978afc;
   --cc-vue-g1: #2e1fbe;
   --cc-vue-neutre: #8b8478;
-  --cc-vue-c: var(--cc-vue-neutre); /* couleur du modèle, remplacée sur chaque case */
+  --cc-vue-c: var(--cc-vue-neutre); /* model colour, overridden on each tile */
   --cc-vue-vide: #f4f1ea;
 }
 
@@ -251,7 +251,7 @@ html, body {
   --cc-vue-vide: #201f1c;
 }
 
-/* Structure cockpit : barre latérale fixe à gauche + zone principale. */
+/* Cockpit layout: sticky sidebar on the left + main area. */
 .cc {
   display: grid;
   grid-template-columns: 224px minmax(0, 1fr);
@@ -277,7 +277,7 @@ html, body {
 
 .cc p { margin: 0; max-width: 72ch; }
 .cc .cc-muted { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
-/* Toute la place du bandeau : une seconde ligne le ferait grandir en passant en jetons */
+/* Full banner width: wrapping to a second line would make it taller when switching to tokens */
 .cc .cc-lead { max-width: none; }
 .cc .cc-lead b { font-weight: 600; color: var(--color-fg); }
 
@@ -290,7 +290,7 @@ html, body {
   border: 1px solid var(--color-border-line);
 }
 
-/* Barre latérale, devant la barre haute (z-index 5) que le panneau des réglages recouvre */
+/* Sidebar, above the top bar (z-index 5) which the settings popover overlaps */
 .cc-sidebar {
   position: sticky;
   top: 0;
@@ -327,11 +327,11 @@ html, body {
   color: var(--cc-accent);
 }
 
-/* flex: none : dans un menu plus haut que l'écran, il serait écrasé et ses boutons rognés */
+/* flex: none: in a sidebar taller than the viewport, it would shrink and clip its buttons */
 .cc-sources { order: 1; flex: none; padding: 3px; gap: 3px; border-radius: 8px; }
 .cc-sources button { flex: 1; min-height: 32px; border-radius: 6px; font-weight: 500; white-space: nowrap; }
 .cc-seg.cc-sources button + button { border-left: 0; }
-/* À partir de trois outils */
+/* From three tools onwards */
 .cc-seg.cc-sources-grille { display: grid; grid-template-columns: 1fr 1fr; }
 .cc-sources button[aria-pressed="true"] { font-weight: 600; }
 
@@ -376,7 +376,7 @@ html, body {
   padding: 0 2px;
 }
 
-/* Réglages : bouton, et panneau fixe dans la fenêtre car le menu, qui défile, le rognerait (reglages-page.js) */
+/* Settings: button, and viewport-fixed popover so the scrolling sidebar does not clip it (settings-page.js) */
 .cc-reglages-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1; }
 .cc-reglages-btn[aria-expanded="true"] { border-color: var(--color-fg-muted); }
 
@@ -390,7 +390,7 @@ html, body {
   stroke-linecap: round;
 }
 
-/* Discret, mais aussi facile à viser que le bouton voisin */
+/* Discreet, yet just as easy to hit as the neighbouring button */
 .cc-github {
   display: grid;
   place-items: center;
@@ -424,7 +424,7 @@ html, body {
 }
 
 .cc-reglage, .cc-reglages-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-/* 24 px de haut au moins, pour rester facile à viser */
+/* At least 24 px tall to stay easy to target */
 .cc-reglage .cc-seg button, .cc-ouverture .cc-seg button { min-height: 24px; padding: 2px 8px; font-size: inherit; }
 
 .cc-outils { padding-top: 6px; border-top: 1px solid var(--color-border-line); }
@@ -448,14 +448,14 @@ html, body {
 .cc-ouverture { display: grid; gap: 4px; }
 
 .cc-lecture { padding-top: 6px; border-top: 1px solid var(--color-border-line); }
-/* width: 0 : le texte passe à la ligne au lieu d'élargir le panneau */
+/* width: 0: text wraps instead of widening the popover */
 .cc-lecture p { width: 0; min-width: 100%; margin: 4px 0 0; color: var(--color-fg-muted); font-size: 0.72rem; }
 .cc-lecture p[data-lecture-texte="confirmer"] { color: var(--color-fg); }
 .cc-lecture .cc-reglages-note { padding-top: 0; border-top: 0; }
 .cc-lecture button[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .cc-lecture-choix { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .cc-lecture-choix .cc-btn { font-size: inherit; }
-/* La version n'est dite qu'une fois, sur la dernière ligne */
+/* The version is shown only once, on the last line */
 .cc-reglages-note:has(+ .cc-lecture:not([hidden])) [data-version] { display: none; }
 .cc-ouverture .cc-seg button { flex: 1; white-space: nowrap; }
 
@@ -473,7 +473,7 @@ html, body {
   gap: 10px;
 }
 
-/* Carte de mise à jour locale dans la barre latérale (masquée en mode statique) */
+/* Local refresh card in the sidebar (hidden in static mode) */
 .cc-maj {
   display: grid;
   gap: 8px;
@@ -595,7 +595,7 @@ html, body {
   white-space: normal;
 }
 
-/* Zone principale et barre haute */
+/* Main area and top bar */
 .cc-main {
   min-width: 0;
   display: flex;
@@ -628,7 +628,7 @@ html, body {
   color: var(--color-fg-muted);
 }
 
-/* Âge des données : point vert, ou texte et point d'alerte au-delà d'un jour */
+/* Data age: green dot, or warning text and dot beyond one day */
 .cc-age i {
   display: inline-block;
   width: 7px;
@@ -649,10 +649,10 @@ html, body {
   gap: 10px;
 }
 
-/* Séparation visuelle nette entre les filtres de période et la bascule d'unité */
+/* Clear visual separation between period filters and the unit toggle */
 .cc-topbar-ctrl [data-t-aria="unite.aria"] { margin-left: 8px; }
 
-/* Contrôles segmentés et boutons */
+/* Segmented controls and buttons */
 .cc-seg {
   display: inline-flex;
   border: 1px solid var(--color-border-line);
@@ -756,7 +756,7 @@ html, body {
   color: var(--color-fg);
 }
 
-/* Panneau repliable de plage de dates personnalisée (enfant direct de .cc-topbar) */
+/* Collapsible custom date range panel (direct child of .cc-topbar) */
 .cc-dates-panneau {
   flex-basis: 100%;
   display: flex;
@@ -795,7 +795,7 @@ html, body {
   padding: 4px 10px;
 }
 
-/* Contenu principal */
+/* Main content */
 .cc-contenu {
   width: 100%;
   max-width: 1360px;
@@ -808,7 +808,7 @@ html, body {
 
 .cc-contenu > *, .cc-card > *, .cc-grid > * { min-width: 0; }
 
-/* Bannière d'erreur de chargement des données exportées */
+/* Error banner for loading exported data */
 .cc-erreur-lot {
   display: flex;
   flex-wrap: wrap;
@@ -828,7 +828,7 @@ html, body {
   font-weight: 500;
 }
 
-/* Cartes et grilles */
+/* Cards and grids */
 .cc-card {
   display: grid;
   gap: 12px;
@@ -857,7 +857,7 @@ html, body {
 
 .cc-ctrl { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); }
 
-/* Notes explicatives pliables */
+/* Collapsible explanatory notes */
 .cc-aide {
   font-size: var(--cds-font-size-caption);
   color: var(--color-fg-muted);
@@ -885,8 +885,8 @@ html, body {
   container-type: inline-size;
 }
 
-/* Une fiche : intitulés sur un bord, explications sur l'autre, une seule lecture de haut en bas. La première colonne
-   suit l'intitulé le plus long du panneau, dans la langue affichée. */
+/* Reference card: headings on one side, explanations on the other, one top-to-bottom scan. The first column
+   fits the longest heading in the panel, in the active language. */
 .cc-aide-corps dl {
   display: grid;
   grid-template-columns: fit-content(12rem) minmax(0, 1fr);
@@ -904,13 +904,13 @@ html, body {
 .cc-aide-corps dt { color: var(--color-fg); font-weight: 600; }
 .cc-aide-corps dd { margin: 0; max-width: 130ch; text-wrap: pretty; }
 
-/* Selon la largeur du panneau, pas de l'écran : l'intitulé passe au-dessus de son explication */
+/* Based on panel width rather than viewport width: the heading moves above its explanation */
 @container (max-width: 30rem) {
   .cc-aide-corps dl { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Au doigt : 44 px de haut à toucher, bordure transparente comprise, sans grossir le texte. La pastille répond à
-   l'appui ; elle remplace le voile gris du navigateur. */
+/* Touch targets: 44 px tall including transparent border, without enlarging text. The pill reacts on press
+   and replaces the browser's grey tap highlight. */
 @media (pointer: coarse) {
   .cc-aide summary, .cc-forfait-pied a {
     padding: 7px 12px;
@@ -920,12 +920,12 @@ html, body {
     -webkit-tap-highlight-color: transparent;
   }
   .cc-aide summary:active, .cc-forfait-pied a:active { background-color: var(--cc-accent-soft); }
-  /* Après un toucher, le survol reste actif : le titre garderait son soulignement */
+  /* After a tap, :hover sticks and would leave the title underlined */
   .cc-aide summary:hover, .cc-forfait-pied a { text-decoration: none; }
   .cc-aide-corps { margin-top: 0; }
 }
 
-/* Pastilles d’état et de modèles */
+/* Status and model badges */
 .cc-pastille {
   display: inline-block;
   font-size: var(--cds-font-size-caption);
@@ -946,10 +946,10 @@ html, body {
   vertical-align: middle;
 }
 
-/* Graphiques, légendes et infobulles */
+/* Charts, legends and tooltips */
 .cc-chart { position: relative; min-height: 240px; }
 .cc-chart.cc-short { min-height: 180px; }
-/* data-absent (traduit par app.js) plutôt qu'un nœud texte : le prochain dessin repart d'un élément vide */
+/* data-absent (translated by app.js) instead of a text node: the next render starts from an empty element */
 [data-absent] { display: flex; align-items: center; justify-content: center; }
 [data-absent]::before { content: attr(data-absent); color: var(--color-fg-muted); font-size: 0.9em; }
 [data-absent][data-erreur="1"]::before { color: var(--cds-chart-status-critical); }
@@ -1025,7 +1025,7 @@ html, body {
   box-shadow: var(--cds-shadow-popover);
   padding: 6px 10px;
   font-size: var(--cds-font-size-caption);
-  /* Sur une ligne tant que la carte le permet : la note libre d'un reset peut être plus large qu'elle */
+  /* Single line as long as the card allows: a free-form reset note may be wider than the card */
   width: max-content;
   max-width: 100%;
 }
@@ -1054,7 +1054,7 @@ html, body {
   pointer-events: none;
 }
 
-/* Tableaux et filtres #sessions */
+/* Tables and #sessions filters */
 .cc-sessions-outils {
   display: flex;
   flex-wrap: wrap;
@@ -1111,7 +1111,7 @@ html, body {
   color: var(--color-fg);
   text-decoration: underline;
 }
-/* Dossier, modèle et début se partagent une colonne : la flèche est sur leur bouton, pas sur l'en-tête */
+/* Folder, model and start share one column: the sort arrow sits on their button, not on the header */
 .cc th button { padding: 0; border: 0; background: none; color: inherit; font: inherit; }
 .cc th button + button { margin-left: 14px; }
 .cc th[data-field][aria-sort="ascending"]::after, .cc th [data-ordre="ascending"]::after {
@@ -1123,7 +1123,7 @@ html, body {
   font-size: 0.75em;
 }
 
-/* Tableau des plafonds hebdo : une ligne par semaine, son détail en dessous */
+/* Weekly cap table: one row per week, its details underneath */
 .cc-table-box.cc-plafond-table { max-height: 46rem; }
 .cc-plafond-ligne { cursor: pointer; }
 .cc-plafond-ligne:focus-within { background: var(--cc-surface-subtle); }
@@ -1157,7 +1157,7 @@ html, body {
 .cc-plafond-ouvrir + .cc-plafond-note { margin-left: 1.15em; }
 .cc-plafond-ligne .cc-num { white-space: nowrap; }
 .cc-plafond-large { width: 38%; }
-/* Semaine coupée par un reset : total et compteurs, sans trait entre eux */
+/* Week cut by a reset: total and counters, with no rule between them */
 .cc tbody .cc-plafond-groupe > td { border-bottom: 0; padding-bottom: 2px; }
 .cc .cc-plafond-partie > td:first-child { padding-left: 2.2em; }
 .cc-plafond-suite .cc-plafond-note { margin: 10px 0 2px; font-weight: 600; }
@@ -1189,12 +1189,12 @@ html, body {
 
 .cc ul { margin: 0; padding-left: 1.25em; display: grid; gap: 6px; max-width: 78ch; }
 
-/* Page commune aux deux sources (#130, #152) */
+/* Shared page for both sources (#130, #152) */
 .cc-contenu [id] { scroll-margin-top: calc(var(--sticky-h) + 12px); }
 .cc h3 { margin: 0; font-size: var(--cds-font-size-caption); font-weight: 500; color: var(--color-fg-muted); }
 .cc-vue-chiffre { font-family: var(--font-anthropic-serif); font-weight: 400; letter-spacing: -0.01em; }
 
-/* Chiffres clés : un seul panneau, séparé par des filets (le fond, vu à travers l'écart de 1 px) */
+/* Key figures: single panel split by hairline dividers (background showing through the 1 px gap) */
 .cc-vue-cles {
   display: grid;
   grid-template-columns: 1.5fr repeat(3, 1fr);
@@ -1212,9 +1212,9 @@ html, body {
 .cc-vue-cle .cc-vue-jour { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-border-line); }
 .cc .cc-vue-jour b { font-weight: 600; color: var(--color-fg); }
 
-/* Modèles en cases de tableau périodique ; --cc-vue-c : couleur du modèle, posée par graphiques-vue.js */
+/* Models as periodic-table tiles; --cc-vue-c: model colour, set by charts-view.js */
 .cc-vue-elements { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 12px; }
-/* subgrid : un nom sur deux lignes ne décale pas les lignes des cartes voisines */
+/* subgrid: a two-line name does not misalign rows of neighbouring cards */
 .cc-vue-element {
   grid-row: span 4;
   grid-template-rows: subgrid;
@@ -1281,7 +1281,7 @@ html, body {
 }
 .cc-vue-faits > span { display: flex; justify-content: space-between; gap: 8px; }
 .cc-vue-faits > span > :first-child { color: var(--color-fg-muted); }
-/* Sans hauteur en plus : les lignes des cartes voisines restent alignées */
+/* No extra height: rows of neighbouring cards stay aligned */
 .cc-vue-faits .cc-pastille { margin: 0; padding-block: 0; line-height: 1.2; }
 .cc-vue-titre-rappel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .cc-vue-rappel { display: inline-flex; align-items: center; gap: 8px; font-size: var(--cds-font-size-caption); }
@@ -1290,7 +1290,7 @@ html, body {
 .cc-vue-puce sup { display: none; }
 .cc-vue-legende { margin: 0 8px 0 auto; }
 
-/* Semaine de forfait : ce PC, puis ce qui a été pris ailleurs */
+/* Plan week: this PC, then what was used elsewhere */
 .cc-forfait-corps, .cc-forfait-tete { display: grid; gap: 8px; }
 .cc-forfait-tete { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 4px 20px; }
 .cc .cc-forfait-tete p { max-width: none; text-align: right; }
@@ -1303,7 +1303,7 @@ html, body {
   overflow: hidden;
   background: var(--cc-surface-subtle);
 }
-/* Part de la semaine écoulée : un trait qui dépasse de la barre, détaché de son fond par un filet clair */
+/* Elapsed share of the week: a tick extending past the bar, separated from its background by a light outline */
 .cc-forfait-piste { position: relative; }
 .cc-forfait-repere { display: inline-block; width: 3px; border-radius: 1px; background: var(--color-fg); }
 .cc-forfait-piste .cc-forfait-repere {
@@ -1326,24 +1326,24 @@ html, body {
 .cc-forfait-barre i { background: var(--cc-accent); }
 .cc-forfait-barre .cc-forfait-ailleurs { opacity: 0.45; }
 .cc-forfait-repli { color: var(--color-warn); font-size: var(--cds-font-size-caption); }
-/* Même case : le lien à droite, sur la ligne de « Détails du cycle », et le panneau ouvert sur toute la largeur */
+/* Same cell: link on the right, aligned with "Cycle details", while the expanded panel spans full width */
 .cc-forfait-pied { display: grid; align-items: start; }
 .cc-forfait-pied > * { grid-area: 1 / 1; }
 .cc-forfait-pied summary { max-width: calc(100% - 9rem); }
 .cc-forfait-pied a { justify-self: end; color: var(--cc-accent); font-size: var(--cds-font-size-caption); }
 
-/* Second quota d'Antigravity, dans son volet : même lecture que le premier, sans le gris des notes pliables */
+/* Second Antigravity quota, in its disclosure panel: same layout as the first, without muted note text */
 .cc-quota-tiers .cc-forfait-corps { margin-top: 12px; color: var(--color-fg); }
-/* L'orange de la barre de la vue Claude : le bleu est celui de Gemini */
+/* Orange from the Claude view bar: blue is Gemini's */
 .cc-quota-tiers .cc-forfait-barre i { background: var(--cc-serie-0); }
-/* Rapproché du texte : l'orange pur manque de contraste en petit sur fond clair */
+/* Nudged toward foreground text: pure orange lacks contrast at small sizes on a light background */
 .cc-quota-tiers summary { color: color-mix(in oklab, var(--cc-serie-0) 80%, var(--color-fg)); }
 
 .cc-partie { display: grid; gap: 4px; margin-top: 14px; }
 .cc-partie h2 { font: 400 1.35rem/1.2 var(--font-anthropic-serif); }
 .cc-nav-partie { padding: 12px 10px 2px; font-size: 0.75rem; font-weight: 600; color: var(--color-fg-muted); }
 
-/* Piste d'une proportion : types de jetons, contexte, dossiers */
+/* Proportion track: token types, context, folders */
 .cc-vue-piste { display: block; height: 8px; border-radius: 4px; background: var(--cc-surface-subtle); }
 .cc-vue-piste i { display: block; height: 8px; border-radius: 4px; background: var(--cc-accent); }
 .cc-vue-piste .cc-vue-clair { background: color-mix(in oklab, var(--cc-accent) 50%, var(--color-panel)); }
@@ -1366,7 +1366,7 @@ html, body {
   font-size: 0.875rem;
 }
 
-/* Cartes des heures */
+/* Hours heat maps */
 #heures {
   --cc-heures-fond: color-mix(in oklab, var(--cc-page-bg) 55%, var(--color-panel));
   --cc-heures-vide: color-mix(in oklab, var(--color-border-line) 58%, var(--color-panel));
@@ -1404,7 +1404,7 @@ html, body {
   letter-spacing: 0.04em;
 }
 .cc-vue-chaud { display: grid; grid-template-columns: minmax(0, 2.55fr) minmax(228px, 1fr); gap: 16px; }
-/* minmax(0, …) : sans lui, un long historique élargit la page au lieu de défiler dans la carte */
+/* minmax(0, ...): without it, a long history widens the page instead of scrolling inside the card */
 .cc-heures-bloc {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1416,11 +1416,11 @@ html, body {
   background: var(--cc-heures-fond);
   min-width: 0;
 }
-/* La mini-frise sert de barre de défilement : masquer celle du navigateur évite qu'elle morde sur les dates */
+/* The overview strip acts as the scrollbar: hiding the browser scrollbar avoids overlapping the dates */
 .cc-heures-bloc .cc-defil, #pentes .cc-defil, #plafond5h .cc-defil { scrollbar-width: none; }
 .cc-heures-bloc .cc-defil::-webkit-scrollbar, #pentes .cc-defil::-webkit-scrollbar,
 #plafond5h .cc-defil::-webkit-scrollbar { display: none; }
-/* Débord de 2 px à gauche : couvre l'arrondi sous-pixel à 125 % / 150 % quand les cases défilent dessous */
+/* 2 px left overhang: covers sub-pixel rounding at 125 % / 150 % zoom while cells scroll underneath */
 .cc-heures-bloc .cc-axe-fixe {
   left: -2px;
   padding-left: 2px;
@@ -1494,10 +1494,10 @@ html, body {
 .cc-heures-paliers { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
 .cc-heures-paliers i { display: block; height: 7px; border-radius: 3.5px; }
 
-/* Jetons et dossiers */
+/* Tokens and folders */
 .cc-vue-deux { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .cc-vue-zone { display: grid; gap: 14px; min-height: 60px; }
-/* Marge négative : le contour du bouton au clavier n'est pas coupé par le défilement */
+/* Negative margin: keyboard focus outline on the button is not clipped by scrolling */
 .cc-vue-dossiers {
   display: grid;
   gap: 11px;
@@ -1548,7 +1548,7 @@ html, body {
 }
 .cc-vue-jauge i { display: block; height: 5px; margin-left: auto; border-radius: 3px; background: var(--cc-accent); }
 
-/* Qualité des données */
+/* Data quality */
 .cc-vue-faits-qualite {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1579,7 +1579,7 @@ html, body {
   .cc-vue-elements, .cc-vue-faits-qualite { grid-template-columns: minmax(0, 1fr); }
   .cc-vue-element { grid-row: auto; grid-template: auto / repeat(2, minmax(0, 1fr)); }
   .cc-vue-element svg { height: 44px; align-self: end; }
-  /* Session et total de l'unité affichée, seuls */
+  /* Session and active-unit total only */
   .cc .cc-vue-large, .cc.cc-jetons .cc-vue-cout, .cc:not(.cc-jetons) .cc-vue-jetons { display: none; }
   .cc-vue-jauge { width: 72px; }
 }
@@ -1592,10 +1592,10 @@ html, body {
 [data-dash-source-state="empty"] { color: transparent; }
 [data-dash-source-state="refreshing"] { opacity: 0.5; transition: opacity var(--cds-dur-slow); }
 
-/* Repli responsive sous 960 px */
+/* Responsive fallback below 960 px */
 @media (max-width: 960px) {
-  /* Flexbox colonne (sans overflow) : le containing block des barres sticky couvre toute la page,
-     et order réordonne en-tête, résumé, filtres sticky, nav sticky et contenu sans dupliquer le DOM. */
+  /* Column flexbox (without overflow): the containing block for sticky bars spans the whole page,
+     and order rearranges header, summary, sticky filters, sticky nav and content without duplicating the DOM. */
   .cc { display: flex; flex-direction: column; }
 
   .cc-sidebar, .cc-main, .cc-topbar { display: contents; }
@@ -1619,7 +1619,7 @@ html, body {
   .cc-prefs { order: 0; margin-top: 0; padding: 0; gap: 6px; }
   .cc-reglages-nom { display: none; }
   .cc-reglages-btn { padding: 8px 9px; }
-  /* Accroché à l'en-tête et non au bouton : passé à la ligne, celui-ci serait à gauche et le panneau hors de l'écran */
+  /* Anchored to the header rather than the button: once wrapped, the button would sit left and clip the popover */
   .cc-reglages {
     position: absolute;
     left: auto;
@@ -1631,7 +1631,7 @@ html, body {
 
   .cc-sidebar-pied { order: 2; }
 
-  /* Le bouton compact de .cc-topbar-ctrl remplace le gros bouton ; la carte .cc-maj ne montre que le suivi */
+  /* The compact button in .cc-topbar-ctrl replaces the full button; the .cc-maj card only shows progress */
   .cc-maj .cc-maj-btn { display: none; }
   .cc-maj:not([data-maj-actif]) { display: none; }
   .cc-maj { margin: 12px 16px 0; }
@@ -1714,7 +1714,7 @@ html, body {
 
 @media (max-width: 520px) {
   .cc-brand .cc-badge { display: none; }
-  /* Nom, source, Réglages et GitHub sur une seule ligne à 390 px */
+  /* Brand, source, Settings and GitHub on a single row at 390 px */
   .cc-sidebar-entete { column-gap: 8px; }
   .cc-sources button { padding-inline: 8px; }
   .cc-prefs { gap: 2px; }
@@ -1729,7 +1729,7 @@ html, body {
   .cc .cc-hide-narrow { display: none; }
   .cc .cc-plafond-table :is(th, td) { padding-inline: 5px; }
   .cc .cc-plafond-partie > td:first-child { padding-left: 14px; }
-  /* La fourchette est aussi dans le détail ; « au total » reste */
+  /* The range also appears in details; "in total" stays visible */
   .cc-plafond-ligne:not(.cc-plafond-total) .cc-num .cc-plafond-note { display: none; }
   :is(.cc-plafond-ligne, .cc-plafond-partie) :is(td:first-child, .cc-num) .cc-plafond-note { white-space: normal; }
   .cc-sessions-compte { margin-left: 0; }

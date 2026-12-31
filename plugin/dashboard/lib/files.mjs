@@ -1,0 +1,242 @@
+// Atomic writes (unique temp file + rename), exclusive lock on the data folder, and canonical real paths.
+import {
+  lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync,
+} from 'node:fs';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { HOUR_MS } from './time.mjs';
+
+export const LOCK_NAME = '.agreger.lock';
+// Wide safety net in case the OS recycles the PID of a process killed abruptly long afterwards
+export const LOCK_MAX_AGE_MS = 2 * HOUR_MS;
+// Grace window so a freshly created `wx` file (0 bytes) is not mistaken for a corrupt lock
+export const CORRUPT_LOCK_DELAY_MS = 5_000;
+const LOCK_MAX_ATTEMPTS = 5;
+const LOCK_RETRY_MS = 100;
+
+let tmpCounter = 0;
+
+// Path as known on disk: symlinks followed, Windows short names and casing restored as stored. Any segment that does
+// not exist yet is appended as-is to its first existing parent folder.
+export function realPath(filePath) {
+  const tail = [];
+  let current = resolve(filePath);
+  for (;;) {
+    try { return join(realpathSync.native(current), ...tail); } catch { /* not created yet, or unreadable */ }
+    const parent = dirname(current);
+    if (parent === current) return resolve(filePath);
+    tail.unshift(basename(current));
+    current = parent;
+  }
+}
+
+// path.relative between real paths: two spellings of the same folder yield the same result
+export const realRelative = (from, to) => relative(realPath(from), realPath(to));
+
+// Writes first to a unique temp file (PID + counter) then renames: a concurrent reader or an interrupted write never
+// leaves a truncated file behind.
+export function writeAtomic(filePath, content) {
+  const tmp = `${filePath}.${process.pid}.${tmpCounter++}.tmp`;
+  try {
+    writeFileSync(tmp, content);
+    renameSync(tmp, filePath);
+  } catch (e) {
+    try {
+      unlinkSync(tmp);
+    } catch { /* best-effort cleanup if the temp file was never created */ }
+    throw e;
+  }
+}
+
+export function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // EPERM: process exists but belongs to another user; ESRCH: process is gone
+    return e.code === 'EPERM';
+  }
+}
+
+function parseLock(raw) {
+  if (!raw || !raw.trim()) return null;
+  try {
+    const obj = JSON.parse(raw);
+    return obj && typeof obj === 'object' ? obj : null;
+  } catch {
+    return null;
+  }
+}
+
+function lockBusyError(dir, state) {
+  const detail = state?.createdAt
+    ? `PID ${state.pid}, started at ${state.createdAt}`
+    : `PID ${state?.pid ?? 'unknown'}`;
+  const err = new Error(`an aggregation is already running in ${dir} (${detail}): try again in a moment`);
+  err.code = 'LOCK_BUSY';
+  return err;
+}
+
+const isConcurrentAccessError = e => e.code === 'EBUSY' || e.code === 'EPERM' || e.code === 'EACCES';
+
+/**
+ * Checks whether `.agreger.lock` is still present or pending deletion (`DELETE_PENDING`) in `dir`. Returns `false` if
+ * `dir` itself is unreadable or `.agreger.lock` does not exist (`ENOENT`), so open errors on a read-only folder
+ * surface immediately.
+ * @param {string} dir
+ * @param {string} lockPath
+ * @returns {boolean}
+ */
+function isLockPendingDeletion(dir, lockPath) {
+  let entries;
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return false;
+  }
+  if (entries.includes(LOCK_NAME)) return true;
+  try {
+    lstatSync(lockPath);
+    return true;
+  } catch (e) {
+    return isConcurrentAccessError(e);
+  }
+}
+
+/**
+ * Acquires an exclusive (`wx`) lock in `dir`; recovers a stale lock (dead PID, expired, or old corrupt file) via
+ * atomic rename and content re-verification so another contender's lock is never deleted.
+ * @param {string} dir
+ * @param {{ maxAgeMs?: number, corruptDelayMs?: number }} [options]
+ * @returns {() => void}
+ */
+export function acquireLock(
+  dir,
+  { maxAgeMs = LOCK_MAX_AGE_MS, corruptDelayMs = CORRUPT_LOCK_DELAY_MS } = {},
+) {
+  mkdirSync(dir, { recursive: true });
+  const lockPath = join(dir, LOCK_NAME);
+  const token = `${process.pid}-${Date.now()}-${tmpCounter++}`;
+  const content = JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString(), token });
+
+  let sawGone = false;
+  for (let attempt = 0; attempt < LOCK_MAX_ATTEMPTS; attempt++) {
+    try {
+      writeFileSync(lockPath, content, { flag: 'wx' });
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        try {
+          const current = parseLock(readFileSync(lockPath, 'utf8'));
+          if (current?.token !== token) return;
+        } catch {
+          return;
+        }
+        const done = `${lockPath}.${process.pid}.${tmpCounter++}.done`;
+        try {
+          renameSync(lockPath, done);
+        } catch (e) {
+          if (e.code === 'ENOENT') return;
+          try { unlinkSync(lockPath); } catch { /* lock already removed */ }
+          return;
+        }
+        try {
+          const rawDone = readFileSync(done, 'utf8');
+          if (parseLock(rawDone)?.token !== token) {
+            try {
+              writeFileSync(lockPath, rawDone, { flag: 'wx' });
+            } catch { /* an even newer lock already occupies the path */ }
+          }
+        } catch { /* always clean up the `.done` file */ }
+        try { unlinkSync(done); } catch { /* best-effort cleanup */ }
+      };
+    } catch (e) {
+      if (e.code !== 'EEXIST') {
+        if (process.platform !== 'win32' || !isConcurrentAccessError(e)) throw e;
+        if (!isLockPendingDeletion(dir, lockPath)) {
+          if (sawGone || attempt + 1 >= LOCK_MAX_ATTEMPTS) throw e;
+          sawGone = true;
+          continue;
+        }
+      }
+    }
+
+    let raw;
+    let info;
+    try {
+      raw = readFileSync(lockPath, 'utf8');
+      info = statSync(lockPath, { throwIfNoEntry: false });
+    } catch (e) {
+      if (e.code === 'ENOENT') continue;
+      if (isConcurrentAccessError(e)) throw lockBusyError(dir, null);
+      throw e;
+    }
+
+    const state = parseLock(raw);
+    if (state) {
+      const validPid = Number.isInteger(state.pid) && state.pid > 0;
+      const timestamp = Date.parse(state.createdAt);
+      const expired = Number.isFinite(timestamp) && (Date.now() - timestamp) > maxAgeMs;
+      if (validPid && isProcessAlive(state.pid) && !expired) {
+        throw lockBusyError(dir, state);
+      }
+    } else {
+      if (!info) continue;
+      if ((Date.now() - info.mtimeMs) <= corruptDelayMs) {
+        throw lockBusyError(dir, null);
+      }
+    }
+
+    const stale = `${lockPath}.${process.pid}.${tmpCounter++}.stale`;
+    try {
+      renameSync(lockPath, stale);
+    } catch (e) {
+      if (e.code === 'ENOENT') continue;
+      if (isConcurrentAccessError(e)) throw lockBusyError(dir, state);
+      throw e;
+    }
+
+    let rawStale;
+    try {
+      rawStale = readFileSync(stale, 'utf8');
+    } catch (e) {
+      if (e.code === 'ENOENT') continue;
+      throw e;
+    }
+    if (rawStale !== raw) {
+      // Another contender created a new lock between our read and rename: restore it
+      try {
+        writeFileSync(lockPath, rawStale, { flag: 'wx' });
+      } catch { /* an even newer lock already occupies the path */ }
+      try { unlinkSync(stale); } catch { /* best-effort cleanup */ }
+      throw lockBusyError(dir, parseLock(rawStale));
+    }
+    try { unlinkSync(stale); } catch { /* best-effort cleanup of stale lock */ }
+  }
+
+  throw lockBusyError(dir, null);
+}
+
+// waitMs: how long to wait if the lock is held (0: fail immediately). CONSO_TOKENS_ATTENTE_MS sets it for the steps
+// of a click-triggered update in sonar, which may collide with a background refresh.
+export async function withLock(
+  dir, fn, { waitMs = Number(process.env.CONSO_TOKENS_ATTENTE_MS) || 0, ...options } = {},
+) {
+  const deadline = Date.now() + waitMs;
+  let release;
+  while (!release) {
+    try {
+      release = acquireLock(dir, options);
+    } catch (e) {
+      if (e.code !== 'LOCK_BUSY' || Date.now() >= deadline) throw e;
+      await delay(LOCK_RETRY_MS);
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}

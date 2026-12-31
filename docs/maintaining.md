@@ -69,7 +69,7 @@ same way CI does without writing anything inside the repository:
 ```sh
 DEMO_HOME="$(mktemp -d)"
 CONSO_TOKENS_DIR="$DEMO_HOME/.conso-tokens"
-node plugin/dashboard/demo/generer-demo.mjs "$DEMO_HOME"
+node plugin/dashboard/demo/generate-demo.mjs "$DEMO_HOME"
 HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" CONSO_TOKENS_DIR="$CONSO_TOKENS_DIR" node plugin/dashboard/cli.mjs update
 HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" CONSO_TOKENS_DIR="$CONSO_TOKENS_DIR" npm --prefix plugin/dashboard test
 rm -rf "$DEMO_HOME"

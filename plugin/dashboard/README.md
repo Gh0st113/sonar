@@ -15,7 +15,7 @@ Code's "limit reached" message, read for its date). No npm dependencies, no acco
 A selector switches from one tool to the other: same page, figures never added together. The Settings menu says which
 tools to show, in what order, and which one opens first. In English or French, dark or light.
 
-<sub>All screenshots show **simulated data** (`demo/generer-demo.mjs`), not real usage.</sub>
+<sub>All screenshots show **simulated data** (`demo/generate-demo.mjs`), not real usage.</sub>
 
 ## Quick start
 
@@ -204,7 +204,7 @@ After updating, double-click the shortcut in `shell:startup` again.
 <summary><strong>Configuration</strong> — <code>config.local.json</code></summary>
 
 Everything is optional. Create `config.local.json` in `~/.conso-tokens/` (npm package and `/sonar dashboard`) or in
-`plugin/dashboard/` (clone), with only the keys you need: [`config.exemple.json`](config.exemple.json) shows an example of nearly all of them.
+`plugin/dashboard/` (clone), with only the keys you need: [`config.example.json`](config.example.json) shows an example of nearly all of them.
 
 | Key *(legacy French alias)* | Purpose |
 |---|---|
@@ -368,7 +368,7 @@ feeds the gauge but not the caps; `fable` and `fableReset` optional):
   `archive-appels.json` is only rewritten when needed. Pass `--full` (to `update` or `aggregate`) to force re-reading
   all logs and rewriting the archive.
 - **Tests & cross-check** (clone only): `npm test` runs unit, server, i18n and data consistency tests. `node
-  comparer-ccusage.mjs` compares daily totals against [ccusage](https://github.com/ryoppippi/ccusage) via `npx`
+  compare-ccusage.mjs` compares daily totals against [ccusage](https://github.com/ryoppippi/ccusage) via `npx`
   (requires network, read-only).
 
 </details>
@@ -406,7 +406,7 @@ server, the **Refresh** card stays hidden automatically.
 log (~$180 weekly cap, ~$120 for Fable), Fable and Mythos answers, a full reset used at about 90% of a busy week, and
 simulated Antigravity conversations. It keeps the **Refresh** button functional, and cleans up on exit.
 
-To generate and inspect the simulated files manually, run `demo/generer-demo.mjs` with a folder of your choice, then
+To generate and inspect the simulated files manually, run `demo/generate-demo.mjs` with a folder of your choice, then
 point `CONSO_TOKENS_DIR` at the `.conso-tokens` folder inside it (outside the repository, which refuses it). `update` and `serve` then use the demo's config, which
 turns `antigravity` on and declares the simulated reset (without it, the checks report a probable reset):
 
@@ -414,7 +414,7 @@ turns `antigravity` on and declares the simulated reset (without it, the checks 
 # PowerShell, from plugin/dashboard/
 $before = $env:USERPROFILE, $env:CONSO_TOKENS_DIR
 $demo = Join-Path $env:TEMP "conso-demo-$(Get-Random)"
-node demo/generer-demo.mjs $demo
+node demo/generate-demo.mjs $demo
 $env:USERPROFILE = $demo
 $env:CONSO_TOKENS_DIR = Join-Path $demo .conso-tokens
 node cli.mjs update
@@ -430,7 +430,7 @@ $env:USERPROFILE, $env:CONSO_TOKENS_DIR = $before
 ```bash
 # macOS / Linux, from plugin/dashboard/
 demo="$(mktemp -d)"
-node demo/generer-demo.mjs "$demo"
+node demo/generate-demo.mjs "$demo"
 CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs update
 CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs serve
 ```
@@ -440,19 +440,19 @@ CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs serve
 <details>
 <summary><strong>Adding a language</strong></summary>
 
-1. `page/dico.js`: add an entry to `LANGUES` (example below) and the matching key in every `DICO` entry.
+1. `page/glossary.js`: add an entry to `LANGUAGES` (example below) and the matching key in every `GLOSSARY` entry.
 
    ```js
    zh: {
-     nom: '中文', locale: 'zh-CN', decimal: '.', sep: ': ', monnaie: n => '$' + n, heureInfo: s => s,
-     heureUTC: (h, m) => `${h}:${m} UTC`, plagePhrase: (d, f) => (f ? `${d}–${f}` : d),
+     name: '中文', locale: 'zh-CN', decimal: '.', sep: ': ', currency: n => '$' + n, timeInfo: s => s,
+     utcTime: (h, m) => `${h}:${m} UTC`, rangePhrase: (start, end) => (end ? `${start}–${end}` : start),
      ordinal: d => d,
    }
    ```
-2. `page/libelles.js`: add the same key in `PHRASES` (`types`, `tranches`, `causes`, `fils` and every sentence builder).
+2. `page/labels.js`: add the same key in `PHRASES` (`types`, `buckets`, `causes`, `threads` and every sentence builder).
 3. `page/index.html`: add `<span lang="zh">…</span>` next to each `<span lang="en">…</span>`.
 4. `page/theme.css`: add `.cc:not(.cc-lang-zh) [lang="zh"]` to the language-hiding rule.
-5. `../../test/dashboard/libelles.test.mjs`: add the code to the expected language list and run `npm test` (any missing string fails the
+5. `../../test/dashboard/labels.test.mjs`: add the code to the expected language list and run `npm test` (any missing string fails the
    test).
 
 </details>
@@ -467,7 +467,7 @@ CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs serve
   card only appears once a Fable weekly limit has been recorded.
 - Off-PC usage is inferred from integer percentages (range shown when spotted; no cap if local share < 10 % or range
   > 25 %).
-- An undeclared limit reset can skew that window's cap (`CONTRÔLES` flags confirmed drops ≥ 3 pts on weekly and Fable
+- An undeclared limit reset can skew that window's cap (`CHECKS` flags confirmed drops ≥ 3 pts on weekly and Fable
   weekly windows as probable resets; a reading under 10 % is not used to measure a cap).
 - Claude Code deletes its logs after 30 days by default
   ([`cleanupPeriodDays`](https://code.claude.com/docs/en/settings-reference#cleanupperioddays)), except those of

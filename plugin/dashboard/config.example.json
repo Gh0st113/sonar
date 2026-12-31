@@ -1,0 +1,21 @@
+{
+  "dataDir": "~/conso-tokens-data",
+  "renameProjects": [["project-to-hide", "hidden"]],
+  "weeklyReset": { "day": "sunday", "hourUTC": "10:00" },
+  "timeZone": "Europe/Paris",
+  "resets": [
+    { "when": "2026-01-06T19:30Z", "type": "weekly", "note": "weekly reset all models (example)" },
+    { "when": "2026-01-08T14:15Z", "type": "fable", "note": "Fable reset: 5h + weekly Fable (example)" },
+    { "when": "2026-01-09T20:00Z", "type": "all", "note": "full reset: weekly + 5h + Fable (example)" }
+  ],
+  "promotions": [
+    { "start": "2026-01-14T19:00Z", "end": "2026-01-16T00:00Z", "multiplier": 2, "fable": false, "note": "example" }
+  ],
+  "fableCredits": [{ "start": "2026-01-14T19:00Z", "end": "2026-01-16T00:00Z" }],
+  "plans": { "2026-01-04": "Pro", "2026-01-13": "Max 5x" },
+  "gaps": [["2026-01-10", "2026-01-12", "lost logs (example)"]],
+  "cache": { "main": { "ttl": "auto", "minWrite": 20000 }, "subagents": { "ttl": "auto", "minWrite": 10000 } },
+  "contextGoal": { "maxShare": 0.5 },
+  "updateTimeoutSeconds": 120,
+  "antigravity": { "enabled": false }
+}

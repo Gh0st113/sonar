@@ -48,9 +48,9 @@ jobs:
           USERPROFILE: ${{ runner.temp }}/demo-home
           CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
         run: |
-          node demo/generer-demo.mjs "$DEMO_HOME"
-          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node agreger.mjs
-          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node exporter.mjs
+          node demo/generate-demo.mjs "$DEMO_HOME"
+          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node aggregate.mjs
+          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node export.mjs
           test -s "$CONSO_TOKENS_DIR/data/donnees.json"
           test -s "$CONSO_TOKENS_DIR/data/export/_tables.json"
           test -s "$CONSO_TOKENS_DIR/data/dashboard.html"

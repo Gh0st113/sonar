@@ -1,56 +1,56 @@
-// Quotas hebdo d'Antigravity (#130) : dernier % officiel de chaque quota et début de son compteur, d'après les relevés
-// du plugin sonar. Aucune estimation : le prix d'un point dépend trop du modèle Gemini, et un quota partagé monte
-// aussi sans réponse sur ce PC. Pur : aucun accès disque, « maintenant » est donné.
-import { HEURE_MS, SEMAINE_MS, iso } from './temps.mjs';
+// Antigravity weekly quotas (#130): latest official % for each quota and its counter start, from sonar plugin
+// readings. No cost estimate: the price of one point varies too much across Gemini models, and a shared quota also
+// rises without answers on this PC. Pure: no disk access, `now` is passed in.
+import { HOUR_MS, WEEK_MS, iso } from './time.mjs';
 
-// Baisse qui vaut une remise à zéro anticipée (Google peut remettre le compteur à zéro sans changer la date prévue).
-// Les variations parasites d'agy usage restent sous 1 point. Une remise à zéro sous 5 % passe inaperçue : la barre
-// reste juste, seul le rythme est alors trop optimiste.
-const CHUTE = 5;
-// Le rythme peut repartir du relevé qui voit la chute : compteur retrouvé à 0 (rien d'utilisé avant), ou presque et peu
-// après le relevé précédent
-const PRESQUE_ZERO = 5;
+// Drop that counts as an early reset (Google may reset the counter to zero without changing the scheduled reset date).
+// Spurious agy usage fluctuations stay under 1 point. A reset below 5% goes unnoticed: the bar stays accurate, only the
+// pace becomes overly optimistic.
+const DROP = 5;
+// Pace can restart from the reading that sees the drop: counter found at 0 (nothing used before), or near 0 shortly
+// after the previous reading.
+const NEAR_ZERO = 5;
 
-// Même fenêtre : la date de remise à zéro varie un peu d'un relevé à l'autre. Relevé sans date : tant que la fenêtre
-// dure. Fenêtre sans date : la première date connue en ouvre une, dont le début est alors connu.
-function memeFenetre(fenetre, { t, remise }) {
-  if (fenetre.remise === null) return remise === null;
-  return remise === null ? t < fenetre.remise : Math.abs(remise - fenetre.remise) < HEURE_MS;
+// Same window: the reset timestamp varies slightly between readings. Reading without a reset date: while the window
+// lasts. Window without a reset date: the first known date opens one, whose start is then known.
+function sameWindow(win, { t, resetAt }) {
+  if (win.resetAt === null) return resetAt === null;
+  return resetAt === null ? t < win.resetAt : Math.abs(resetAt - win.resetAt) < HOUR_MS;
 }
 
-const ouverture = remise => (remise === null ? null : remise - SEMAINE_MS);
+const windowOpen = resetAt => (resetAt === null ? null : resetAt - WEEK_MS);
 
-// Fenêtre en cours au dernier relevé. debut : null si l'heure d'une remise à zéro anticipée n'est pas connue.
-function suivre(releves) {
-  let fenetre = null;
-  releves.forEach((r, i) => {
-    if (!fenetre || !memeFenetre(fenetre, r)) {
-      fenetre = { pct: r.pct, remise: r.remise, vuLe: r.t, debut: ouverture(r.remise), anticipee: false };
+// Active window at the latest reading. start: null if the time of an early reset is unknown.
+function track(readings) {
+  let win = null;
+  readings.forEach((r, i) => {
+    if (!win || !sameWindow(win, r)) {
+      win = { pct: r.pct, resetAt: r.resetAt, seenAt: r.t, start: windowOpen(r.resetAt), early: false };
       return;
     }
-    const remise = r.remise ?? fenetre.remise;
-    if (fenetre.pct - r.pct < CHUTE) {
-      const debut = fenetre.anticipee ? fenetre.debut : ouverture(remise);
-      fenetre = { ...fenetre, pct: r.pct, remise, vuLe: r.t, debut };
+    const resetAt = r.resetAt ?? win.resetAt;
+    if (win.pct - r.pct < DROP) {
+      const start = win.early ? win.start : windowOpen(resetAt);
+      win = { ...win, pct: r.pct, resetAt, seenAt: r.t, start };
       return;
     }
-    // Le relevé suivant est remonté : une mesure ratée, pas une remise à zéro
-    const suivant = releves[i + 1];
-    if (suivant && memeFenetre(fenetre, suivant) && fenetre.pct - suivant.pct < CHUTE) return;
-    const datee = r.pct === 0 || (r.pct <= PRESQUE_ZERO && r.t - fenetre.vuLe <= HEURE_MS);
-    fenetre = { pct: r.pct, remise, vuLe: r.t, debut: datee ? r.t : null, anticipee: true };
+    // Next reading climbed back up: a glitchy measurement, not a reset
+    const next = readings[i + 1];
+    if (next && sameWindow(win, next) && win.pct - next.pct < DROP) return;
+    const dated = r.pct === 0 || (r.pct <= NEAR_ZERO && r.t - win.seenAt <= HOUR_MS);
+    win = { pct: r.pct, resetAt, seenAt: r.t, start: dated ? r.t : null, early: true };
   });
-  return fenetre;
+  return win;
 }
 
-// releves : sortie de lireQuotas(). Une ligne par quota déjà relevé ; une fenêtre finie depuis garde sa date passée, et
-// c'est la page qui le voit, à l'heure où on la regarde.
-export function quotasHebdo(releves, maintenant) {
-  // Relevé daté du futur (horloge déréglée) : il cacherait tous les suivants
-  const connus = releves.filter(r => r.t <= maintenant).sort((a, b) => a.t - b.t);
-  const enISO = t => (t === null ? null : iso(t));
-  return [...Map.groupBy(connus, r => r.quota)].map(([quota, siens]) => {
-    const { pct, remise, vuLe, debut } = suivre(siens);
-    return { quota, pct, remise: enISO(remise), debut: enISO(debut), vuLe: iso(vuLe) };
+// readings: output of readQuotas(). One row per quota ever recorded; an already-ended window keeps its past date, and
+// the page detects that at the time it is viewed.
+export function weeklyQuotas(readings, now) {
+  // Future-dated reading (skewed clock): it would hide all subsequent ones
+  const known = readings.filter(r => r.t <= now).sort((a, b) => a.t - b.t);
+  const toISO = t => (t === null ? null : iso(t));
+  return [...Map.groupBy(known, r => r.quota)].map(([quota, own]) => {
+    const { pct, resetAt, seenAt, start } = track(own);
+    return { quota, pct, remise: toISO(resetAt), debut: toISO(start), vuLe: iso(seenAt) };
   }).sort((a, b) => (a.quota < b.quota ? -1 : 1));
 }
