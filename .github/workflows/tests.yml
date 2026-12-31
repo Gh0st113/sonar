@@ -1,5 +1,4 @@
-# Tests de sonar : logique du mod et plugin Antigravity dans node, mod dans Claude Code ; les deux sous Linux et Windows.
-# L'extension Windows / macOS et ses jobs sont retirés (0.7.0).
+# Sonar tests: plugin logic and Antigravity plugin in Node, Claude plugin in Claude Code; both on Linux and Windows.
 name: tests
 
 on:
@@ -8,7 +7,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Actions épinglées par empreinte de commit (et non par tag, qu'on peut déplacer).
+# Actions pinned by commit SHA (not by mutable tag).
 permissions:
   contents: read
 
@@ -24,7 +23,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - name: Tests de la logique du mod et du plugin Antigravity
+      - name: Plugin logic and Antigravity plugin tests
         run: npm test
 
   mod:
@@ -38,7 +37,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - name: Installer Claude Code (version épinglée)
+      - name: Install Claude Code (pinned version)
         run: npm install -g @anthropic-ai/claude-code@2.1.356
-      - name: Tests du mod dans Claude Code (sans connexion)
+      - name: Claude plugin tests in Claude Code (offline)
         run: npm run test:claude

@@ -55,16 +55,49 @@ test('hook.mjs: with quotaLog on, appends sessions-index.jsonl once per conversa
   });
 });
 
-test('status line: the hook no longer creates the legacy root path', async () => {
+const STRIPPED_HOOK_ENV = new Set(['CONSO_TOKENS_DIR', 'PLUGIN_DATA', 'SONAR_AGY_BIN', 'HOME', 'USERPROFILE', 'SONAR_DATA_DIR']);
+const cleanHookEnv = (dir, dataDir = dir) => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !STRIPPED_HOOK_ENV.has(k.toUpperCase()))),
+  HOME: dir,
+  USERPROFILE: dir,
+  SONAR_DATA_DIR: dataDir,
+});
+
+test('status line: the hook records a real payload, fails open, and never creates the legacy root path', async () => {
   await withTempDir(async (dir) => {
     const installed = path.join(dir, '.gemini/config/plugins/sonar');
     for (const part of ['antigravity/bin', 'antigravity/lib', 'core']) fs.cpSync(path.join(REPO_ROOT, 'plugin', part), path.join(installed, part), { recursive: true });
-    const run = (root) => spawnSync(process.execPath, [path.join(root, 'antigravity/bin/hook.mjs')], {
-      input: '{}', encoding: 'utf8',
-      env: { ...process.env, HOME: dir, USERPROFILE: dir, SONAR_DATA_DIR: dir },
+    const run = (root, dataDir, input) => spawnSync(process.execPath, [path.join(root, 'antigravity/bin/hook.mjs')], {
+      input, encoding: 'utf8',
+      env: cleanHookEnv(dir, dataDir),
     });
-    assert.equal(run(path.join(REPO_ROOT, 'plugin')).stdout, '{}\n');
-    assert.equal(run(installed).stdout, '{}\n');
+
+    const repoData = path.join(dir, 'data-repo');
+    const installedData = path.join(dir, 'data-installed');
+    const invalidData = path.join(dir, 'data-invalid');
+
+    for (const [root, dataDir, conversationId] of [
+      [path.join(REPO_ROOT, 'plugin'), repoData, 'c1'],
+      [installed, installedData, 'c2'],
+    ]) {
+      const res = run(root, dataDir, JSON.stringify({ conversationId, cwd: dir, hookEventName: 'Stop' }));
+      assert.equal(res.status, 0);
+      assert.equal(res.stdout, '{}\n');
+      const sessions = loadSessions(dataDir);
+      assert.equal(sessions.length, 1);
+      assert.equal(sessions[0].conversationId, conversationId);
+      assert.equal(sessions[0].cwd, dir);
+      assert.equal(sessions[0].event, 'Stop');
+      assert.equal(fs.existsSync(path.join(dataDir, 'usage-cache.json')), false);
+      assert.equal(fs.existsSync(path.join(dataDir, 'sessions-index.jsonl')), false);
+    }
+    assert.equal(fs.existsSync(path.join(dir, '.conso-tokens')), false);
+
+    const bad = run(installed, invalidData, 'not json');
+    assert.equal(bad.status, 0);
+    assert.equal(bad.stdout, '{}\n');
+    assert.equal(fs.existsSync(path.join(invalidData, 'sessions.json')), false);
+
     // claude.ai refuses a plugin with a bin/ at its root: a checkout must not get one.
     assert.equal(fs.existsSync(path.join(REPO_ROOT, 'plugin/bin')), false);
     assert.equal(fs.existsSync(path.join(installed, 'bin')), false);

@@ -12,7 +12,7 @@ maintainer and release guide: `docs/maintaining.md` / `docs/maintaining.fr.md`.
 - **Layout**: `plugin/` is what users install, for both apps. `plugin/core/` is the logic they share, one file per topic, with no I/O; the gauge colours are in `gauge.mjs`, nowhere else.
   Claude Desktop reads `plugin/.claude-plugin/plugin.json` and `plugin/claude/` (`hooks.json`, `register.tsx` (events),
   `state.ts` (settings, texts, account), `session-cache.ts` (session log restored at start), `dashboard.ts` (bundled dashboard runner),
-  `draw.tsx` (display), `session-log.mjs`, `quota-log.mjs`, `types.d.ts`);
+  `draw.tsx` (display), `session-log.mjs`, `quota-log.mjs`, `types.d.ts`, `mjs.d.ts`);
   `plugin/.claude-plugin/types/` is written by the app at load time and ignored by git.
   Antigravity reads `plugin/.antigravity-plugin/plugin.json`, `plugin/hooks.json` and `plugin/mcp_config.json` (at the plugin root, nowhere else), and `plugin/antigravity/`
   (MCP App in `bin/mcp-server.mjs` + `ui/app.js` and `ui/styles.css`, no build, hooks in `bin/hook.mjs`, CLI `statusLine` in `bin/statusline.mjs`, `lib/dashboard.mjs` (bundled dashboard runner), `/sonar` skill in `skills/sonar/SKILL.md`).

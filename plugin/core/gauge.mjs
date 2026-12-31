@@ -7,11 +7,11 @@ const COOLING_SHARE = 0.2;
 
 /**
  * A gauge's color; undefined outside a colored gauge (footer, branch, cold or uncertain cache, reset window).
- * @param {{ part?: number, level?: string, kept?: boolean, elapsed?: number, key?: string }} el gauge element
+ * @param {{ part?: number, level?: string, kept?: boolean, elapsed?: number, key?: string } | null | undefined} el gauge element
  * @returns {string | undefined} the color, undefined if the element has no colored gauge
  */
 export function gaugeColor(el) {
-  if (el.part === undefined) return undefined;
+  if (!el || el.part === undefined) return undefined;
   const levelColor = el.level === 'alert' ? PALETTE.alert : el.level === 'warn' ? PALETTE.ahead : undefined;
   if (el.kept) return levelColor ?? PALETTE.time;
   // Pace on raw values; only the drawings are rounded.
@@ -27,7 +27,7 @@ export function gaugeColor(el) {
  * warn, even when the bar end is margin; otherwise the pace, green when time leads, orange when usage does. Kept
  * reading (cold session, no time): usage alone, blue under the thresholds, whole gauge half-tinted. Warm cache: the
  * time left, blood orange, blue at the end (`COOLING_SHARE`); cold: track alone; uncertain: no gauge.
- * @param {{ part?: number, level?: string, kept?: boolean, elapsed?: number, key?: string }} el gauge element
+ * @param {{ part?: number, level?: string, kept?: boolean, elapsed?: number, key?: string } | null | undefined} el gauge element
  * @returns {Array<[number, string]>} [width %, color] of each bar, bottom to top, without the track: each app draws them in its Svg
  */
 export function bars(el) {
