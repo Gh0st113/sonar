@@ -7,6 +7,8 @@ the options and how it works inside.
 
 ## Footer, banner and pane
 
+![Footer: warm cache and session cost](pied.en.png)
+
 **The footer** of the prompt (always shown), between the permission mode and the model name. Short (the app cuts a footer
 that is too long with "…"):
 
@@ -68,6 +70,67 @@ The mod is then read **from that folder**: after an edit, `/reload-plugins` in t
 
 Systems: Windows (desktop app and terminal) and Linux (terminal, tried on Ubuntu); macOS expected, not tried yet
 ([testers welcome](https://github.com/Gh0st113/sonar/issues)).
+
+## Install in Antigravity: requirements and update
+
+The install itself is in the [README](../README.md#install-in-antigravity). Before it, each of these three lines must print a
+version number: [Node.js](https://nodejs.org) 22 or later, git, and Antigravity's `agy` command.
+
+```sh
+node --version
+```
+```sh
+git --version
+```
+```sh
+agy --version
+```
+
+- **Install address**: up to 0.11.0 it ended in `/antigravity`; that one no longer works.
+- **Update**: running the install command again replaces the installed copy. Until Antigravity restarts, an open window or
+  `agy` session may still look for the old files.
+
+### Antigravity CLI status line
+
+Optional: it shows sonar in colour below the `agy` prompt, with a one-line banner of gauges if you type
+`/sonar:sonar banner`. Open `.gemini/antigravity-cli/settings.json`, in your user folder, with a text editor.
+
+- If the file does not exist, create it and paste the whole block for your system.
+- If it already holds settings, keep them: copy only the `"statusLine": { … }` part inside the existing outer braces, with
+  a comma between it and its neighbours.
+- If it already has a `statusLine`, replace that one. On Windows, the command given up to 0.10.1 did not work.
+- **0.13.0 migration**: the compatibility path used up to 0.11.0 (`sonar/bin/statusline.mjs`) is removed. In
+  `.gemini/antigravity-cli/settings.json`, change only `statusLine.command` and keep every other setting unchanged:
+  - Windows: replace `cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/bin/statusline.mjs` with
+    `cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/antigravity/bin/statusline.mjs`.
+  - Linux and macOS: replace `node ~/.gemini/config/plugins/sonar/bin/statusline.mjs` with
+    `node ~/.gemini/config/plugins/sonar/antigravity/bin/statusline.mjs`.
+
+On Windows:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/antigravity/bin/statusline.mjs",
+    "stack_with_default": true
+  }
+}
+```
+
+On Linux and macOS:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "node ~/.gemini/config/plugins/sonar/antigravity/bin/statusline.mjs",
+    "stack_with_default": true
+  }
+}
+```
+
+Sonar never rewrites this file by itself: if your command still names `sonar/bin/`, follow the migration above.
 
 ## What is shown
 
@@ -263,7 +326,7 @@ Antigravity does not expose prompt footer / above-prompt JSX slots in the deskto
   - **Git**: `git --no-optional-locks -c core.fsmonitor=false status --porcelain=v1 --branch` (3 s timeout, 5 s cache). The panel runs it only in a folder Antigravity opened as a workspace: any other `cwd` passed to `sonar_open` is never read, because a repository's own configuration can start programs. The CLI `statusLine` uses the folder `agy` reports.
   - **Cost**: uses `cost.total_usd` when provided by `agy` CLI `statusLine`, else a local estimate at the public list price, which is not what a subscription charges. Only exact, published versions have a price: Claude Opus and Sonnet 4 to 5.6, Haiku 4.5 and 5.5, Gemini 4 Carbon, Neon and Hydrogen, Gemini Helium, and Gemini 2.5. Any other version or variant (such as `gemini-4-hydrogen-tiered-high`) has none rather than a guess: alone, it shows no cost; beside priced models, the cost carries a `≥`. `modelPricing` in `config.json` sets your own prices, by exact model name. From January 12, 2027, Google bills Gemini 4 cache writes at 1.25 times the input price; the transcript does not record them, so the estimate will then be a little low (at most 10 % on a typical session measured, 24 % on the worst).
 - **Lifecycle hooks (`hooks.json` + `bin/hook.mjs`)**: `SessionStart` and `Stop` record active session metadata (`conversationId`, `transcriptPath`, `cwd`, `modelName`) so the panel knows each conversation's folder and lists the recent ones. There is no per-tool hook, so agent steps pay no extra Node start-up. `Stop` also starts the background refresh of the dashboard. With `quotaLog` on, they also start a quota measurement in the background and append `{ ts, source, app, conversationId, cwd, transcriptPath }` to `~/.gemini/sonar/sessions-index.jsonl` (once per conversation folder, never conversation content) so `conso-tokens` can attribute Antigravity sessions to projects.
-- **CLI `statusLine` (`bin/statusline.mjs`)**: reads `agy`'s live `stdin` JSON and prints ANSI-colored sonar output. Display names sent by `agy` (with their separate `effort` field) are normalized before checking whether the prompt cache belongs to the same model as the transcript's last slug. In the `agy` CLI, plugin slash commands use the `/sonar:sonar` prefix (for example `/sonar:sonar lang en`). `agy` starts the status line with `cmd /c` on Windows, where the `~` after `node` is not replaced by your user folder: the README gives a command for it. It shares settings and quota readings with the Desktop App.
+- **CLI `statusLine` (`bin/statusline.mjs`)**: reads `agy`'s live `stdin` JSON and prints ANSI-colored sonar output. Display names sent by `agy` (with their separate `effort` field) are normalized before checking whether the prompt cache belongs to the same model as the transcript's last slug. In the `agy` CLI, plugin slash commands use the `/sonar:sonar` prefix (for example `/sonar:sonar lang en`). `agy` starts the status line with `cmd /c` on Windows, where the `~` after `node` is not replaced by your user folder: [its setup section](#antigravity-cli-status-line) gives a command for it. It shares settings and quota readings with the Desktop App.
 - **Data folder**: Desktop and the CLI share `~/.gemini/sonar` (settings, sessions, caches, `quota-log.jsonl`, `sessions-index.jsonl`). Version 0.10.0 kept settings and sessions in one `plugin_data/sonar` folder per app: they are taken over once, the first time the new version runs, and the old folders are left as they are. The processes take turns through a `.lock` file; one that cannot get it writes nothing. Readings are written again at the next refresh; a setting that could not be saved is reported.
 
 ## Former Windows and macOS extension
@@ -275,7 +338,7 @@ installed, download the repository at its last state ([commit `c86aecb`](https:/
 
 ## README pictures
 
-The images in `docs/` are reconstructed renders, not screenshots: `docs/captures/captures.html` redraws the banner,
+The images in `docs/` (except `docs/dashboard/`) are reconstructed renders, not screenshots: `docs/captures/captures.html` redraws the banner,
 the footer, the states of a bar and the pane with the mod's own colours and proportions (`gaugeSvg` in
 `plugin/claude/draw.tsx`). One view per anchor (`#bandeau-fr`, `#pied-en`, `#barres-fr`, `#panneau-en`…),
 captured by headless Edge, for example:
@@ -286,3 +349,12 @@ captured by headless Edge, for example:
 
 Sizes: banner 763×142, footer 763×78, bars 763×112, pane 520×270. After a drawing change in the mod, carry the
 colours or proportions over to `captures.html`, then redo the eight images (`.png` in French, `.en.png` in English).
+
+The Antigravity panel (`panneau-antigravity.png`, `panneau-antigravity.en.png`) comes from its real code
+(`plugin/antigravity/ui/`), fed with sample figures. The script writes a page, which Edge captures (640×567, scale 1.5).
+Redo both after a change to the panel, for example in English:
+
+```powershell
+node docs/captures/antigravity.mjs en "$env:TEMP\panel.html"
+& 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' --headless --disable-gpu --hide-scrollbars --virtual-time-budget=3000 --force-device-scale-factor=1.5 --window-size=640,567 --screenshot="$PWD\docs\panneau-antigravity.en.png" "file:///$(($env:TEMP -replace '\\','/'))/panel.html"
+```

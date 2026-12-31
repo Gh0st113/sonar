@@ -2,25 +2,82 @@
 
 *[Version française](README.fr.md)*
 
-**Your Claude usage limits at a glance, in Claude Desktop.** Sonar shows where you stand: 5-hour
-limit, week, cache, session cost and git branch. It uses **no tokens**: it reads figures Claude Code already has.
+**Your Claude and Antigravity limits at a glance, without leaving your conversation.**
+
+Like a ship's sonar, it keeps sounding what lies around you, so you never hit bottom by surprise.
 
 ![Banner: 5h limit in red, week in green, warm cache in blood orange; in the footer, the cost](docs/bandeau.en.png)
 
-*Reconstructed from the mod's own drawing.*
+- ⏱️ **Your limits**: where you stand on the 5 hours and on the week, and whether you are going too fast.
+- 🔥 **Your cache**: still warm, or already cold (the next message will cost more).
+- 💰 **The cost** of the session, at list price, and your **git branch**.
+- 🔒 **Discreet**: no telemetry, no account to create. In Claude, it uses no tokens
+  ([and in Antigravity?](#faq)).
 
-## Install
+**[Install in Claude](#install-in-claude)** · **[Install in Antigravity](#install-in-antigravity)** ·
+**[Commands](#commands)** · **[FAQ](#faq)**
 
-You type a few commands, once, in a terminal. No programming knowledge needed: copy and paste the lines one at a time
-and press Enter after each.
+## What you see
 
-**1. Open a terminal.**
-- Windows: press the Windows key, type `PowerShell`, then Enter.
-- macOS: press Cmd + Space, type `Terminal`, then Enter.
-- Linux: open your usual terminal.
+### Reading a bar
 
-**2. Install the `claude` command.** Claude Desktop does not add it to the terminal. First type `claude --version`:
-if a version number shows up, go to step 3. Otherwise, install it:
+Each bar is a race between **your usage** and **the time going by**. **Blue** is the distance covered together; after
+that, the colour tells who is ahead.
+
+![States of a bar: green, orange, red, then cache cooling soon in blue](docs/barres.en.png)
+
+| Colour | What it means |
+|---|---|
+| 🟢 green | you have room to spare |
+| 🟠 orange | a bit too fast, or 70 % of the limit reached |
+| 🔴 red | at this pace, the limit comes before the reset, or 90 % is reached |
+
+The **cache** bar empties with the time it has left. It turns blue just before it goes cold: sending a message at that
+point avoids paying more.
+
+### In Claude
+
+| Where | What |
+|---|---|
+| **The footer**, always there | the cache state (🔥 warm, ❔ uncertain, ❄️ cold) and the cost; in the terminal, the branch too |
+| **The banner**, with `/sonar banner` | one bar per limit and one for the cache, above the prompt |
+| **The pane**, with `/sonar` | every detail: reset times, daily budget, changed files, dashboard |
+
+<img src="docs/panneau.en.png" alt="/sonar pane: limits, cache, branch and cost" width="480">
+
+### In Antigravity
+
+A panel beside the conversation, which follows both of your limit groups (Gemini, Claude and GPT). The
+**Antigravity CLI** (`agy`) has its own status line too, below the prompt.
+
+<img src="docs/panneau-antigravity.en.png" alt="Sonar panel in Antigravity: limits, cache, repository and session, quota history" width="600">
+
+<sub>Reconstructed pictures, sample figures.</sub>
+
+<a name="install"></a>
+
+## Install in Claude
+
+In a terminal, one line after the other:
+
+```sh
+claude plugin marketplace add Gh0st113/sonar
+```
+```sh
+claude plugin install sonar@sonar-mods
+```
+
+Then start a new session in Claude Desktop (**Code** tab), or run `claude` in the terminal. In a session already open,
+type `/reload-plugins`. The figures come with the first answer.
+
+<details>
+<summary>Never opened a terminal, or "claude" not found? Step by step</summary>
+
+**1. Open a terminal.** Windows: press the Windows key, type `PowerShell`, then Enter. macOS: Cmd + Space, type
+`Terminal`, then Enter. Linux: your usual terminal.
+
+**2. Install the `claude` command**, if `claude --version` does not print a number. Claude Desktop does not add it to the
+terminal.
 
 - Windows:
   ```powershell
@@ -31,25 +88,17 @@ if a version number shows up, go to step 3. Otherwise, install it:
   curl -fsSL https://claude.ai/install.sh | bash
   ```
 
-The installer shows nothing while it downloads: wait until the prompt comes back. Then close the terminal and open a
-new one, so it finds the new command, and check with `claude --version`. If anything goes wrong: [official setup
-guide](https://code.claude.com/docs/en/setup).
+Nothing shows while it downloads: wait until the prompt comes back. Then close the terminal, open a new one and check with
+`claude --version`. If anything goes wrong: [official guide](https://code.claude.com/docs/en/setup).
 
-**3. Install sonar.** The first line adds sonar's catalogue, the second installs the mod:
+**3. Install sonar**: copy and paste the two install lines above, one at a time, pressing Enter after each. The first adds
+sonar's catalogue, the second installs the mod.
+</details>
 
-```sh
-claude plugin marketplace add Gh0st113/sonar
-```
-```sh
-claude plugin install sonar@sonar-mods
-```
+<details>
+<summary>Update or uninstall</summary>
 
-**4. Show it.** In Claude Desktop (**Code** tab), type `/reload-plugins` in an open session, or start a new session.
-Without Claude Desktop (on Linux, for example), run `claude` in the terminal. The figures show up after Claude's first
-answer.
-
-**Update** (new versions do not install themselves): in a terminal, type these two lines, then `/reload-plugins` in
-Claude.
+New versions do not install themselves. Type these two lines, then `/reload-plugins` in Claude:
 
 ```sh
 claude plugin marketplace update sonar-mods
@@ -58,154 +107,42 @@ claude plugin marketplace update sonar-mods
 claude plugin update sonar@sonar-mods
 ```
 
-**Uninstall**: `claude plugin uninstall sonar@sonar-mods`.
+To uninstall: `claude plugin uninstall sonar@sonar-mods`.
+</details>
 
-## Antigravity (Desktop & CLI)
+## Install in Antigravity
 
-Sonar also ships as a native **Antigravity** plugin in [`plugin/`](plugin/README.md#antigravity), sharing the same pace, cache, and git logic. Showing and refreshing the figures uses no tokens; having the plugin installed adds a short fixed text to what the model reads (see the [FAQ](#faq)):
-
-- **Antigravity Desktop App**: bundles an **MCP App** (**Side Pane** `+` menu and **Global Sidebar**) with sonar's SVG gauges for both Gemini and Claude/GPT quota pools, live prompt cache countdown and last cache miss (with its cause) from `transcript.jsonl`, git branch, session tokens/cost, `/sonar` skill, and lifecycle hooks (`hooks.json`).
-- **Antigravity CLI (`agy`)**: includes a `statusLine` script (`plugin/antigravity/bin/statusline.mjs`) that shows sonar in colour in the CLI status line (with, as an option, a one-line banner of pace gauges), directly below the `agy` prompt.
-
-### Install in Antigravity
-
-**1. Check what it needs.** In a terminal, each of these three lines must print a version number:
-[Node.js](https://nodejs.org) 22 or later, git, and Antigravity's `agy` command.
-
-```sh
-node --version
-```
-```sh
-git --version
-```
-```sh
-agy --version
-```
-
-**2. Install sonar.**
+You need [Node.js](https://nodejs.org) 22 or later, git and the `agy` command. In a terminal:
 
 ```sh
 agy plugin install https://github.com/Gh0st113/sonar/tree/main/plugin
 ```
 
-Up to 0.11.0 this address ended in `/antigravity`: that one no longer works.
+Restart Antigravity, then open **Plugins** > **Sonar** in the panel beside the conversation. You can also use its `+` menu,
+the left sidebar, or type `/sonar`.
 
-**3. Show it.** Open **Sonar** from the Side Pane `+` menu, the left sidebar, or type `/sonar` (`/sonar:sonar` in the `agy` CLI).
+<details>
+<summary>Update, uninstall, CLI status line, troubleshooting</summary>
 
-**4. Status line in the CLI (optional).** Open `.gemini/antigravity-cli/settings.json`, in your user folder, with a text
-editor.
-- If the file does not exist, create it and paste the whole block for your system.
-- If it already holds settings, keep them: copy only the `"statusLine": { … }` part inside the existing outer braces, with
-  a comma between it and its neighbours.
-- If it already has a `statusLine`, replace that one. On Windows, the command given here up to 0.10.1 did not work.
-- **0.13.0 migration**: the compatibility path used up to 0.11.0 (`sonar/bin/statusline.mjs`) is removed. In
-  `.gemini/antigravity-cli/settings.json`, change only `statusLine.command` and keep every other setting unchanged:
-  - Windows: replace `cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/bin/statusline.mjs` with
-    `cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/antigravity/bin/statusline.mjs`.
-  - Linux and macOS: replace `node ~/.gemini/config/plugins/sonar/bin/statusline.mjs` with
-    `node ~/.gemini/config/plugins/sonar/antigravity/bin/statusline.mjs`.
-
-On Windows:
-
-```json
-{
-  "statusLine": {
-    "type": "command",
-    "command": "cd /d %USERPROFILE% && node .gemini/config/plugins/sonar/antigravity/bin/statusline.mjs",
-    "stack_with_default": true
-  }
-}
-```
-
-On Linux and macOS:
-
-```json
-{
-  "statusLine": {
-    "type": "command",
-    "command": "node ~/.gemini/config/plugins/sonar/antigravity/bin/statusline.mjs",
-    "stack_with_default": true
-  }
-}
-```
-
-**Update**: run the command of step 2 again, it replaces the installed copy, then restart Antigravity: until then, an open
-window or `agy` session may still look for the old files. Sonar does not rewrite `.gemini/antigravity-cli/settings.json`
-automatically; use the migration above if your command still names `sonar/bin/`. **Uninstall**: `agy plugin uninstall sonar`.
-
-## What you see
-
-### The footer, always there
-
-![Footer: warm cache and session cost](docs/pied.en.png)
-
-Below the prompt, on the right, before the model name:
-- 🔥 the cache is **warm**, ❔ **uncertain** (between 5 min and 1 h while its lifetime is unknown), ❄️ **cold** (the
-  next message will cost more); when `/sonar banner` is on, the cache moves to the banner;
-- the session **cost**, at list price;
-- in the terminal, the git **branch**. Claude Desktop already shows it on the left of the same bar, so sonar does not
-  repeat it there: `/sonar` still gives it, in orange when it is protected (`main`, `master`…).
-
-### The banner, optional
-
-Type `/sonar banner` to show, above the prompt, one bar per limit and one for the cache.
-
-Each bar is a race between **your usage** and **the time going by** in the window (5 hours or the week). **Blue** is
-the distance both have already covered together. After that, the colour tells who is ahead:
-
-![States of a bar: green, orange, red, then cache cooling soon in blue](docs/barres.en.png)
-
-- **green**: time is ahead, you are using less than an even pace;
-- **orange**: your usage is ahead, a bit too fast;
-- **red**: at this pace you will hit the limit before it resets;
-- whatever the pace, the bar also turns **orange** from 70 % of the limit and **red** from 90 %;
-- the **cache** bar empties with the time it has left and turns **blue** just before it goes cold: sending a message
-  before then avoids paying more.
-
-### The details, with `/sonar`
-
-![/sonar pane: limits, cache, branch and cost](docs/panneau.en.png)
-
-`/sonar` opens a pane with every detail: reset times, daily budget, share of the cache reused, changed files, cost, and
-a **Dashboard** button. Close it with its cross.
-
-## Usage dashboard (`conso-tokens`)
-
-Sonar bundles the full **conso-tokens** dashboard (100 % local, offline, zero npm dependencies, no background server):
-where your plan week stands, API-equivalent cost by week/day/folder/model/session, cache rebuilds, and quota history for
-both **Claude Code** and **Google Antigravity** (kept strictly separate).
-
-| Claude Code | Google Antigravity |
-|---|---|
-| <img src="docs/dashboard/apercu-cockpit-en.png" alt="Claude Code dashboard overview" width="400"> | <img src="docs/dashboard/apercu-antigravity-en.png" alt="Antigravity dashboard overview" width="400"> |
-
-<sub>Simulated data (`plugin/dashboard/demo/generer-demo.mjs`), not real usage.</sub>
-
-- **From Sonar** (requires [Node.js](https://nodejs.org) 22+): run `/sonar dashboard` or click **Dashboard** in the
-  Sonar pane/panel to update your local archive and open `~/.conso-tokens/data/dashboard.html` in your browser. It reads
-  local transcripts (token counts, models, timestamps and folders only — never conversation text) plus Sonar's
-  `quota-log.jsonl` when `quotaLog` is enabled.
-- **The open page keeps itself up to date**: for 7 days after you open it, Sonar redoes the file after your answers, at
-  most every 3 minutes, and the page reloads when you come back to it, or within a minute or two if it stays visible
-  beside the app. A **Reload** link does the same by hand.
-- **Standalone / local server**: you can also run `npx conso-tokens serve --demo` or install it globally
-  (`npm install -g conso-tokens`) for the live local server with the in-page **Refresh** button.
-- **Full dashboard guide** (all charts, `config.local.json` options, static hosting): see
-  [plugin/dashboard/README.md](plugin/dashboard/README.md).
+- **Update**: close Antigravity and your `agy` sessions, run the command above again, then reopen them.
+- **Uninstall**: `agy plugin uninstall sonar`.
+- **CLI status line**: one setting to copy, see
+  [docs/details.md](docs/details.md#antigravity-cli-status-line).
+- **The install fails**: check that `node --version`, `git --version` and `agy --version` each print a number.
+</details>
 
 ## Commands
 
 | Type | To |
 |---|---|
 | `/sonar` | open the details |
-| `/sonar dashboard` | update and open the bundled usage dashboard in your browser (needs Node.js 22+) |
-| `/sonar banner` | add the banner |
-| `/sonar banner off` | remove the banner (in the desktop app, its × top right does the same) |
-| `/sonar ttl` | say how long the cache lasts, and whether that is forced |
-| `/sonar ttl 5m` / `1h` / `auto` | set the cache lifetime (`auto` finds it from the responses) |
-| `/sonar hide` / `/sonar show` | hide everything / show it again |
+| `/sonar dashboard` | open the [dashboard](#dashboard) in your browser |
+| `/sonar banner` / `banner off` | add or remove the banner |
+| `/sonar ttl` | say how long the cache lasts |
+| `/sonar ttl 5m` / `1h` / `auto` | set that lifetime (`auto` finds it from the responses) |
+| `/sonar hide` / `show` | hide everything / show it again |
 
-In the Antigravity CLI (`agy`), plugin slash commands use the `/sonar:sonar` prefix (for example `/sonar:sonar banner`).
+In the Antigravity CLI, type `/sonar:sonar` instead of `/sonar`.
 
 ## Settings
 
@@ -219,6 +156,20 @@ Language, clock, colour thresholds, items shown, protected branches, usage limit
 
 More on the options [in Claude](docs/details.md#options) and [in Antigravity](docs/details.md#antigravity-plugin).
 
+## Dashboard
+
+Want to step back? `/sonar dashboard` opens **conso-tokens**, bundled with sonar: your plan week, the cost by day, folder,
+model and session, and the quota history. It needs [Node.js](https://nodejs.org) 22 or later.
+
+| Claude Code | Google Antigravity |
+|---|---|
+| <img src="docs/dashboard/apercu-cockpit-en.png" alt="Claude Code dashboard overview" width="400"> | <img src="docs/dashboard/apercu-antigravity-en.png" alt="Antigravity dashboard overview" width="400"> |
+
+<sub>Simulated data, not real usage.</sub>
+
+It is 100 % local and never keeps the text of your conversations. The page keeps itself up to date for 7 days. Every
+chart, use without sonar and the options: [dashboard guide](plugin/dashboard/README.md).
+
 ## FAQ
 
 <details>
@@ -227,7 +178,8 @@ More on the options [in Claude](docs/details.md#options) and [in Antigravity](do
 In Claude, that is normal before the first answer: Claude Code has not measured anything yet. If nothing appears after an
 answer, type `/reload-plugins`. The mod works in sessions on your computer, not in cloud sessions.
 
-In Antigravity, open **Sonar** from the Side Pane `+` menu. Right after an install or an update, restart Antigravity.
+In Antigravity, open **Plugins** > **Sonar** in the panel beside the conversation. Right after an install or an update,
+restart Antigravity.
 </details>
 
 <details>
@@ -266,11 +218,10 @@ In Antigravity, they come from the `agy` command: check that `agy --version` ans
 
 ## Going further
 
-How it all works, the settings (thresholds, language, protected branches…), the usage limit log and the tests are
-described in [docs/details.md](docs/details.md). For repository layout, CI and releases, see
-[docs/maintaining.md](docs/maintaining.md).
-
-*(Like a ship's sonar: it keeps sounding what lies around you so you never hit bottom by surprise.)*
+- [How it all works, options and usage limit log](docs/details.md)
+- What sonar reads and writes [in Claude](plugin/README.md#data-and-privacy) and
+  [in Antigravity](plugin/README.md#data-and-privacy-1)
+- [Repository layout, tests and releases](docs/maintaining.md)
 
 ## Credits and licence
 
