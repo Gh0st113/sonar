@@ -134,7 +134,7 @@ changement de l'heure de remise (une remise dont le premier relevé dépasse dé
 | `/sonar bandeau` (`banner`) | ajoute le bandeau (quotas et cache en jauges) au-dessus de la saisie ; le pied garde le reste |
 | `/sonar bandeau off` (`banner off`) | retire le bandeau : le pied seul (par défaut) |
 | `/sonar ttl` | dit la durée du cache en cours : forcée, détectée ou inconnue pour l'instant |
-| `/sonar ttl 5m` / `1h` / `auto` | durée de vie du cache ; `auto` la déduit |
+| `/sonar ttl 5m` / `1h` / `auto` | durée de vie du cache ; `auto` la lit ou la déduit |
 | `/sonar masquer` / `afficher` (`hide` / `show`) | masquer pied et bandeau / les réafficher ; `/sonar bandeau` réaffiche aussi |
 
 Le choix du bandeau et une `ttl` forcée sont gardés d'une session à l'autre. Depuis la 0.9.0, l'emplacement choisi

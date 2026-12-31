@@ -21,7 +21,7 @@ writes is described in [Data and privacy](#data-and-privacy).
 
 - `/sonar`: "When does my weekly limit reset, and how much can I use per day until then?" The pane shows both.
 - `/sonar banner`: keep an eye on the 5h and weekly limits and on the cache while you work, above the prompt.
-- `/sonar ttl 1h`: tell Sonar your prompt cache lasts one hour, instead of letting it infer the lifetime.
+- `/sonar ttl 1h`: tell Sonar your prompt cache lasts one hour, instead of letting it find the lifetime.
 
 ```sh
 claude plugin marketplace add Gh0st113/sonar

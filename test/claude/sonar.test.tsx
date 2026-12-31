@@ -740,7 +740,7 @@ test('cache lifetime: known from the first answer that writes the cache, then ke
 
 test('cache lifetime: a drop from 1 h to 5 min is followed at once, mid-turn included, and a read does not undo it', FR, async ($, on) => {
   const clock = mockEngine(on)
-  mockWrites(on, [{ h1: 96, read: 0 }, { m5: 4 }, null, { h1: 4 }])
+  mockWrites(on, [{ h1: 96, read: 0 }, { m5: 4 }, null, { m5: 4 }, { h1: 4 }])
   await startSession($)
   await runTurn($, 't1')
   expect(await state($)).toBe('Sonar : pied, durée du cache 1h.')
@@ -751,20 +751,26 @@ test('cache lifetime: a drop from 1 h to 5 min is followed at once, mid-turn inc
   await clock.advance(10 * 60_000)
   await runTurn($, 't2')
   expect(await state($)).toBe('Sonar : pied, durée du cache 5m.')
+  // The same pause, and an answer that says 5 min: what it says wins over what its read would let deduce (1 h).
+  await clock.advance(10 * 60_000)
   await runTurn($, 't3')
+  expect(await state($)).toBe('Sonar : pied, durée du cache 5m.')
+  await runTurn($, 't4')
   expect(await state($)).toBe('Sonar : pied, durée du cache 1h.')
 })
 
-test('cache lifetime: an engine without the fields still gets the deduction', FR, async ($, on) => {
-  const clock = mockEngine(on)
-  mockWrites(on, ['mute', 'mute'])
-  await startSession($)
-  await runTurn($, 't1')
-  expect(await state($)).toBe('Sonar : pied, durée du cache inconnue.')
-  await clock.advance(10 * 60_000)
-  await runTurn($, 't2')
-  expect(await state($)).toBe('Sonar : pied, durée du cache 1h.')
-})
+for (const second of ['mute', null] as const) {
+  test(`cache lifetime: still unknown, deduced from a pause (${second ?? 'nothing written'})`, FR, async ($, on) => {
+    const clock = mockEngine(on)
+    mockWrites(on, ['mute', second])
+    await startSession($)
+    await runTurn($, 't1')
+    expect(await state($)).toBe('Sonar : pied, durée du cache inconnue.')
+    await clock.advance(10 * 60_000)
+    await runTurn($, 't2')
+    expect(await state($)).toBe('Sonar : pied, durée du cache 1h.')
+  })
+}
 
 test('cache lifetime: what an answer wrote neither replaces a forced lifetime nor comes from a subagent', FR, async ($, on) => {
   mockEngine(on)
@@ -796,7 +802,7 @@ test('cache lifetime: /sonar ttl forces it (neither an answer nor a model switch
   await switchModel($, '5m')
   expect(await state($)).toBe('Sonar : pied, durée du cache 1h (forcée).')
   // auto: nothing forced any more; the next hint decides (model switch, then an answer).
-  expect(await runSonar($, 'ttl auto')).toBe('Durée du cache : déduite des réponses.')
+  expect(await runSonar($, 'ttl auto')).toBe('Durée du cache : lue ou déduite des réponses.')
   expect(await state($)).toBe('Sonar : pied, durée du cache inconnue.')
   await switchModel($, '5m')
   expect(await state($)).toBe('Sonar : pied, durée du cache 5m.')

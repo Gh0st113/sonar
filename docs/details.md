@@ -131,7 +131,7 @@ whose first post-reset reading is already above 5% is not detected).
 | `/sonar banner` (`bandeau`) | adds the banner (limits and cache as gauges) above the prompt; the footer keeps the rest |
 | `/sonar banner off` (`bandeau off`) | removes the banner: footer only (default) |
 | `/sonar ttl` | says the current cache lifetime: forced, detected or not known yet |
-| `/sonar ttl 5m` / `1h` / `auto` | prompt cache lifetime; `auto` infers it |
+| `/sonar ttl 5m` / `1h` / `auto` | prompt cache lifetime; `auto` reads or infers it |
 | `/sonar hide` / `show` (`masquer` / `afficher`) | hide footer and banner / bring them back; `/sonar banner` brings them back too |
 
 The banner choice and a forced `ttl` are kept across sessions. Since 0.9.0, a placement chosen before 0.8.0 is no

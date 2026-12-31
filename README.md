@@ -202,7 +202,7 @@ both **Claude Code** and **Google Antigravity** (kept strictly separate).
 | `/sonar banner` | add the banner |
 | `/sonar banner off` | remove the banner (in the desktop app, its × top right does the same) |
 | `/sonar ttl` | say how long the cache lasts, and whether that is forced |
-| `/sonar ttl 5m` / `1h` / `auto` | set the cache lifetime (`auto` infers it) |
+| `/sonar ttl 5m` / `1h` / `auto` | set the cache lifetime (`auto` finds it from the responses) |
 | `/sonar hide` / `/sonar show` | hide everything / show it again |
 
 In the Antigravity CLI (`agy`), plugin slash commands use the `/sonar:sonar` prefix (for example `/sonar:sonar banner`).
