@@ -66,7 +66,7 @@ claude plugin update sonar@sonar-mods
 Sonar existe aussi en plugin natif **Antigravity** dans [`plugin/`](plugin/README.fr.md#antigravity), avec la même logique de rythme, de cache et de git. Afficher et actualiser les chiffres ne consomme aucun token ; la présence du plugin ajoute un court texte fixe à ce que lit le modèle (voir les [questions fréquentes](#questions-fréquentes)) :
 
 - **Antigravity Desktop** : embarque une **MCP App** (**panneau latéral** via le menu `+` et **barre latérale globale**) affichant les jauges SVG pour les groupes de quotas Gemini et Claude/GPT, le compte à rebours du cache et le dernier défaut de cache (avec sa cause) lus dans `transcript.jsonl`, la branche git, les jetons/coût de session, la commande `/sonar` et les hooks de cycle de vie (`hooks.json`).
-- **Antigravity CLI (`agy`)** : fournit un script `statusLine` (`plugin/antigravity/bin/statusline.mjs`) qui affiche sonar en couleurs dans la barre d'état du CLI (avec, en option, un bandeau de jauges sur une ligne), directement sous l'invite `agy`.
+- **Antigravity CLI (`agy`)** : fournit un script `statusLine` (`plugin/antigravity/bin/statusline.mjs`) qui affiche sonar en couleurs dans la ligne d'état du CLI (avec, en option, un bandeau de jauges sur une ligne), directement sous l'invite `agy`.
 
 ### Installer dans Antigravity
 

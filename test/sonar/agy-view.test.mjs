@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import { T0, REPO_ROOT, withTempDir, callTool, mountPanel, useFakeHome } from './antigravity-helpers.mjs';
 import { saveUserConfig } from '../../plugin/antigravity/lib/store.mjs';
-import { buildSonarView } from '../../plugin/antigravity/lib/view.mjs';
+import { buildSonarView, formatUsageError } from '../../plugin/antigravity/lib/view.mjs';
 import { RESOURCES, TOOLS } from '../../plugin/antigravity/bin/mcp-server.mjs';
 
 useFakeHome();
@@ -73,12 +73,66 @@ test('Antigravity has no footer: no text shown there names one, the banner is in
       seen.push(part);
     }
     assert.deepEqual(seen.filter((s) => /\b(pied|footer)/i.test(s)), []);
+    assert.deepEqual(seen.filter((s) => /barre d'état/i.test(s)), []);
 
-    assert.deepEqual(said.fr.banner, ["Bandeau activé dans la barre d'état du CLI.", 'Bandeau du CLI activé, durée du cache inconnue.']);
-    assert.deepEqual(said.fr['banner off'], ["Bandeau retiré de la barre d'état du CLI.", 'Bandeau du CLI désactivé, durée du cache inconnue.']);
+    assert.deepEqual(said.fr.banner, ["Bandeau activé dans la ligne d'état du CLI.", 'Bandeau du CLI activé, durée du cache inconnue.']);
+    assert.deepEqual(said.fr['banner off'], ["Bandeau retiré de la ligne d'état du CLI.", 'Bandeau du CLI désactivé, durée du cache inconnue.']);
     assert.equal(said.fr['ttl 5m'][1], 'Bandeau du CLI désactivé, durée du cache 5m (forcée).');
+    assert.equal(said.fr.hide[1], "Ligne d'état du CLI masquée, durée du cache inconnue.");
+    assert.equal(said.fr.show[1], 'Bandeau du CLI désactivé, durée du cache inconnue.');
     assert.deepEqual(said.en.banner, ['Banner turned on in the CLI status line.', 'CLI banner on, cache lifetime unknown.']);
     assert.deepEqual(said.en['banner off'], ['Banner removed from the CLI status line.', 'CLI banner off, cache lifetime unknown.']);
     assert.equal(said.en['ttl 5m'][1], 'CLI banner off, cache lifetime 5m (forced).');
+    assert.equal(said.en.hide[1], 'CLI status line hidden, cache lifetime unknown.');
+    assert.equal(said.en.show[1], 'CLI banner off, cache lifetime unknown.');
   });
+});
+
+test('buildSonarView: hidden status line overrides banner state line without losing banner setting', () => {
+  const enHidden = buildSonarView({ bannerOverride: true, hidden: true, ttlForced: '1h' }, T0, { language: 'en' });
+  assert.equal(enHidden.bannerOn, true);
+  assert.equal(enHidden.hidden, true);
+  assert.equal(enHidden.stateLine, 'CLI status line hidden, cache lifetime 1h (forced).');
+
+  const enNoTtl = buildSonarView({ bannerOverride: false, hidden: true }, T0, { language: 'en' });
+  assert.equal(enNoTtl.stateLine, 'CLI status line hidden, cache lifetime unknown.');
+
+  const frHidden = buildSonarView({ bannerOverride: true, hidden: true, ttlForced: '5m' }, T0, { language: 'fr' });
+  assert.equal(frHidden.bannerOn, true);
+  assert.equal(frHidden.hidden, true);
+  assert.equal(frHidden.stateLine, "Ligne d'état du CLI masquée, durée du cache 5m (forcée).");
+
+  const frShown = buildSonarView({ bannerOverride: true, hidden: false, ttlForced: '5m' }, T0, { language: 'fr' });
+  assert.equal(frShown.stateLine, 'Bandeau du CLI activé, durée du cache 5m (forcée).');
+});
+
+test('formatUsageError: localizes canonical agy usage errors and strips unsafe or legacy strings', () => {
+  for (const empty of [undefined, null, '', 42]) {
+    assert.equal(formatUsageError(empty, 'en'), undefined);
+    assert.equal(formatUsageError(empty, 'fr'), undefined);
+  }
+  const cases = [
+    [
+      'agy not started: SONAR_AGY_BIN must name agy.exe, not a .cmd or .bat file',
+      'agy not started: SONAR_AGY_BIN must name agy.exe, not a .cmd or .bat file',
+      'agy non lancé : SONAR_AGY_BIN doit désigner agy.exe, pas un fichier .cmd ni .bat',
+    ],
+    ['agy CLI not found', 'agy CLI not found', 'commande agy introuvable'],
+    ['agy usage timed out', 'agy usage timed out', 'délai dépassé pour agy usage'],
+    ['agy usage failed (unreadable answer)', 'agy usage failed (unreadable answer)', "échec d'agy usage (réponse illisible)"],
+    ['agy usage failed (1)', 'agy usage failed (1)', "échec d'agy usage (1)"],
+    ['agy usage failed (EINVAL)', 'agy usage failed (EINVAL)', "échec d'agy usage (EINVAL)"],
+    ['agy usage failed (EBUSY)', 'agy usage failed (EBUSY)', "échec d'agy usage (EBUSY)"],
+    ['agy usage failed (error)', 'agy usage failed (error)', "échec d'agy usage (erreur)"],
+    ['agy usage failed (Error)', 'agy usage failed (Error)', "échec d'agy usage (erreur)"],
+    // Legacy or unsafe strings containing local paths must never pass through.
+    ['Command failed: C:\\Users\\alice\\agy.exe usage --json', 'agy usage failed', "échec d'agy usage"],
+    ['agy usage failed (C:\\Users\\alice\\agy.exe)', 'agy usage failed', "échec d'agy usage"],
+    ['agy usage failed (/home/alice/bin/agy)', 'agy usage failed', "échec d'agy usage"],
+    ['agy usage failed (foo bar)', 'agy usage failed', "échec d'agy usage"],
+  ];
+  for (const [raw, en, fr] of cases) {
+    assert.equal(formatUsageError(raw, 'en'), en, `en: ${raw}`);
+    assert.equal(formatUsageError(raw, 'fr'), fr, `fr: ${raw}`);
+  }
 });

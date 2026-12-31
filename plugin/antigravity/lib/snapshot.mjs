@@ -14,7 +14,7 @@ import {
 } from './store.mjs';
 import { parseAgyTranscript } from './transcript.mjs';
 import { fetchAgyUsage } from './usage.mjs';
-import { buildSonarView, detectModelGroup, formatTokensCompact, selectActiveGroup } from './view.mjs';
+import { buildSonarView, detectModelGroup, formatTokensCompact, formatUsageError, selectActiveGroup } from './view.mjs';
 
 /** JSON schema fragment for a 0-100 percentage, null allowed. */
 export const PERCENT = { type: ['number', 'null'], minimum: 0, maximum: 100 };
@@ -261,8 +261,8 @@ export async function buildLiveSnapshot({
     usage: {
       fetchedAt: usage?.fetchedAt,
       fromCache: Boolean(usage?.fromCache),
-      // An older version stored the full command line, with the user's folder.
-      error: usageError && !/^agy /.test(usageError) ? 'agy usage failed' : usageError,
+      // Localized and sanitized: an older version stored the full command line, with the user's folder.
+      error: formatUsageError(usageError, view.cfg.language),
     },
     quotaLog: { ...history, path: short(history.path) },
     sessions: [...recentSessions(sessions, false, 8), ...recentSessions(sessions, true, 3)],

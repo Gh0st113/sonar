@@ -245,7 +245,15 @@ test('tool arguments: checked against the declared inputSchema (unknown keys dro
 test('answers hold no local path: internal error, usage error stored by an older version', async () => {
   await withTempDir(async (dir) => {
     const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    saveUserConfig({ language: 'en' }, dir);
     saveState({ lastUsageError: `Command failed: ${path.join(dir, 'agy.exe')} usage --json` }, dir, USAGE_FILE);
+    assert.equal((await callTool('sonar_snapshot', {}, opts)).structuredContent.usage.error, 'agy usage failed');
+    // Same safety in French, including a forged parenthesized path in usage-cache.json.
+    saveUserConfig({ language: 'fr' }, dir);
+    assert.equal((await callTool('sonar_snapshot', {}, opts)).structuredContent.usage.error, "échec d'agy usage");
+    saveState({ lastUsageError: `agy usage failed (${path.join(dir, 'agy.exe')})` }, dir, USAGE_FILE);
+    assert.equal((await callTool('sonar_snapshot', {}, opts)).structuredContent.usage.error, "échec d'agy usage");
+    saveUserConfig({ language: 'en' }, dir);
     assert.equal((await callTool('sonar_snapshot', {}, opts)).structuredContent.usage.error, 'agy usage failed');
     // A failing agy: neither its command line nor its folder comes back. force: true is what reaches it here.
     const back = process.env.SONAR_AGY_BIN;
@@ -255,6 +263,9 @@ test('answers hold no local path: internal error, usage error stored by an older
       const live = { ...opts, skipUsageFetch: false };
       assert.equal((await callTool('sonar_open', {}, live)).structuredContent.usage.error, undefined);
       assert.equal((await callTool('sonar_open', { forceRefresh: true }, live)).structuredContent.usage.error, 'agy CLI not found');
+      saveUserConfig({ language: 'fr' }, dir);
+      assert.equal((await callTool('sonar_open', { forceRefresh: true }, live)).structuredContent.usage.error, 'commande agy introuvable');
+      saveUserConfig({ language: 'en' }, dir);
     } finally {
       if (back === undefined) delete process.env.SONAR_AGY_BIN;
       else process.env.SONAR_AGY_BIN = back;

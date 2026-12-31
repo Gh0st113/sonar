@@ -531,3 +531,47 @@ test('panel page: a refresh asked for is never lost, a message can be read, an o
     assert.match(p.html(), /id="btn-dashboard">Dashboard/);
   });
 });
+
+test('panel page: failed /sonar refresh shows one error notice (no duplicate), and CLI banner label uses unified wording', async () => {
+  await withTempDir(async (dir) => {
+    const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
+    const p = await mountPanel(opts, (page) => page.snap({}, { lang: 'en', gauges: [] }));
+    const notices = () => [...p.html().matchAll(/<div class="notice([^"]*)">([^<]*)<\/div>/g)].map((m) => [m[1].trim(), m[2]]);
+
+    // Failed /sonar refresh with no bar gauges: one single error notice, not two.
+    await p.result(p.snap({}, { lang: 'en', gauges: [], message: 'Limits not refreshed: agy CLI not found.', usage: { error: 'agy CLI not found' } }));
+    assert.deepEqual(notices(), [['err', 'Limits not refreshed: agy CLI not found.']]);
+
+    // After the 60 s command notice expires, the short usage.error takes over while no bar gauges exist.
+    p.now += 61_000;
+    p.poll();
+    await p.answer(p.last(), p.snap({}, { lang: 'en', gauges: [], usage: { error: 'agy CLI not found' } }));
+    assert.deepEqual(notices(), [['err', 'agy CLI not found']]);
+
+    // Unrelated command notice + usage.error with no bar gauges: both banners remain visible.
+    await p.result(p.snap({}, { lang: 'fr', gauges: [], message: 'Langue : français.', usage: { error: 'commande agy introuvable' } }));
+    assert.deepEqual(notices(), [['', 'Langue : français.'], ['err', 'commande agy introuvable']]);
+
+    // Failed /sonar refresh when bar gauges are present: one error notice for 60 s, then none.
+    const bar = [{ key: 'five_hour', label: '5h limit', value: '20%', detail: '', level: 'ok', bars: [[20, '#5b8def']] }];
+    await p.result(p.snap({}, { lang: 'en', gauges: bar, message: 'Limits not refreshed: agy CLI not found.', usage: { error: 'agy CLI not found' } }));
+    assert.deepEqual(notices(), [['err', 'Limits not refreshed: agy CLI not found.']]);
+    p.now += 61_000;
+    p.poll();
+    await p.answer(p.last(), p.snap({}, { lang: 'en', gauges: bar, usage: { error: 'agy CLI not found' } }));
+    assert.deepEqual(notices(), []);
+
+    // Clicking Refresh clears the command notice; if refresh fails with no bar gauges, only the short error banner renders.
+    p.click('btn-refresh');
+    await p.answer(p.last(), p.snap({}, { lang: 'en', gauges: [], usage: { error: 'agy CLI not found' } }));
+    assert.deepEqual(notices(), [['err', 'agy CLI not found']]);
+
+    // Settings checkbox uses "CLI status line" / "ligne d'état du CLI" (no "statusLine").
+    p.click('btn-settings');
+    assert.match(p.settings.innerHTML, /Show banner in the CLI status line/);
+    assert.doesNotMatch(p.settings.innerHTML, /CLI statusLine/);
+    await p.result(p.snap({}, { lang: 'fr', gauges: [] }));
+    assert.match(p.settings.innerHTML, /Afficher le bandeau dans la ligne d&#39;état du CLI|Afficher le bandeau dans la ligne d'état du CLI/);
+    assert.doesNotMatch(p.settings.innerHTML, /statusLine CLI/);
+  });
+});

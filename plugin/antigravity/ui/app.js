@@ -32,7 +32,7 @@ const STRINGS = {
     lang: 'Language',
     clock: 'Clock',
     ttl: 'Cache lifetime',
-    cliBanner: 'Show banner in CLI statusLine',
+    cliBanner: 'Show banner in the CLI status line',
     quotaLog: 'Log quota changes (JSONL)',
     quotaLogPath: 'Log path (empty = ~/.gemini/sonar/quota-log.jsonl)',
     protectedBranches: 'Protected branches',
@@ -73,7 +73,7 @@ const STRINGS = {
     lang: 'Langue',
     clock: 'Horloge',
     ttl: 'Durée du cache',
-    cliBanner: 'Afficher le bandeau dans la statusLine CLI',
+    cliBanner: "Afficher le bandeau dans la ligne d'état du CLI",
     quotaLog: 'Journaliser les quotas (JSONL)',
     quotaLogPath: 'Fichier journal (vide = ~/.gemini/sonar/quota-log.jsonl)',
     protectedBranches: 'Branches protégées',
@@ -393,6 +393,9 @@ function render(quiet = false) {
       </div>`
     : '';
 
+  const activeNotice = notice?.until > Date.now() ? notice.text : '';
+  const sameUsageErr = Boolean(activeNotice && state.usage?.error && activeNotice.includes(state.usage.error));
+
   const html = `<div class="wrap">
     <div class="header">
       <div class="brand">
@@ -408,8 +411,8 @@ function render(quiet = false) {
       </div>
     </div>
 
-    ${notice?.until > Date.now() ? `<div class="notice">${esc(notice.text)}</div>` : ''}
-    ${state.usage?.error && barGauges.length === 0 ? `<div class="notice err">${esc(state.usage.error)}</div>` : ''}
+    ${activeNotice ? `<div class="notice${sameUsageErr ? ' err' : ''}">${esc(activeNotice)}</div>` : ''}
+    ${state.usage?.error && barGauges.length === 0 && !sameUsageErr ? `<div class="notice err">${esc(state.usage.error)}</div>` : ''}
 
     <div class="card">
       <div class="card-head">
