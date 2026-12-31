@@ -19,7 +19,7 @@ import { LOG_WINDOWS, needsHome, archivePathOf, resolveLogPath, readingKey, take
 import { freshQuotas, mergeReading } from '../core/quotas.mjs'
 import { SEP_FOOTER, toText } from '../core/view.mjs'
 import { updateLog } from './quota-log.mjs'
-import { KEPT_KEY, account, cfg, configure, homeFolder, isTtlForced, orUndefined, setAccount, txt } from './state.ts'
+import { KEPT_KEY, account, cfg, configure, forcedTtl, homeFolder, orUndefined, setAccount, txt } from './state.ts'
 import { restoreCache } from './session-cache.ts'
 import { openDashboard, refreshDashboard } from './dashboard.ts'
 import { block, currentFooter, currentGauges, drawBanner, isBannerOn, phrase, setBanner, svgOf } from './draw.tsx'
@@ -283,8 +283,8 @@ async function onSessionStart(
     // The /sonar banner choice, kept from one session to the next: without a kept choice, the plugin option decides.
     const kept = await orUndefined(() => $.store.get('bandeau'))
     await update($, bannerChoice, () => (typeof kept === 'boolean' ? kept : null))
-    const keptTtl = await orUndefined(() => $.store.get('ttl'))
-    await update($, ttl, () => (keptTtl === '5m' || keptTtl === '1h' ? keptTtl : null))
+    const keptTtl = await forcedTtl($)
+    await update($, ttl, () => keptTtl ?? null)
     await update($, hidden, () => false)
     await update($, cache, () => null)
     await update($, model, () => null)
@@ -333,15 +333,16 @@ async function* onTurnStep($: Parameters<TurnHook>[0], e: Parameters<TurnHook>[1
         fresh: r.usage.input_tokens,
         model: r.usage.model,
       }
-      // The lifetime this answer wrote, whichever request of the turn it is: a drop from 1 h to 5 min shows at once.
-      let lifetime = writtenTtl(r.usage)
+      // The forced lifetime, maybe by another session since. Otherwise the one this answer wrote, whichever request of
+      // the turn it is: a drop from 1 h to 5 min shows at once.
+      let lifetime: '5m' | '1h' | undefined = (await forcedTtl($)) ?? writtenTtl(r.usage)
       // Otherwise deduced (engine without these counts): only the 1st request of a turn follows a real silence. An
       // answer that wrote nothing has no counts either, and may read what an earlier one wrote for longer: it only
       // fills a lifetime still unknown.
       if (!lifetime && e.index === 0 && start !== undefined && (after.written > 0 || !(await read($, ttl)))) {
         lifetime = inferTtl(before ?? undefined, after)
       }
-      if (lifetime && !(await isTtlForced($))) await update($, ttl, () => lifetime)
+      if (lifetime) await update($, ttl, () => lifetime)
       await update($, cache, () => after)
       await update($, model, () => r.usage!.model)
     }
@@ -451,7 +452,8 @@ export const register: Register = (on, options) => {
   on('classic.PostModelSwitch', async ($, e, next) => {
     try {
       await update($, model, () => e.to_model)
-      if (!(await isTtlForced($))) await update($, ttl, () => e.cache_ttl)
+      const lifetime = (await forcedTtl($)) ?? e.cache_ttl
+      await update($, ttl, () => lifetime)
     } catch { /* same */ }
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -468,7 +470,8 @@ export const register: Register = (on, options) => {
     await update($, cache, () => null).catch(() => undefined)
     await update($, usage, () => null).catch(() => undefined)
     await update($, model, () => null).catch(() => undefined)
-    if (!(await isTtlForced($))) await update($, ttl, () => null).catch(() => undefined)
+    const forced = await forcedTtl($)
+    await update($, ttl, () => forced ?? null).catch(() => undefined)
     return next(e)
   }).catch(($, e, next) => next(e))
 

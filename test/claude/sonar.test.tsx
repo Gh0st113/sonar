@@ -786,6 +786,37 @@ test('cache lifetime: what an answer wrote neither replaces a forced lifetime no
   expect(await state($)).toBe('Sonar : pied, durée du cache 1h.')
 })
 
+test('cache lifetime: one forced in another session is taken up at the next answer, model switch or /clear, and dropped on auto', FR, async ($, on) => {
+  mockEngine(on, { ownStore: true })
+  const store = visibleStore(on)
+  on('classic.PostModelSwitch', () => ({}) as never)
+  mockWrites(on, [{ h1: 96, read: 0 }, null, { h1: 4 }, { h1: 4 }])
+  await startSession($)
+  await runTurn($, 't1')
+  expect(await state($)).toBe('Sonar : pied, durée du cache 1h.')
+  // Another session forces 5 min: taken up even by an answer that wrote nothing, or that wrote for 1 h.
+  store.ttl = '5m'
+  await runTurn($, 't2')
+  expect(await state($)).toBe('Sonar : pied, durée du cache 5m (forcée).')
+  await runTurn($, 't3')
+  expect(await state($)).toBe('Sonar : pied, durée du cache 5m (forcée).')
+  // Back to auto over there: this session follows its own answers again.
+  delete store.ttl
+  await runTurn($, 't4')
+  expect(await state($)).toBe('Sonar : pied, durée du cache 1h.')
+  // The same at a model switch, and at a /clear.
+  store.ttl = '5m'
+  await switchModel($, '1h')
+  expect(await state($)).toBe('Sonar : pied, durée du cache 5m (forcée).')
+  store.ttl = '1h'
+  await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
+  expect(await state($)).toBe('Sonar : pied, durée du cache 1h (forcée).')
+  // A value sonar does not know forces nothing.
+  store.ttl = '10m'
+  await switchModel($, '5m')
+  expect(await state($)).toBe('Sonar : pied, durée du cache 5m.')
+})
+
 test('cache lifetime: /sonar ttl forces it (neither an answer nor a model switch overwrites it), auto hands it back to deduction', FR, async ($, on) => {
   const clock = mockEngine(on)
   on('classic.PostModelSwitch', () => ({}) as never)
