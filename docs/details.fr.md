@@ -143,10 +143,11 @@ avant la 0.8.0 n'est plus repris : sans choix gardé, l'option `banner` décide 
 
 ## Options
 
-Trois façons de les régler. Les nouvelles sessions prennent les nouvelles valeurs ; celles déjà ouvertes gardent les leurs.
+Ce sont les options du mod Claude ; pour Antigravity, voir [sa propre partie](#plugin-antigravity). Trois façons de les
+régler. Les nouvelles sessions prennent les nouvelles valeurs ; celles déjà ouvertes gardent les leurs.
 
-- **Dans Claude Desktop** : ouvrez vos plugins, puis **sonar**, puis son onglet **Paramètres**. Les valeurs servent aux
-  sessions lancées sur cet ordinateur, pas aux sessions SSH, WSL ou cloud.
+- **Dans Claude Desktop** : bouton **+** sous la saisie, **Plug-ins**, **Gérer les plug-ins**, **Sonar**, puis son onglet
+  **Paramètres**. Les valeurs servent aux sessions lancées sur cet ordinateur, pas aux sessions SSH, WSL ou cloud.
 - **Dans Claude Code** : dans une session, tapez `/plugin configure sonar@sonar-mods`. Dans un terminal,
   `claude plugin configure sonar@sonar-mods` liste les options et celles qui ne sont pas réglées.
 - **À la main** : dans `~/.claude/settings.json`, sous `pluginConfigs["sonar@sonar-mods"].options` (la clé est
@@ -166,11 +167,11 @@ Trois façons de les régler. Les nouvelles sessions prennent les nouvelles vale
 
 Bon à savoir sur l'écran de Claude Desktop :
 
-- **Un champ vide n'est pas un réglage manquant** : l'écran laisse vides les textes et les nombres jamais réglés, et sonar
+- **Un champ jamais réglé est vide, pas manquant** : l'écran laisse en blanc ces textes et ces nombres, et sonar
   prend la valeur par défaut, écrite sous chaque champ. Enregistrer l'écran n'y change rien.
 - **Pour remettre un nombre à sa valeur par défaut, tapez-la** : vider un nombre déjà réglé garde l'ancien.
 - **Vider « Protected branches » après l'avoir réglé désactive la liste**, au lieu de remettre `main,master` : retapez-les.
-- **Réglez les deux nombres d'une paire** : l'orange ne doit pas dépasser le rouge, et les deux restent entre 0 et 100, sinon
+- **Vérifiez les deux nombres d'une paire** : l'orange ne doit pas dépasser le rouge, et les deux restent entre 0 et 100, sinon
   les deux reviennent à leur valeur par défaut. « Limit warning » à 95 seul, avec l'alerte restée à 90, donne 70 et 90.
 - **Ce que vous avez fait dans une session passe avant la case « Banner »** : `/sonar bandeau`, `/sonar bandeau off` et la
   croix du bandeau sont gardés d'une session à l'autre. Ensuite, utilisez les commandes.

@@ -140,10 +140,11 @@ longer carried over: without a saved choice, the `banner` option decides (`/sona
 
 ## Options
 
-Three ways to set them. New sessions use the new values; those already open keep theirs.
+These are the options of the Claude mod; for Antigravity, see [its own section](#antigravity-plugin). Three ways to set
+them. New sessions use the new values; those already open keep theirs.
 
-- **In Claude Desktop**: open your plugins, then **sonar**, then its **Settings** tab. The values serve the sessions that run
-  on this computer, not SSH, WSL or cloud ones.
+- **In Claude Desktop**: **+** button under the prompt, **Plugins**, **Manage plugins**, **Sonar**, then its **Settings** tab.
+  The values serve the sessions that run on this computer, not SSH, WSL or cloud ones.
 - **In Claude Code**: in a session, type `/plugin configure sonar@sonar-mods`. In a terminal, `claude plugin configure sonar@sonar-mods`
   lists the options and those not set.
 - **By hand**: in `~/.claude/settings.json`, under `pluginConfigs["sonar@sonar-mods"].options` (the key is
@@ -163,11 +164,11 @@ Three ways to set them. New sessions use the new values; those already open keep
 
 Good to know on the Claude Desktop screen:
 
-- **An empty field is not a missing setting**: the screen leaves texts and numbers you never set empty, and sonar uses the
+- **A field you never set is empty, not missing**: the screen leaves such texts and numbers blank, and sonar uses the
   default, written under each field. Saving the screen does not change them.
 - **To put a number back to its default, type the default**: clearing one you had set keeps the old number.
 - **Clearing "Protected branches" after setting it disables the list**, instead of bringing back `main,master`: type them again.
-- **Set both numbers of a pair**: the orange one must not be above the red one, nor either outside 0 to 100, otherwise both go
+- **Check both numbers of a pair**: the orange one must not be above the red one, nor either outside 0 to 100, otherwise both go
   back to their defaults. "Limit warning" at 95 alone, with the alert still at 90, gives 70 and 90.
 - **What you did in a session wins over the "Banner" box**: `/sonar banner`, `/sonar banner off` and the banner's cross are
   kept across sessions. After that, use the commands.

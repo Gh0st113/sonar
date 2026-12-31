@@ -211,8 +211,9 @@ In the Antigravity CLI (`agy`), plugin slash commands use the `/sonar:sonar` pre
 
 Language, clock, colour thresholds, items shown, protected branches, usage limit log:
 
-- **Claude Desktop**: open your plugins, then **sonar**, then the **Settings** tab. A text or
-  number you never set is empty: the default, written under it, applies. New sessions on this computer use your settings.
+- **Claude Desktop**: **+** button under the prompt, **Plugins**, **Manage plugins**, **Sonar**, then the **Settings** tab. A
+  text or number you never set is empty: the default, written under it, applies. New sessions on this computer use your
+  settings.
 - **Claude Code in a terminal**: in a session, type `/plugin configure sonar@sonar-mods`.
 - **Antigravity**: **Settings** button of the Sonar panel.
 

@@ -213,9 +213,9 @@ Dans le CLI d'Antigravity (`agy`), les commandes slash de plugin prennent le pr�
 
 Langue, horloge, seuils des couleurs, éléments affichés, branches protégées, journal des limites :
 
-- **Claude Desktop** : ouvrez vos plugins, puis **sonar**, puis l'onglet **Paramètres**. Un texte ou
-  un nombre jamais réglé est vide : la valeur par défaut, écrite dessous, s'applique. Les nouvelles sessions sur cet ordinateur prennent
-  vos réglages.
+- **Claude Desktop** : bouton **+** sous la saisie, **Plug-ins**, **Gérer les plug-ins**, **Sonar**, puis l'onglet
+  **Paramètres**. Un texte ou un nombre jamais réglé est vide : la valeur par défaut, écrite dessous, s'applique. Les
+  nouvelles sessions sur cet ordinateur prennent vos réglages.
 - **Claude Code dans un terminal** : dans une session, tapez `/plugin configure sonar@sonar-mods`.
 - **Antigravity** : bouton **Réglages** du panneau Sonar.
 
