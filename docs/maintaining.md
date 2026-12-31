@@ -61,15 +61,15 @@ local `node_modules`, `.DS_Store`, generated types, and the dashboard's personal
 `claude plugin test`, forwards extra CLI flags and the exit code, and deletes the temporary folder in `finally`.
 `claude plugin validate ./plugin` still targets `./plugin` directly.
 
-### Running dashboard consistency checks (`controles.test.mjs`)
+### Running dashboard consistency checks (`checks.test.mjs`)
 
-`test/dashboard/lib/controles.test.mjs` skips real-data checks unless exported data exist. To run the full suite the
+`test/dashboard/lib/checks.test.mjs` skips real-data checks unless exported data exist. To run the full suite the
 same way CI does without writing anything inside the repository:
 
 ```sh
 DEMO_HOME="$(mktemp -d)"
 CONSO_TOKENS_DIR="$DEMO_HOME/.conso-tokens"
-node plugin/dashboard/demo/generer-demo.mjs "$DEMO_HOME"
+node plugin/dashboard/demo/generate-demo.mjs "$DEMO_HOME"
 HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" CONSO_TOKENS_DIR="$CONSO_TOKENS_DIR" node plugin/dashboard/cli.mjs update
 HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" CONSO_TOKENS_DIR="$CONSO_TOKENS_DIR" npm --prefix plugin/dashboard test
 rm -rf "$DEMO_HOME"
@@ -85,12 +85,13 @@ rm -rf "$DEMO_HOME"
 - **Documentation comments**: JSDoc with brace types (`@param {number} x`) in `.mjs`, TSDoc without brace types in
   `.ts`/`.tsx`. Never put the sequence `*/` inside a `/** */` block (it breaks the loader parse).
 - **Dashboard conventions (`plugin/dashboard/` & `test/dashboard/`)**:
-  - Code, comments, and CLI output are in **French**.
-  - Line length is enforced by the 120-character ratchet in `test/dashboard/style.test.mjs` (lower a ceiling in `PLAFONDS`
+  - Code, comments, and CLI output are in **English** (legacy French CLI/config aliases remain accepted, the page UI
+    stays bilingual FR/EN, and on-disk data/archive/export filenames and JSON schemas stay unchanged).
+  - Line length is enforced by the 120-character ratchet in `test/dashboard/style.test.mjs` (lower a ceiling in `CEILINGS`
     whenever you shorten lines).
   - Any new runtime module in `plugin/dashboard/lib/` or `page/` must be added to `files` in
-    `plugin/dashboard/package.json` (and `ASSETS_STATIQUES` in `lib/serveur.mjs` for `page/` files).
-    `test/dashboard/paquet.test.mjs` catches missing entries.
+    `plugin/dashboard/package.json` (and `STATIC_ASSETS` in `lib/server.mjs` for `page/` files).
+    `test/dashboard/package.test.mjs` catches missing entries.
   - Because `plugin/dashboard/README.md` is also published to npmjs.com, screenshots in `plugin/dashboard/README.md` and
     `docs/dashboard/README.fr.md` must use absolute raw GitHub URLs pointing to `docs/dashboard/`, not relative `../../`
     paths (`README.fr.md` lives in `docs/dashboard/` outside `plugin/` since npmjs.com only renders `README.md`).

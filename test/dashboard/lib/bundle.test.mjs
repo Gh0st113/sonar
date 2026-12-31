@@ -1,45 +1,45 @@
-// Tests du générateur dashboard.html autonome (lib/bundle.mjs).
+// Tests for the self-contained dashboard.html builder (lib/bundle.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { construireHtmlAutonome } from '../../../plugin/dashboard/lib/bundle.mjs';
+import { buildStandaloneHtml } from '../../../plugin/dashboard/lib/bundle.mjs';
 
 const PAGE = fileURLToPath(new URL('../../../plugin/dashboard/page', import.meta.url));
 
-test('construireHtmlAutonome : un seul fichier sans dépendance externe, JSON échappé et version injectée', () => {
+test('buildStandaloneHtml: single file with no external dependencies, escaped JSON, and injected version', () => {
   const tables = {
     reglages: [{ jour: 'dimanche', heureUTC: '10:00', fuseau: 'UTC', timeZone: 'Europe/Paris' }],
     jours: [{ jour: '2026-12-20', cout: 1.5, totalJetons: 1000, appels: 2 }],
     projets: [{ jour: '2026-12-20', projet: 'test</script><img onerror=alert(1)>', cout: 1.5, totalJetons: 1000 }],
   };
-  const html = construireHtmlAutonome({ dossierPage: PAGE, tables, version: '0.17.0' });
+  const html = buildStandaloneHtml({ pageDir: PAGE, tables, version: '0.17.0' });
 
   assert.ok(html.startsWith('<!doctype html>'));
   assert.doesNotMatch(html, /<link\s+rel="stylesheet"\s+href="theme\.css"/i);
   assert.doesNotMatch(html, /<script[^>]+src=/i);
   assert.match(html, /<meta name="conso-version" content="0\.17\.0">/);
-  assert.doesNotMatch(html, /<meta name="conso-local-api"/i, 'sans serveur local, Actualiser reste caché');
+  assert.doesNotMatch(html, /<meta name="conso-local-api"/i, 'without local server, Refresh stays hidden');
 
-  // Le payload embarqué ne contient jamais de « </script » brut et se relit à l'identique.
+  // Embedded payload never contains raw "</script" and parses back identically.
   const dataMatch = /<script id="conso-data" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
-  assert.ok(dataMatch, 'bloc JSON embarqué présent');
+  assert.ok(dataMatch, 'embedded JSON block present');
   assert.doesNotMatch(dataMatch[1], /<\/script/i);
   assert.deepEqual(JSON.parse(dataMatch[1]), tables);
 });
 
-test('construireHtmlAutonome : le bundle JS s\'exécute et charge les tables embarquées sans fetch()', async () => {
+test('buildStandaloneHtml: JS bundle executes and loads embedded tables without calling fetch()', async () => {
   const tables = {
     reglages: [{ jour: 'dimanche', heureUTC: '10:00', fuseau: 'UTC', timeZone: 'Europe/Paris' }],
     jours: [{ jour: '2026-12-20', cout: 2.5, totalJetons: 5000, appels: 3 }],
   };
-  const html = construireHtmlAutonome({ dossierPage: PAGE, tables, version: '0.17.0' });
+  const html = buildStandaloneHtml({ pageDir: PAGE, tables, version: '0.17.0' });
   const dataText = /<script id="conso-data" type="application\/json">([\s\S]*?)<\/script>/.exec(html)[1];
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   // 0 = theme-init.js, 1 = d3.v7.min.js, 2 = app bundle
   assert.equal(scripts.length, 3);
 
-  let fetchAppele = false;
+  let fetchCalled = false;
   const noopEl = () => ({
     hidden: false,
     dataset: {},
@@ -69,7 +69,7 @@ test('construireHtmlAutonome : le bundle JS s\'exécute et charge les tables emb
   const win = {
     document: doc,
     addEventListener() {},
-    fetch: () => { fetchAppele = true; return Promise.reject(new Error('no fetch')); },
+    fetch: () => { fetchCalled = true; return Promise.reject(new Error('no fetch')); },
     Intl,
     Date,
     Object,
@@ -95,20 +95,20 @@ test('construireHtmlAutonome : le bundle JS s\'exécute et charge les tables emb
   win.window = win;
   win.globalThis = win;
 
-  // Vérifie que le registre de modules (cycles tableaux.js ↔ graphiques-tendances.js inclus) s'évalue sans erreur
-  // et que donnees.js lit directement #conso-data sans toucher à fetch().
-  const wrapped = scripts[2].replace('_req("app.js");', 'globalThis.__donnees = _req("donnees.js"); _req("app.js");');
+  // Verifies that the module registry (including tables.js <-> charts-trends.js cycles) evaluates cleanly
+  // and that data.js reads #conso-data directly without touching fetch().
+  const wrapped = scripts[2].replace('_req("app.js");', 'globalThis.__data = _req("data.js"); _req("app.js");');
   vm.runInNewContext(wrapped, win);
-  const lot = await win.__donnees.chargerLot();
-  assert.equal(fetchAppele, false);
-  assert.equal(lot.jours.status, 'ok');
-  assert.deepEqual(lot.jours.data, tables.jours);
-  assert.equal(lot.reglages.status, 'ok');
+  const batch = await win.__data.loadBatch();
+  assert.equal(fetchCalled, false);
+  assert.equal(batch.jours.status, 'ok');
+  assert.deepEqual(batch.jours.data, tables.jours);
+  assert.equal(batch.reglages.status, 'ok');
 
-  // JSON embarqué abîmé : pas d'exception synchrone, chargerLot retombe proprement sur l'état d'erreur.
-  const docAbime = { ...doc, getElementById: id => (id === 'conso-data' ? { textContent: '{corrompu' } : null) };
-  win.document = docAbime;
-  const repli = await win.__donnees.chargerLot();
-  assert.equal(fetchAppele, true);
-  assert.ok(Object.values(repli).every(t => t.status === 'error'));
+  // Corrupt embedded JSON: no synchronous exception, loadBatch cleanly falls back to error status.
+  const brokenDoc = { ...doc, getElementById: id => (id === 'conso-data' ? { textContent: '{corrupt' } : null) };
+  win.document = brokenDoc;
+  const fallback = await win.__data.loadBatch();
+  assert.equal(fetchCalled, true);
+  assert.ok(Object.values(fallback).every(t => t.status === 'error'));
 });

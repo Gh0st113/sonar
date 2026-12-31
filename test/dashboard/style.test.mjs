@@ -1,8 +1,8 @@
-// Règle des 120 caractères (AGENTS.md, « Code style ») en cliquet : les lignes trop longues d'avant la règle sont
-// comptées ici par fichier et ne peuvent que diminuer. Un fichier qui en gagne, ou un nouveau fichier qui en a, échoue.
-// Après avoir raccourci des lignes, baisser le plafond du fichier (le test le demande) pour ne pas les laisser revenir.
-// Comptage en caractères (points de code), pas en octets : « … » ou « é » comptent pour 1.
-// Lancer : node --test
+// 120-character rule (AGENTS.md, "Code style") as a ratchet: pre-existing long lines are counted per file here and
+// may only decrease. A file that gains one, or a new file that has any, fails. After shortening lines, lower the
+// file's ceiling (the test reminds you) so they cannot creep back in.
+// Counted in characters (code points), not bytes: "…" or "é" counts as 1.
+// Run: node --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -10,70 +10,60 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const racine = fileURLToPath(new URL('../..', import.meta.url));
-const LONGUEUR_MAX = 120;
-// État du 2026-12-09. Les chaînes qu'on ne peut pas couper sans les changer (messages, titres de test) y restent.
-const PLAFONDS = {
-  'plugin/dashboard/demo/generer-demo.mjs': 11,
-  'plugin/dashboard/lib/config.mjs': 2,
-  'plugin/dashboard/maj-tarifs.mjs': 10,
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const MAX_LENGTH = 120;
+// Per-file ceilings for strings that cannot be split without altering them (messages, test titles).
+const CEILINGS = {
   'plugin/dashboard/page/index.html': 1,
-  'test/dashboard/comparer-ccusage.test.mjs': 2,
-  'test/dashboard/lib/agregats.test.mjs': 8,
-  'test/dashboard/lib/controles.test.mjs': 1,
-  'test/dashboard/lib/lecture.test.mjs': 7,
-  'test/dashboard/lib/reglages.test.mjs': 4,
-  'test/dashboard/lib/tables.test.mjs': 1,
-  'test/dashboard/maj-tarifs.test.mjs': 2,
 };
 
-// Fichiers suivis (et nouveaux fichiers non ignorés) seulement : ni données locales ni fichiers générés. Hors d'un
-// clone (copie sans .git), le test est ignoré plutôt que de compter des fichiers qui ne sont pas ceux du dépôt.
-// `.git` est un dossier dans un clone et un fichier dans un worktree : existsSync couvre les deux.
-function possedeGit(dossier) {
-  let courant = dossier;
+// Tracked (and new non-ignored) files only: no local data or generated files. Outside a git clone (copy without
+// .git), skip rather than counting files that do not belong to the repository.
+// `.git` is a directory in a clone and a file in a worktree: existsSync handles both.
+function hasGit(dir) {
+  let current = dir;
   for (;;) {
-    if (existsSync(join(courant, '.git'))) return true;
-    const parent = dirname(courant);
-    if (parent === courant) return false;
-    courant = parent;
+    if (existsSync(join(current, '.git'))) return true;
+    const parent = dirname(current);
+    if (parent === current) return false;
+    current = parent;
   }
 }
 
-function fichiersDeCode() {
-  if (!possedeGit(racine)) return null;
-  const sortie = execFileSync(
+function codeFiles() {
+  if (!hasGit(root)) return null;
+  const output = execFileSync(
     'git',
     ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'plugin/dashboard', 'test/dashboard'],
-    { cwd: racine, encoding: 'utf8' },
+    { cwd: root, encoding: 'utf8' },
   );
-  return [...new Set(sortie.split('\0'))].filter(f => (
-    /\.(?:mjs|js|css|html)$/.test(f) && !f.startsWith('plugin/dashboard/page/vendor/') && existsSync(join(racine, f))
+  return [...new Set(output.split('\0'))].filter(f => (
+    /\.(?:mjs|js|css|html)$/.test(f) && !f.startsWith('plugin/dashboard/page/vendor/') && existsSync(join(root, f))
   ));
 }
 
-const fichiers = fichiersDeCode();
+const files = codeFiles();
 
-test('style : pas plus de lignes de plus de 120 caractères que le plafond de chaque fichier', {
-  skip: fichiers ? false : 'pas un clone git',
+test('style: no more lines over 120 characters than each file\'s ceiling', {
+  skip: files ? false : 'not a git clone',
 }, () => {
-  const depassements = [];
-  const aBaisser = [];
-  for (const fichier of fichiers) {
-    const lignes = readFileSync(join(racine, fichier), 'utf8').split(/\r?\n/);
-    const longues = lignes.flatMap((ligne, i) => ([...ligne].length > LONGUEUR_MAX ? [i + 1] : []));
-    const plafond = PLAFONDS[fichier] ?? 0;
-    if (longues.length > plafond) {
-      depassements.push(`${fichier} : ${longues.length} > ${plafond} (lignes ${longues.join(', ')})`);
-    } else if (longues.length < plafond) {
-      aBaisser.push(`${fichier} : ${plafond} → ${longues.length}`);
+  const overages = [];
+  const toLower = [];
+  for (const file of files) {
+    const lines = readFileSync(join(root, file), 'utf8').split(/\r?\n/);
+    const longLines = lines.flatMap((line, i) => ([...line].length > MAX_LENGTH ? [i + 1] : []));
+    const ceiling = CEILINGS[file] ?? 0;
+    if (longLines.length > ceiling) {
+      overages.push(`${file}: ${longLines.length} > ${ceiling} (lines ${longLines.join(', ')})`);
+    } else if (longLines.length < ceiling) {
+      toLower.push(`${file}: ${ceiling} -> ${longLines.length}`);
     }
   }
-  assert.deepEqual(depassements, [], `lignes de plus de ${LONGUEUR_MAX} caractères :\n${depassements.join('\n')}`);
-  assert.deepEqual(aBaisser, [], `bravo, baisser PLAFONDS dans style.test.mjs :\n${aBaisser.join('\n')}`);
+  assert.deepEqual(overages, [], `lines over ${MAX_LENGTH} characters:\n${overages.join('\n')}`);
+  assert.deepEqual(toLower, [], `nice, lower CEILINGS in style.test.mjs:\n${toLower.join('\n')}`);
 });
 
-test('style : chaque plafond vise un fichier suivi', { skip: fichiers ? false : 'pas un clone git' }, () => {
-  const perimes = Object.keys(PLAFONDS).filter(f => !fichiers.includes(f));
-  assert.deepEqual(perimes, [], `plafonds à retirer de style.test.mjs : ${perimes.join(', ')}`);
+test('style: every ceiling targets a tracked file', { skip: files ? false : 'not a git clone' }, () => {
+  const stale = Object.keys(CEILINGS).filter(f => !files.includes(f));
+  assert.deepEqual(stale, [], `ceilings to remove from style.test.mjs: ${stale.join(', ')}`);
 });

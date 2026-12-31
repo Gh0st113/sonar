@@ -1,82 +1,106 @@
-// Quotas d'Antigravity (#130) : % officiels de la commande agy usage, relevés par le plugin sonar dans son journal.
-// Un relevé par ligne et par quota : « gemini » (modèles Gemini) ou « 3p » (Claude et GPT). Les lignes « presence »
-// (rien n'a bougé depuis 15 min) sont gardées : le chiffre est ancien, mais il vient d'être revu.
-// Rien n'est écrit sous ~/.gemini, et ce journal ne contient aucun texte de conversation.
+// Antigravity quotas (#130): official % from `agy usage`, recorded by the sonar plugin in its log.
+// One reading per line and per quota: "gemini" (Gemini models) or "3p" (Claude and GPT). "presence" lines (nothing
+// moved for 15 min) are kept: the figure is old, but it was just verified.
+// Nothing is ever written under ~/.gemini, and this log contains no conversation text.
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 
-const instant = v => {
+const parseTime = v => {
   const t = typeof v === 'string' ? Date.parse(v) : NaN;
   return Number.isFinite(t) ? t : null;
 };
 
-// Une ligne → { quota, t, pct, remise } de la fenêtre hebdo, ou null si elle n'en a pas ou vient d'une autre source
-export function releveDeLaLigne(o) {
-  const t = instant(o?.ts), pct = o?.seven_day?.pct;
+/**
+ * Extracts a weekly Antigravity quota reading from a parsed sonar log line.
+ * @param {Object} o parsed JSONL log entry
+ * @returns {{ quota: string, t: number, pct: number, resetAt: number | null } | null} reading, or null if missing or
+ *   from another source
+ */
+export function readingFromLine(o) {
+  const t = parseTime(o?.ts), pct = o?.seven_day?.pct;
   if (o?.source !== 'antigravity' || typeof o.pool !== 'string' || !o.pool || t === null) return null;
   if (typeof pct !== 'number' || !(pct >= 0 && pct <= 100)) return null;
-  return { quota: o.pool, t, pct, remise: instant(o.seven_day.resets_at) };
+  return { quota: o.pool, t, pct, resetAt: parseTime(o.seven_day.resets_at) };
 }
 
-// Dossier du plugin sonar : mêmes règles que son getDataDir (plugin/antigravity/lib/store.mjs), que ce paquet publié
-// seul ne peut pas importer. Un chemin relatif ou le plugin_data d'une application est ignoré.
-export function dossierSonar(maison, env = process.env) {
-  const choisi = env.SONAR_DATA_DIR;
-  if (choisi && isAbsolute(choisi) && !/[\\/]plugin_data([\\/]|$)/.test(choisi)) return choisi;
-  return join(maison, '.gemini', 'sonar');
+/**
+ * Resolves the sonar plugin data folder using the same rules as `getDataDir` in `plugin/antigravity/lib/store.mjs`
+ * (which this standalone npm package cannot import). Relative paths and `plugin_data` directories are ignored.
+ * @param {string} home user home directory
+ * @param {Object} [env=process.env] environment variables
+ * @returns {string} sonar data directory path
+ */
+export function sonarDir(home, env = process.env) {
+  const chosen = env.SONAR_DATA_DIR;
+  if (chosen && isAbsolute(chosen) && !/[\\/]plugin_data([\\/]|$)/.test(chosen)) return chosen;
+  return join(home, '.gemini', 'sonar');
 }
 
-// Mêmes règles que isSafeLogPath du plugin sonar (plugin/antigravity/lib/settings.mjs), sauf le texte vide : sonar
-// n'écrit que dans un .jsonl à chemin absolu ou en ~/, jamais sur le réseau. Un test compare les deux.
-export function cheminJournalPermis(valeur, systeme = process.platform) {
-  const texte = valeur.trim();
-  if (/^[\\/]{2}/.test(texte) || texte.includes('\0') || !/\.jsonl$/i.test(texte)) return false;
-  return systeme === 'win32' ? /^(~|[a-z]:)[\\/][^:]*$/i.test(texte) : /^(~[\\/]|\/)/.test(texte);
+/**
+ * Validates a quota log path using the same rules as `isSafeLogPath` in `plugin/antigravity/lib/settings.mjs` (except
+ * empty text): sonar only writes to a `.jsonl` file at an absolute or `~/` path, never on a network share.
+ * @param {string} value candidate log path
+ * @param {string} [platform=process.platform] target OS platform
+ * @returns {boolean} true when the path is allowed
+ */
+export function isAllowedLogPath(value, platform = process.platform) {
+  const text = value.trim();
+  if (/^[\\/]{2}/.test(text) || text.includes('\0') || !/\.jsonl$/i.test(text)) return false;
+  return platform === 'win32' ? /^(~|[a-z]:)[\\/][^:]*$/i.test(text) : /^(~[\\/]|\/)/.test(text);
 }
 
-// Journal des quotas : SONAR_AGY_QUOTA_LOG (posé par sonar quand il lance le tableau de bord), sinon le réglage
-// quotaLogPath du plugin, sinon son emplacement habituel. Sans le réglage, une mise à jour lancée d'ailleurs (Claude,
-// npm) viderait les quotas d'un journal déplacé. Réglages absents, abîmés ou refusés : emplacement habituel.
-export function fichierQuotas(maison, env = process.env) {
-  const surcharge = env.SONAR_AGY_QUOTA_LOG?.trim();
-  if (surcharge) return surcharge;
-  const dossier = dossierSonar(maison, env);
-  let regle;
+/**
+ * Resolves the Antigravity quota log path: `SONAR_AGY_QUOTA_LOG` (set by sonar when launching the dashboard), else the
+ * plugin's `quotaLogPath` setting (so updates started elsewhere keep relocated logs), else its default location.
+ * @param {string} home user home directory
+ * @param {Object} [env=process.env] environment variables
+ * @returns {string} quota log file path
+ */
+export function quotasFile(home, env = process.env) {
+  const override = env.SONAR_AGY_QUOTA_LOG?.trim();
+  if (override) return override;
+  const dir = sonarDir(home, env);
+  let setting;
   try {
-    // BOM : ajouté par certains éditeurs de Windows
-    regle = JSON.parse(readFileSync(join(dossier, 'config.json'), 'utf8').replace(/^\uFEFF/, ''))?.quotaLogPath;
-  } catch { /* plugin sonar absent, ou ses réglages illisibles */ }
-  if (typeof regle !== 'string' || !cheminJournalPermis(regle)) return join(dossier, 'quota-log.jsonl');
-  // Sonar écrit avec « / » sur tous les systèmes, même si le réglage a des « \ »
-  const texte = regle.trim().replaceAll('\\', '/');
-  return texte.startsWith('~') ? join(maison, texte.slice(2)) : texte;
+    // BOM: added by some Windows editors
+    setting = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8').replace(/^\uFEFF/, ''))?.quotaLogPath;
+  } catch { /* sonar plugin absent, or its settings unreadable */ }
+  if (typeof setting !== 'string' || !isAllowedLogPath(setting)) return join(dir, 'quota-log.jsonl');
+  // Sonar writes with "/" on all platforms, even when the setting has "\"
+  const text = setting.trim().replaceAll('\\', '/');
+  return text.startsWith('~') ? join(home, text.slice(2)) : text;
 }
 
-// Journal absent (plugin sonar non installé) : aucun relevé, ce n'est pas une erreur
-export function lireQuotas(maison) {
-  const fichier = fichierQuotas(maison);
-  let contenu;
+/**
+ * Reads all Antigravity weekly quota readings from the sonar quota log. A missing log (sonar plugin not installed)
+ * returns `[]` without error.
+ * @param {string} home user home directory
+ * @returns {Array<{ quota: string, t: number, pct: number, resetAt: number | null }>} parsed readings
+ */
+export function readQuotas(home) {
+  const file = quotasFile(home);
+  let content;
   try {
-    contenu = readFileSync(fichier, 'utf8').replace(/^\uFEFF/, '');
+    content = readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
   } catch (e) {
     if (e.code !== 'ENOENT') {
-      console.error(`ATTENTION : quotas Antigravity illisibles, ignorés : ${fichier} (${e.message})`);
+      console.error(`WARNING: Antigravity quotas unreadable, skipped: ${file} (${e.message})`);
     }
     return [];
   }
-  const releves = [];
-  let illisibles = 0;
-  for (const ligne of contenu.split('\n')) {
-    if (!ligne.trim()) continue;
+  const readings = [];
+  let unreadable = 0;
+  for (const line of content.split('\n')) {
+    if (!line.trim()) continue;
     try {
-      const releve = releveDeLaLigne(JSON.parse(ligne));
-      if (releve) releves.push(releve);
+      const reading = readingFromLine(JSON.parse(line));
+      if (reading) readings.push(reading);
     } catch {
-      illisibles++;
+      unreadable++;
     }
   }
-  if (illisibles) {
-    console.error(`ATTENTION : quotas Antigravity (${fichier}) : ${illisibles} ligne(s) illisible(s) ignorée(s)`);
+  if (unreadable) {
+    console.error(`WARNING: Antigravity quotas (${file}): ${unreadable} unreadable line(s) skipped`);
   }
-  return releves;
+  return readings;
 }

@@ -1,270 +1,293 @@
-// Tables du tableau de bord (une par jeu de données de la page) à partir de donnees.json : des codes et des nombres,
-// jamais de phrase (la page les fabrique, page/libelles.js). Pur : aucun accès disque ; `maintenant` en paramètre.
-import { fabriquer } from './semaine.mjs';
-import { analyserHebdo, analyserFable } from './hebdo.mjs';
-import { jetons, CAUSES, FILS, TRANCHES } from './agregats.mjs';
-import { plafondReel, promoFenetre } from './promotions.mjs';
-import { HEURE_MS, JOUR_MS, SEMAINE_MS, iso, jourParis, jourUTC, midi } from './temps.mjs';
+// Dashboard tables (one per page dataset) built from donnees.json: codes and numbers only, never sentences
+// (the page builds those in page/labels.js). Pure: no disk access; `now` passed as parameter.
+import { createCycle } from './week.mjs';
+import { analyzeWeekly, analyzeFable } from './weekly.mjs';
+import { totalTokens, CAUSES, THREADS, BUCKETS } from './aggregates.mjs';
+import { actualCap, windowPromo } from './promotions.mjs';
+import { HOUR_MS, DAY_MS, WEEK_MS, iso, parisDay, utcDay, noon } from './time.mjs';
 
 const r2 = n => Math.round(n * 100) / 100;
-// Au millionième dans les tables par modèle : la page y divise des coûts de moins d'un centime par réponse
+/**
+ * Rounds to the millionth of a dollar in per-model tables so the page can divide sub-cent per-reply costs accurately.
+ * @param {number} n cost in USD
+ * @returns {number} cost rounded to 6 decimal places
+ */
 const r6 = n => Math.round(n * 1e6) / 1e6;
-function comparer(a, b) {
+function compare(a, b) {
   if (a < b) return -1;
   if (a > b) return 1;
   return 0;
 }
 
-// Série du graphe de chaque modèle connu. Un modèle absent d'ici (ex. « Opus 4.6 ») a sa propre série, de clé
-// automatique « m_opus_4-6 », que la page affiche « Opus 4.6 » : rien à changer dans la page. Fable et Mythos n'y sont
-// pas : une série par version (choix de l'utilisateur, 18/11).
-export const GROUPES = {
+/**
+ * Chart series for each known model. Any model absent here (e.g. `"Opus 4.6"`) gets its own series with automatic key
+ * `"m_opus_4-6"`, displayed by the page with no page changes. Fable and Mythos stay out on purpose (one series per
+ * version).
+ */
+export const GROUPS = {
   'Opus 5.6': 'opus56', 'Opus 5.5': 'opus55', 'Opus 4.8': 'opus48',
   'Sonnet 5.6': 'sonnet', 'Sonnet 5.5': 'sonnet', 'Sonnet 5': 'sonnet',
   'Haiku 5.5': 'haiku', 'Haiku 4.5': 'haiku',
 };
-export const cleAuto = modele => 'm_' + modele.toLowerCase()
+export const autoKey = model => 'm_' + model.toLowerCase()
   .replace(/(\d)\.(\d)/g, '$1-$2')
   .replace(/[^a-z0-9-]+/g, '_')
   .replace(/^_|_$/g, '');
-const SEMAINE_VIDE = { cout: 0, appels: 0, entree: 0, ecritureCache: 0, lectureCache: 0, sortie: 0, modeles: {} };
+const EMPTY_WEEK = { cout: 0, appels: 0, entree: 0, ecritureCache: 0, lectureCache: 0, sortie: 0, modeles: {} };
 
-// donnees.json d'une ancienne version d'agreger.mjs : un des champs ajoutés depuis est absent
-export const formatAncien = donnees => !donnees.jourProjet || !donnees.jourModeleTotal || !donnees.jourTailles
-  || Object.values(donnees.jourProjet).some(jour => Object.values(jour).some(v => v.appelsSansTarif === undefined))
-  || donnees.sessions.some(s => !s.jour || !s.jourFin)
-  || !donnees.segmentsHebdo || !donnees.resetsDeclares || !donnees.jourReconstructions
-  || !donnees.details || !donnees.heures
-  || [...donnees.projections, ...donnees.plafonds].some(p => !p.debutSegment);
+/**
+ * Checks whether `donnees.json` comes from an older version of `aggregate` missing one of the newer required fields.
+ * @param {Object} data parsed `donnees.json`
+ * @returns {boolean} true if any required newer field is absent
+ */
+export const isLegacyFormat = data => !data.jourProjet || !data.jourModeleTotal || !data.jourTailles
+  || Object.values(data.jourProjet).some(day => Object.values(day).some(v => v.appelsSansTarif === undefined))
+  || data.sessions.some(s => !s.jour || !s.jourFin)
+  || !data.segmentsHebdo || !data.resetsDeclares || !data.jourReconstructions
+  || !data.details || !data.heures
+  || [...data.projections, ...data.plafonds].some(p => !p.debutSegment);
 
-// Réglages : cycle (remiseAZero), resets / resetsPrecis (clé resets, deux formes), forfaits, trous,
-// objectifContexte (clé contextGoal, défaut { partMax: 0.5 }) (config.mjs).
-// Rend les tables, les clés de série (mêmes colonnes dans chaque ligne) et les modèles hors de GROUPES.
-export function construireTables(donnees, {
-  cycle, resets, resetsPrecis, forfaits, trous, maintenant,
-  objectifContexte = { partMax: 0.5 }, fuseau = 'Europe/Paris',
+/**
+ * Builds all Claude Code dashboard export tables from `donnees.json` and active config settings.
+ * @param {Object} data contents of `donnees.json`
+ * @param {Object} options export settings from `config.mjs`
+ * @param {Object} options.cycle weekly reset cycle (`weeklyReset`)
+ * @param {Object} options.resets legacy whole-week resets (`resets` key)
+ * @param {Object[]} options.exactResets exact timestamp resets (`resets` key)
+ * @param {Object[]} options.plans declared plans (`plans` key)
+ * @param {Array<[string, string, string]>} options.gaps declared log gaps (`gaps` key)
+ * @param {number} options.now reference timestamp in ms
+ * @param {{ maxShare: number }} [options.contextGoal] context-size target (default `{ maxShare: 0.5 }`)
+ * @param {string} [options.timeZone='Europe/Paris'] calendar day time zone
+ * @returns {{ tables: Object, series: string[], unknown: string[] }} export tables, all series keys (same columns in
+ *   every row), and models outside `GROUPS`
+ */
+export function buildTables(data, {
+  cycle, resets, exactResets, plans, gaps, now,
+  contextGoal = { maxShare: 0.5 }, timeZone = 'Europe/Paris',
 }) {
-  const { debutSemaine, instantDebut } = fabriquer(cycle);
-  const inconnus = new Set();
-  const groupeDe = modele => {
-    const groupe = GROUPES[modele];
-    if (groupe) return groupe;
-    inconnus.add(modele);
-    return cleAuto(modele);
+  const { weekStart, startInstant } = createCycle(cycle);
+  const unknown = new Set();
+  const groupOf = model => {
+    const group = GROUPS[model];
+    if (group) return group;
+    unknown.add(model);
+    return autoKey(model);
   };
-  // Toutes les clés de série, connues et automatiques : un modèle absent d'une ligne y vaut 0
-  const series = [...new Set([...Object.values(GROUPES), ...Object.keys(donnees.parModele ?? {}).map(groupeDe)])];
-  // Modèles sans tarif : compatible avec la sortie directe d'agreger() et avec un donnees.json relu sur disque
-  const ensembleSansTarif = new Set(
-    Array.isArray(donnees.sansTarif)
-      ? donnees.sansTarif
-      : Object.keys(donnees.parModele ?? {}).filter(m => donnees.tarifs && !donnees.tarifs[m]),
+  // All series keys, known and automatic: a model absent from a row is 0 there
+  const series = [...new Set([...Object.values(GROUPS), ...Object.keys(data.parModele ?? {}).map(groupOf)])];
+  // Unpriced models: compatible with direct aggregate() output and with a donnees.json reloaded from disk
+  const unpricedSet = new Set(
+    Array.isArray(data.sansTarif)
+      ? data.sansTarif
+      : Object.keys(data.parModele ?? {}).filter(m => data.tarifs && !data.tarifs[m]),
   );
-  // { modèle: valeur } → { préfixe + série: somme arrondie }, avec toutes les colonnes de series
-  const parGroupe = (parModele, prefixe = '', arrondi = r2) => {
-    const somme = Object.fromEntries(series.map(k => [k, 0]));
-    for (const [modele, valeur] of Object.entries(parModele)) {
-      const groupe = groupeDe(modele);
-      somme[groupe] = (somme[groupe] ?? 0) + valeur;
+  // { model: value } -> { prefix + series: rounded sum }, with every column in series
+  const byGroup = (byModel, prefix = '', round = r2) => {
+    const sum = Object.fromEntries(series.map(k => [k, 0]));
+    for (const [model, value] of Object.entries(byModel)) {
+      const group = groupOf(model);
+      sum[group] = (sum[group] ?? 0) + value;
     }
-    return Object.fromEntries(Object.entries(somme).map(([k, v]) => [prefixe + k, arrondi(v)]));
+    return Object.fromEntries(Object.entries(sum).map(([k, v]) => [prefix + k, round(v)]));
   };
 
-  // Raison du trou déclaré (clé trous) qui contient ce jour, '' sinon
-  const trou = jour => trous.find(([debut, fin]) => jour >= debut && jour <= fin)?.[2] ?? '';
-  // Jours calendaires (fuseau configuré) d'une semaine du forfait, d'une remise à zéro à la suivante (inclus)
-  const joursParis = debut => {
-    const premier = midi(jourParis(instantDebut(debut), fuseau));
-    const dernier = midi(jourParis(instantDebut(debut) + SEMAINE_MS, fuseau));
-    const nombre = Math.round((dernier - premier) / JOUR_MS) + 1;
-    return Array.from({ length: nombre }, (_, i) => jourUTC(premier + i * JOUR_MS));
+  // Reason of the declared gap (gaps key) containing this day, '' otherwise
+  const gapOf = day => gaps.find(([start, end]) => day >= start && day <= end)?.[2] ?? '';
+  // Calendar days (configured time zone) of a plan week, from one weekly reset to the next (inclusive)
+  const localDays = start => {
+    const first = noon(parisDay(startInstant(start), timeZone));
+    const last = noon(parisDay(startInstant(start) + WEEK_MS, timeZone));
+    const count = Math.round((last - first) / DAY_MS) + 1;
+    return Array.from({ length: count }, (_, i) => utcDay(first + i * DAY_MS));
   };
-  // Tous les jours du premier au dernier, même sans appel : sinon le graphe les fait disparaître. Les trous déclarés
-  // comptent dans les bornes : un trou au début ou à la fin doit apparaître aussi.
-  const joursContinus = () => {
-    const bornes = [...Object.keys(donnees.parJour), ...trous.flatMap(([debut, fin]) => [debut, fin])].sort();
-    if (!bornes.length) return [];
+  // Every day from first to last, even with zero calls: otherwise the chart hides them. Declared gaps count in the
+  // bounds so a gap at the start or end also shows up.
+  const continuousDays = () => {
+    const bounds = [...Object.keys(data.parJour), ...gaps.flatMap(([start, end]) => [start, end])].sort();
+    if (!bounds.length) return [];
     const out = [];
-    for (let t = midi(bornes[0]); t <= midi(bornes.at(-1)); t += JOUR_MS) {
-      const jour = jourUTC(t);
-      const compte = donnees.parJour[jour];
-      out.push(compte
-        ? { jour, cout: r2(compte.cout), appels: compte.appels, jetons: jetons(compte), manque: trou(jour) }
-        : { jour, cout: 0, appels: 0, jetons: 0, manque: trou(jour) });
+    for (let t = noon(bounds[0]); t <= noon(bounds.at(-1)); t += DAY_MS) {
+      const day = utcDay(t);
+      const count = data.parJour[day];
+      out.push(count
+        ? { jour: day, cout: r2(count.cout), appels: count.appels, jetons: totalTokens(count), manque: gapOf(day) }
+        : { jour: day, cout: 0, appels: 0, jetons: 0, manque: gapOf(day) });
     }
     return out;
   };
-  // Toutes les semaines de la première à celle en cours, même sans réponse encore (juste après la remise à zéro) :
-  // une semaine sans réponse vaut 0 au lieu de disparaître
-  const semainesContinues = () => {
-    const cles = Object.keys(donnees.parSemaine).sort();
-    if (!cles.length) return [];
-    const fin = Math.max(midi(cles.at(-1)), midi(debutSemaine(maintenant)));
+  // Every week from first to current, even with no reply yet (right after reset): an empty week is 0 instead of
+  // disappearing
+  const continuousWeeks = () => {
+    const keys = Object.keys(data.parSemaine).sort();
+    if (!keys.length) return [];
+    const end = Math.max(noon(keys.at(-1)), noon(weekStart(now)));
     const out = [];
-    for (let t = midi(cles[0]); t <= fin; t += SEMAINE_MS) {
-      const debut = jourUTC(t);
-      out.push([debut, donnees.parSemaine[debut] ?? SEMAINE_VIDE]);
+    for (let t = noon(keys[0]); t <= end; t += WEEK_MS) {
+      const start = utcDay(t);
+      out.push([start, data.parSemaine[start] ?? EMPTY_WEEK]);
     }
     return out;
   };
 
-  const jours = joursContinus();
-  // Tous les mois calendaires de Paris du premier au dernier jour continu, même sans appel : une ligne à 0 évite de
-  // sauter un mois creux sur l'axe temporel. Sommes non arrondies depuis parJour et jourModeleTotal, comme semaines.
-  const moisContinus = () => {
-    if (!jours.length) return [];
-    const [anDebut, mDebut] = jours[0].jour.slice(0, 7).split('-').map(Number);
-    const [anFin, mFin] = jours.at(-1).jour.slice(0, 7).split('-').map(Number);
-    const parMois = new Map();
-    let an = anDebut, m = mDebut;
-    while (an < anFin || (an === anFin && m <= mFin)) {
-      const cle = `${an}-${String(m).padStart(2, '0')}`;
-      parMois.set(cle, { cout: 0, appels: 0, jetons: 0, modeles: {}, jetonsModeles: {}, manque: '' });
-      if (m === 12) { an++; m = 1; } else m++;
+  const days = continuousDays();
+  // Every calendar month from first to last continuous day, even without calls: a zero row prevents skipping a quiet
+  // month on the time axis. Unrounded sums from parJour and jourModeleTotal, matching weeks.
+  const continuousMonths = () => {
+    if (!days.length) return [];
+    const [startYear, startMonth] = days[0].jour.slice(0, 7).split('-').map(Number);
+    const [endYear, endMonth] = days.at(-1).jour.slice(0, 7).split('-').map(Number);
+    const byMonth = new Map();
+    let year = startYear, month = startMonth;
+    while (year < endYear || (year === endYear && month <= endMonth)) {
+      const key = `${year}-${String(month).padStart(2, '0')}`;
+      byMonth.set(key, { cout: 0, appels: 0, jetons: 0, models: {}, modelTokens: {}, manque: '' });
+      if (month === 12) { year++; month = 1; } else month++;
     }
-    for (const [jour, compte] of Object.entries(donnees.parJour)) {
-      const cible = parMois.get(jour.slice(0, 7));
-      if (!cible) continue;
-      cible.cout += compte.cout;
-      cible.appels += compte.appels;
-      cible.jetons += jetons(compte);
+    for (const [day, count] of Object.entries(data.parJour)) {
+      const target = byMonth.get(day.slice(0, 7));
+      if (!target) continue;
+      target.cout += count.cout;
+      target.appels += count.appels;
+      target.jetons += totalTokens(count);
     }
-    for (const [jour, modelesJour] of Object.entries(donnees.jourModeleTotal)) {
-      const cible = parMois.get(jour.slice(0, 7));
-      if (!cible) continue;
-      for (const [modele, v] of Object.entries(modelesJour)) {
-        cible.modeles[modele] = (cible.modeles[modele] ?? 0) + v.cout;
-        cible.jetonsModeles[modele] = (cible.jetonsModeles[modele] ?? 0) + jetons(v);
+    for (const [day, dayModels] of Object.entries(data.jourModeleTotal)) {
+      const target = byMonth.get(day.slice(0, 7));
+      if (!target) continue;
+      for (const [model, v] of Object.entries(dayModels)) {
+        target.models[model] = (target.models[model] ?? 0) + v.cout;
+        target.modelTokens[model] = (target.modelTokens[model] ?? 0) + totalTokens(v);
       }
     }
-    for (const j of jours) {
-      if (!j.manque) continue;
-      const cible = parMois.get(j.jour.slice(0, 7));
-      if (cible && !cible.manque) cible.manque = j.manque;
+    for (const d of days) {
+      if (!d.manque) continue;
+      const target = byMonth.get(d.jour.slice(0, 7));
+      if (target && !target.manque) target.manque = d.manque;
     }
-    return [...parMois.entries()].map(([mois, v]) => ({
+    return [...byMonth.entries()].map(([mois, v]) => ({
       mois, cout: r2(v.cout), appels: v.appels, jetons: v.jetons,
-      ...parGroupe(v.modeles), ...parGroupe(v.jetonsModeles, 'j', Math.round), manque: v.manque,
+      ...byGroup(v.models), ...byGroup(v.modelTokens, 'j', Math.round), manque: v.manque,
     }));
   };
-  const semaines = semainesContinues();
-  // Promotions de donnees.json et non de la config : celles qui ont servi à pondérer les coûts (exporter.mjs refuse un
-  // écart entre les deux)
-  const promotions = donnees.promotions ?? [];
-  const atteinte5h = p => {
-    const { promo, multiplicateur } = promoFenetre(promotions, Date.parse(p.debutSegment), Date.parse(p.atteinte));
+  const weeks = continuousWeeks();
+  // Promotions from donnees.json rather than config: those used to weight costs (exporter refuses a mismatch)
+  const promotions = data.promotions ?? [];
+  const reached5h = p => {
+    const { promo, multiplicateur } = windowPromo(promotions, Date.parse(p.debutSegment), Date.parse(p.atteinte));
     return {
       moment: p.atteinte.slice(0, 16), etat: 'atteint', pct: null, plafond: p.cout, sortie: p.jetonsSortie,
       promo, multiplicateur,
     };
   };
   const projection5h = p => {
-    // Relevé à 100 % : fenêtre arrêtée là, comme pour une limite atteinte (une promotion qui suit n'y change rien)
-    const fin = p.pct >= 100 ? Date.parse(p.releve) : Date.parse(p.debutFenetre) + 5 * HEURE_MS;
-    const fenetre = promoFenetre(promotions, Date.parse(p.debutSegment), fin);
-    const mesure = { cout: p.coutAuReleve, pondere: p.coutPondere ?? p.coutAuReleve };
-    const plafond = fenetre.promo ? plafondReel(mesure.pondere * 100 / p.pct, mesure, fenetre) : p.plafondProjete;
-    // Les jetons suivent les dollars : même mélange de modèles supposé jusqu'à 100 %
-    const facteur = fenetre.promo && p.plafondProjete > 0 ? plafond / p.plafondProjete : 1;
+    // 100% reading: window stops there, just like a reached limit (a later promotion does not change it)
+    const end = p.pct >= 100 ? Date.parse(p.releve) : Date.parse(p.debutFenetre) + 5 * HOUR_MS;
+    const window = windowPromo(promotions, Date.parse(p.debutSegment), end);
+    const measure = { cost: p.coutAuReleve, weighted: p.coutPondere ?? p.coutAuReleve };
+    const cap = window.promo ? actualCap(measure.weighted * 100 / p.pct, measure, window) : p.plafondProjete;
+    // Tokens follow dollars: same model mix assumed up to 100%
+    const factor = window.promo && p.plafondProjete > 0 ? cap / p.plafondProjete : 1;
     return {
-      moment: p.releve.slice(0, 16), etat: 'projete', pct: p.pct, plafond,
-      sortie: Math.round(p.sortieProjetee * facteur), promo: fenetre.promo, multiplicateur: fenetre.multiplicateur,
+      moment: p.releve.slice(0, 16), etat: 'projete', pct: p.pct, plafond: cap,
+      sortie: Math.round(p.sortieProjetee * factor), promo: window.promo, multiplicateur: window.multiplicateur,
     };
   };
-  const compteursDe = v => ({
-    cout: r6(v.cout), appels: v.appels, jetons: jetons(v),
+  const countersOf = v => ({
+    cout: r6(v.cout), appels: v.appels, jetons: totalTokens(v),
     entree: v.entree, ecritureCache: v.ecritureCache, lectureCache: v.lectureCache, sortie: v.sortie,
-    sansTarif: ensembleSansTarif.has(v.modele),
+    sansTarif: unpricedSet.has(v.modele),
   });
-  const { plafondSemaine, pentes } = analyserHebdo(donnees, { resets, forfaits, instantDebut, maintenant });
-  // Coût par groupe = somme des coûts calculés appel par appel (agreger.mjs) ; colonnes j… = jetons, jamais un coût.
-  // Les tables par jour (heure de Paris) laissent la page additionner sur la période choisie (7 j, 30 j, 90 j, …).
+  const { weekCap, slopes } = analyzeWeekly(data, { resets, plans, startInstant, now });
+  // Per-group cost = sum of call-by-call costs (aggregates.mjs); j... columns = tokens, never cost.
+  // Per-day tables (configured time zone) let the page sum over the selected period (7d, 30d, 90d, ...).
   const tables = {
-    semaines: semaines.map(([debut, v]) => ({
-      debut, cout: r2(v.cout), appels: v.appels, jetons: jetons(v), ...parGroupe(v.modeles),
-      ...parGroupe(v.jetonsModeles ?? {}, 'j', Math.round),
-      // Semaine touchée par un trou : un jour de Paris de la fenêtre (d'une remise à zéro à la suivante) dans trous
-      manque: joursParis(debut).map(trou).find(Boolean) ?? '',
+    semaines: weeks.map(([debut, v]) => ({
+      debut, cout: r2(v.cout), appels: v.appels, jetons: totalTokens(v), ...byGroup(v.modeles),
+      ...byGroup(v.jetonsModeles ?? {}, 'j', Math.round),
+      // Week touched by a gap: any local calendar day in the window (reset to reset) falls in gaps
+      manque: localDays(debut).map(gapOf).find(Boolean) ?? '',
     })),
-    mois: moisContinus(),
-    jours,
-    projets: Object.entries(donnees.jourProjet).sort().flatMap(([jour, parDossier]) => Object.entries(parDossier)
+    mois: continuousMonths(),
+    jours: days,
+    projets: Object.entries(data.jourProjet).sort().flatMap(([jour, byFolder]) => Object.entries(byFolder)
       .map(([projet, v]) => ({
-        jour, projet, cout: r2(v.cout), appels: v.appels, jetons: jetons(v), appelsSansTarif: v.appelsSansTarif,
+        jour, projet, cout: r2(v.cout), appels: v.appels, jetons: totalTokens(v), appelsSansTarif: v.appelsSansTarif,
       }))),
-    // Une ligne par jour et par type (issue #15) : la carte « Où partent les jetons » suit la période choisie
-    types: Object.entries(donnees.parJour).sort().flatMap(([jour, v]) => [
+    // One row per day and per type (issue #15): the "Where tokens go" card follows the selected period
+    types: Object.entries(data.parJour).sort().flatMap(([jour, v]) => [
       ['cacheRead', v.lectureCache, v.coutLecture],
       ['cacheWrite', v.ecritureCache, v.coutEcriture],
       ['output', v.sortie, v.coutSortie],
       ['input', v.entree, v.coutEntree],
-    ].map(([type, nbJetons, cout]) => ({ jour, type, jetons: nbJetons, cout: r2(cout) }))),
-    modeles: Object.entries(donnees.jourModeleTotal).sort().flatMap(([jour, parModele]) => Object.entries(parModele)
+    ].map(([type, count, cost]) => ({ jour, type, jetons: count, cout: r2(cost) }))),
+    modeles: Object.entries(data.jourModeleTotal).sort().flatMap(([jour, byModel]) => Object.entries(byModel)
       .map(([modele, v]) => ({
-        jour, modele, cout: r2(v.cout), appels: v.appels, jetons: jetons(v),
-        sansTarif: ensembleSansTarif.has(modele),
+        jour, modele, cout: r2(v.cout), appels: v.appels, jetons: totalTokens(v),
+        sansTarif: unpricedSet.has(modele),
       }))),
-    // Tout ce que la page filtre par modèle (#152) : jours, semaines et mois, types de jetons, tailles de contexte
-    details: donnees.details.map(v => ({
-      jour: v.jour, semaine: v.semaine, modele: v.modele, ...compteursDe(v),
+    // Everything the page filters by model (#152): days, weeks and months, token types, context sizes
+    details: data.details.map(v => ({
+      jour: v.jour, semaine: v.semaine, modele: v.modele, ...countersOf(v),
       coutEntree: r6(v.coutEntree), coutEcriture: r6(v.coutEcriture),
       coutLecture: r6(v.coutLecture), coutSortie: r6(v.coutSortie),
-      ...Object.fromEntries(TRANCHES.map((tranche, i) => [tranche, v.tailles[i]])),
+      ...Object.fromEntries(BUCKETS.map((bucket, i) => [bucket, v.tailles[i]])),
     })),
-    // Heure d'horloge (0 à 23) dans le fuseau des jours
-    heures: donnees.heures.map(v => ({ jour: v.jour, heure: v.heure, modele: v.modele, ...compteursDe(v) })),
-    contexte: Object.entries(donnees.jourTailles).sort()
-      .flatMap(([jour, t]) => TRANCHES.map((tranche, i) => ({ jour, tranche, appels: t[i] }))),
-    plafondsHebdo: semaines.map(([debut, v]) => plafondSemaine(debut, v)),
-    plafondsFable: analyserFable(donnees, { maintenant, fuseau }),
+    // Clock hour (0 to 23) in the calendar days' time zone
+    heures: data.heures.map(v => ({ jour: v.jour, heure: v.heure, modele: v.modele, ...countersOf(v) })),
+    contexte: Object.entries(data.jourTailles).sort()
+      .flatMap(([jour, t]) => BUCKETS.map((tranche, i) => ({ jour, tranche, appels: t[i] }))),
+    plafondsHebdo: weeks.map(([debut, v]) => weekCap(debut, v)),
+    plafondsFable: analyzeFable(data, { now, timeZone }),
     plafonds5h: [
-      ...donnees.plafonds.filter(p => p.type === '5h').map(atteinte5h),
-      // Relevés à 50 % et plus seulement : en dessous, la projection coût ÷ % est trop bruitée
-      ...donnees.projections.filter(p => p.type === '5h' && p.pct >= 50).map(projection5h),
-    ].sort((a, b) => a.moment < b.moment ? -1 : 1),
-    pentes,
-    // Toutes les sessions : la page filtre par période (jour de début, heure de Paris) puis garde les 30 plus chères
-    sessions: [...donnees.sessions].sort((a, b) => b.cout - a.cout).map(s => {
-      // Modèle principal : celui qui a donné le plus de réponses
+      ...data.plafonds.filter(p => p.type === '5h').map(reached5h),
+      // Readings at 50% and above only: below that, cost / % projection is too noisy
+      ...data.projections.filter(p => p.type === '5h' && p.pct >= 50).map(projection5h),
+    ].sort((a, b) => (a.moment < b.moment ? -1 : 1)),
+    pentes: slopes,
+    // All sessions: the page filters by period (start day, local time) then keeps the 30 costliest
+    sessions: [...data.sessions].sort((a, b) => b.cout - a.cout).map(s => {
+      // Main model: the one with the most replies
       const modele = Object.entries(s.modeles).sort((a, b) => b[1] - a[1])[0][0];
-      // Les autres modèles comptent aussi : une seule réponse sans tarif rend le coût partiel
+      // Other models count too: a single unpriced reply makes the session cost partial
       const appelsSansTarif = Object.entries(s.modeles)
-        .reduce((n, [nom, appels]) => n + (ensembleSansTarif.has(nom) ? appels : 0), 0);
+        .reduce((n, [name, calls]) => n + (unpricedSet.has(name) ? calls : 0), 0);
       return {
         session: s.id, projet: s.projet, jour: s.jour, jourFin: s.jourFin,
         debut: s.debut.slice(0, 16).replace('T', ' '), appels: s.appels, sousAgents: s.sousAgents ?? 0,
-        ctxMax: s.ctxMax, cout: r2(s.cout), jetons: jetons(s),
+        ctxMax: s.ctxMax, cout: r2(s.cout), jetons: totalTokens(s),
         entree: s.entree, ecritureCache: s.ecritureCache, lectureCache: s.lectureCache, sortie: s.sortie,
-        modele, sansTarif: ensembleSansTarif.has(modele), appelsSansTarif,
+        modele, sansTarif: unpricedSet.has(modele), appelsSansTarif,
       };
     }),
-    // Une seule ligne, valable pour tout le tableau : jour et heure UTC de la remise à zéro (fuseau: 'UTC'),
-    // fuseau calendaire (timeZone), objectif de contexte (part maximale des appels au-delà de 150k, #16) et heure où
-    // les journaux ont été lus (genereLe, ISO), pour que la page dise l'âge des données
+    // Single row valid for the whole dashboard: UTC reset day and hour (fuseau: 'UTC'), calendar time zone
+    // (timeZone), context goal (max share of calls above 150k, #16), and when logs were read (genereLe, ISO) so the
+    // page can display data age
     reglages: [{
-      jour: cycle.jour, jourNum: cycle.jourNum, heureUTC: cycle.heureUTC, fuseau: 'UTC',
-      timeZone: fuseau, partMaxContexte: objectifContexte.partMax, genereLe: donnees.genereLe ?? null,
+      jour: cycle.day, jourNum: cycle.dayNum, heureUTC: cycle.hourUTC, fuseau: 'UTC',
+      timeZone, partMaxContexte: contextGoal.maxShare, genereLe: data.genereLe ?? null,
     }],
-    // Resets déclarés, des deux formes. Ancienne forme : quand vide. Nouvelle : « AAAA-MM-JJTHH:MM » UTC sans Z, comme
-    // les autres tables.
+    // Declared resets, both forms. Legacy form: empty quand. New form: "YYYY-MM-DDTHH:MM" UTC without Z, like other
+    // tables.
     resets: [
       ...Object.entries(resets).map(([semaine, note]) => ({ quand: '', type: 'hebdo', note: String(note), semaine })),
-      ...resetsPrecis.map(p => ({ quand: iso(p.quand).slice(0, 16), type: p.type, note: p.note, semaine: p.semaine })),
-    ].sort((a, b) => comparer(a.semaine, b.semaine) || comparer(a.quand, b.quand)),
-    // Reconstructions du cache (agregats.mjs) par jour de Paris et par fil (principal, sousAgent) : une ligne « total »
-    // (toute l'écriture cache de ce fil ce jour-là, le dénominateur de la part), puis une par cause présente
-    reconstructions: Object.entries(donnees.jourReconstructions).sort().flatMap(([jour, parFil]) => FILS
-      .filter(fil => parFil[fil]).flatMap(fil => ['total', ...CAUSES]
-        .filter(cause => cause === 'total' || parFil[fil][cause].nombre)
-        .map(cause => ({ jour, fil, cause, nombre: parFil[fil][cause].nombre, jetons: parFil[fil][cause].jetons,
-          cout: r2(parFil[fil][cause].cout) })))),
-    // Promotions déclarées, instants UTC sans Z comme les autres tables ; sans clé promotions : liste vide
+      ...exactResets.map(p => ({ quand: iso(p.when).slice(0, 16), type: p.type, note: p.note, semaine: p.week })),
+    ].sort((a, b) => compare(a.semaine, b.semaine) || compare(a.quand, b.quand)),
+    // Cache rebuilds (aggregates.mjs) by calendar day and thread (principal, sousAgent): one "total" row (all cache
+    // writes on that thread that day, denominator for the share), then one per present cause
+    reconstructions: Object.entries(data.jourReconstructions).sort().flatMap(([jour, byThread]) => THREADS
+      .filter(fil => byThread[fil]).flatMap(fil => ['total', ...CAUSES]
+        .filter(cause => cause === 'total' || byThread[fil][cause].nombre)
+        .map(cause => ({
+          jour, fil, cause, nombre: byThread[fil][cause].nombre, jetons: byThread[fil][cause].jetons,
+          cout: r2(byThread[fil][cause].cout),
+        })))),
+    // Declared promotions, UTC timestamps without Z like other tables; without promotions key: empty list
     promotions: promotions.map(p => ({
       debut: iso(p.debut).slice(0, 16), fin: iso(p.fin).slice(0, 16),
       multiplicateur: p.multiplicateur, fable: p.fable, note: p.note,
     })),
-    // Forfaits déclarés, triés par date ; sans clé forfaits : liste vide
-    forfaits: forfaits.map(f => ({ date: f.date, semaine: f.semaine, forfait: f.forfait, changement: f.changement })),
+    // Declared plans, sorted by date; without plans key: empty list
+    forfaits: plans.map(f => ({ date: f.date, semaine: f.week, forfait: f.plan, changement: f.changed })),
   };
-  return { tables, series, inconnus: [...inconnus] };
+  return { tables, series, unknown: [...unknown] };
 }

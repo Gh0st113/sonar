@@ -77,7 +77,7 @@ test('run-claude.mjs: generated files and the personal data of the dashboard are
     };
     const kept = [
       'plugin/.claude-plugin/plugin.json', 'plugin/dashboard/cli.mjs', 'plugin/dashboard/lib/data/kept.mjs',
-      'plugin/dashboard/config.exemple.json', 'plugin/dashboard/page/index.html',
+      'plugin/dashboard/config.example.json', 'plugin/dashboard/page/index.html',
     ];
     const left = [
       'plugin/.claude-plugin/types/engine.d.ts', 'plugin/tsconfig.json', 'plugin/dashboard/data/archive-appels.json',

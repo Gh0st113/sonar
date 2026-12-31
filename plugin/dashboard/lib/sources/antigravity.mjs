@@ -1,136 +1,176 @@
-// Source Antigravity (#130) : lit les transcripts de Google Antigravity (bureau, IDE et CLI agy) et range leurs
-// compteurs dans les Map de archive-antigravity.json, à côté de Claude Code et jamais mélangés avec lui.
-// Des transcripts, seuls le type, le numéro et l'heure de l'étape, le modèle et les compteurs de jetons sont gardés,
-// jamais le contenu des conversations (content, thinking, tool_calls, error). Rien n'est écrit sous ~/.gemini.
+// Antigravity source (#130): reads Google Antigravity transcripts (desktop, IDE and agy CLI) and stores their
+// counters in archive-antigravity.json Maps, alongside Claude Code and never mixed with it.
+// From transcripts, only the step type, index, timestamp, model and token counters are kept, never conversation
+// content (content, thinking, tool_calls, error). Nothing is ever written under ~/.gemini.
 import { lstatSync, readdirSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile as readFsFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { enregistrer, memeObjet } from './parcours.mjs';
+import { recordEntry, sameObject } from './scan.mjs';
 
-export const APPLIS = ['antigravity', 'antigravity-cli', 'antigravity-ide'];
-// Au même endroit, transcript_full.jsonl et chunks/ répètent les mêmes réponses : les lire compterait tout deux fois
+export const APPS = ['antigravity', 'antigravity-cli', 'antigravity-ide'];
+/**
+ * Relative transcript path; `transcript_full.jsonl` and `chunks` in the same folder repeat the same answers and
+ * reading them would double-count.
+ */
 const TRANSCRIPT = ['.system_generated', 'logs', 'transcript.jsonl'];
 
-// Compteur de l'archive → champ du transcript. input_tokens ne contient pas les jetons lus en cache (constaté le
-// 22/12/2026 : la lecture du cache le dépasse souvent). Les deux derniers champs sont facultatifs, jamais vus à cette
-// date : lus s'ils apparaissent un jour.
-const CHAMPS = {
+/**
+ * Archive counter to transcript field mapping. `input_tokens` does not include cache read tokens (observed on
+ * 2026-12-22: `cache_read_tokens` often exceeds it). The last two fields are optional and read if they ever appear.
+ */
+const FIELDS = {
   entree: 'input_tokens', lectureCache: 'cache_read_tokens', sortie: 'output_tokens',
   ecritureCache: 'cache_creation_tokens', reflexion: 'thinking_tokens',
 };
-// Sans équivalent dans un transcript : toujours « non fournis »
-const SANS_CHAMP = { ecriture5m: null, ecriture1h: null };
-const COMPTEURS = [...Object.keys(CHAMPS), ...Object.keys(SANS_CHAMP)];
+/** Fields with no equivalent in a transcript: always "not provided". */
+const NO_FIELD = { ecriture5m: null, ecriture1h: null };
+const COUNTERS = [...Object.keys(FIELDS), ...Object.keys(NO_FIELD)];
 
-// Type d'étape → Map de l'archive. CHECKPOINT (compactage) porte souvent des jetons mais aucun modèle, donc aucun prix
-// sûr : rangé à part, il ne peut pas entrer dans les totaux des réponses.
+/**
+ * Step type to archive Map name. `CHECKPOINT` (compaction) often carries tokens without a model, hence no reliable
+ * price; stored separately so it never enters answer totals.
+ */
 const TABLES = new Map([['PLANNER_RESPONSE', 'reponses'], ['CHECKPOINT', 'compactages']]);
-// Tri avant JSON.parse : les autres lignes (messages, outils) ne sont pas décodées. Dans un texte cité, les guillemets
-// sont échappés et ne correspondent pas.
-const LIGNE_UTILE = /"(?:PLANNER_RESPONSE|CHECKPOINT|\w+_tokens)"/;
-const HORODATAGE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/;
-const ILLISIBLE = { illisible: true };
+/**
+ * Pre-filter before `JSON.parse`: other lines (messages, tools) are never decoded. Inside quoted text, quotes are
+ * escaped and do not match.
+ */
+const USEFUL_LINE = /"(?:PLANNER_RESPONSE|CHECKPOINT|\w+_tokens)"/;
+const TIMESTAMP_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/;
+const UNREADABLE = { unreadable: true };
 
-const horodate = ts => typeof ts === 'string' && HORODATAGE.test(ts) && Number.isFinite(Date.parse(ts));
-// Compteur absent ou invalide : null (« non fourni »), jamais 0, qui voudrait dire « aucun jeton »
-const compteur = v => (Number.isInteger(v) && v >= 0 ? v : null);
+const isTimestamp = ts => typeof ts === 'string' && TIMESTAMP_RE.test(ts) && Number.isFinite(Date.parse(ts));
+/**
+ * Parses a non-negative integer token counter; missing or invalid values return null ("not provided"), never 0.
+ * @param {*} v raw counter value
+ * @returns {number | null} parsed count, or null if absent or invalid
+ */
+const parseCounter = v => (Number.isInteger(v) && v >= 0 ? v : null);
 
-// Une ligne de transcript → { table, cle, valeur }, { illisible: true }, ou null si elle ne porte aucun compteur.
-// Clé : conversation, numéro et heure de l'étape. Le numéro seul ne suffit pas : Antigravity le réemploie parfois pour
-// une autre réponse, à une autre heure.
-export function etapeDeLaLigne(ligne, conversation) {
-  if (!LIGNE_UTILE.test(ligne)) return null;
-  let o;
+/**
+ * Parses one transcript line into `{ table, key, value }`, `{ unreadable: true }`, or null if it carries no counters.
+ * Key combines conversation, step index, and timestamp because Antigravity sometimes reuses an index at another time.
+ * @param {string} line raw JSONL transcript line
+ * @param {string} conversation conversation identifier
+ * @returns {{ table: string, key: string, value: Object } | { unreadable: true } | null} parsed step or marker
+ */
+export function stepFromLine(line, conversation) {
+  if (!USEFUL_LINE.test(line)) return null;
+  let obj;
   try {
-    o = JSON.parse(ligne);
-  } catch { // le message de JSON.parse cite la ligne : jamais affiché
-    return ILLISIBLE;
+    obj = JSON.parse(line);
+  } catch { // JSON.parse error message quotes the line: never printed
+    return UNREADABLE;
   }
-  const table = TABLES.get(o?.type);
+  const table = TABLES.get(obj?.type);
   if (!table) {
-    // Des jetons sur un autre type d'étape : format modifié ? Compté illisible plutôt que perdu en silence
-    return Object.values(CHAMPS).some(champ => compteur(o?.[champ]) !== null) ? ILLISIBLE : null;
+    // Tokens on another step type: format changed? Counted as unreadable rather than silently dropped
+    return Object.values(FIELDS).some(field => parseCounter(obj?.[field]) !== null) ? UNREADABLE : null;
   }
-  if (!Number.isInteger(o.step_index) || !horodate(o.created_at)) return ILLISIBLE;
+  if (!Number.isInteger(obj.step_index) || !isTimestamp(obj.created_at)) return UNREADABLE;
   return {
     table,
-    cle: `${conversation}:${o.step_index}:${o.created_at}`,
-    valeur: {
-      ts: o.created_at, conversation, modele: typeof o.model === 'string' && o.model ? o.model : null,
-      ...Object.fromEntries(Object.entries(CHAMPS).map(([nom, champ]) => [nom, compteur(o[champ])])), ...SANS_CHAMP,
+    key: `${conversation}:${obj.step_index}:${obj.created_at}`,
+    value: {
+      ts: obj.created_at, conversation, modele: typeof obj.model === 'string' && obj.model ? obj.model : null,
+      ...Object.fromEntries(Object.entries(FIELDS).map(([name, field]) => [name, parseCounter(obj[field])])),
+      ...NO_FIELD,
     },
   };
 }
 
-// Deux lectures de la même clé : la plus grande sortie gagne (une réponse réécrite grandit), à égalité la plus récente
-function plusLongue(precedente, valeur) {
-  const garde = (valeur.sortie ?? -1) >= (precedente.sortie ?? -1) ? valeur : precedente;
-  return precedente.ambigue || valeur.ambigue ? { ...garde, ambigue: true } : garde;
+/**
+ * Resolves two reads of the same key: larger output wins (a rewritten answer grows); on a tie, the newer read wins.
+ * @param {Object} previous earlier read entry
+ * @param {Object} value newer read entry
+ * @returns {Object} winning entry, preserving any `ambigue` flag
+ */
+function pickLonger(previous, value) {
+  const kept = (value.sortie ?? -1) >= (previous.sortie ?? -1) ? value : previous;
+  return previous.ambigue || value.ambigue ? { ...kept, ambigue: true } : kept;
 }
 
-// Même numéro, même seconde et compteurs différents dans un transcript : réponse réécrite ou deux réponses, rien ne le
-// dit. Une seule est comptée, marquée « ambigue » pour que chaque passage le signale.
-function ajouterLue(lues, cle, valeur) {
-  const precedente = lues.get(cle);
-  if (!precedente) {
-    lues.set(cle, valeur);
+/**
+ * Records a step inside a single transcript read. Same step index, same second, and different counters in one
+ * transcript may be a rewritten answer or two answers; only one is counted and flagged `ambigue` so every run warns.
+ * @param {Map} seen per-file step Map
+ * @param {string} key step key
+ * @param {Object} value parsed step counters
+ */
+function addRead(seen, key, value) {
+  const previous = seen.get(key);
+  if (!previous) {
+    seen.set(key, value);
     return;
   }
-  const { ambigue, ...compteurs } = precedente;
-  lues.set(cle, plusLongue({ ...compteurs, ambigue: ambigue || !memeObjet(compteurs, valeur) }, valeur));
+  const { ambigue, ...counters } = previous;
+  seen.set(key, pickLonger({ ...counters, ambigue: ambigue || !sameObject(counters, value) }, value));
 }
 
-// Transcripts présents sous ~/.gemini : [{ f, conversation }]. Une appli absente n'est pas une erreur.
-function lister(maison) {
-  const present = f => {
+/**
+ * Lists transcripts present under `~/.gemini`; a missing app is not an error.
+ * @param {string} home user home directory
+ * @returns {Array<{ f: string, conversation: string }>} discovered transcript files
+ */
+function listFiles(home) {
+  const isPresent = f => {
     try {
       return lstatSync(f).isFile();
-    } catch (e) { // autre erreur (droits…) : gardé, parcourir la signalera
+    } catch (e) { // other error (permissions...): kept, scanFiles will report it
       return e.code !== 'ENOENT' && e.code !== 'ENOTDIR';
     }
   };
-  return APPLIS.flatMap(appli => {
-    const dossier = join(maison, '.gemini', appli, 'brain');
+  return APPS.flatMap(app => {
+    const dir = join(home, '.gemini', app, 'brain');
     try {
-      return readdirSync(dossier, { withFileTypes: true })
+      return readdirSync(dir, { withFileTypes: true })
         .filter(e => !e.isSymbolicLink())
-        .map(e => ({ f: join(dossier, e.name, ...TRANSCRIPT), conversation: e.name }))
-        .filter(({ f }) => present(f));
+        .map(e => ({ f: join(dir, e.name, ...TRANSCRIPT), conversation: e.name }))
+        .filter(({ f }) => isPresent(f));
     } catch (e) {
       if (e.code !== 'ENOENT') {
-        console.error(`ATTENTION : dossier Antigravity illisible, ignoré : ${dossier} (${e.message})`);
+        console.error(`WARNING: unreadable Antigravity folder, skipped: ${dir} (${e.message})`);
       }
       return [];
     }
   });
 }
 
-// Lit un transcript et complète les Map reponses et compactages de l'archive. Le fichier est d'abord lu en entier à
-// part : relu sans changement, il redonne exactement ce qui est déjà archivé.
-async function lireFichier({ f, conversation }, tables) {
-  const lues = { reponses: new Map(), compactages: new Map() };
-  let lignes = 0;
-  let illisibles = 0;
-  for (const ligne of (await readFile(f, 'utf8')).split('\n')) {
-    const etape = etapeDeLaLigne(ligne, conversation);
-    if (!etape) continue;
-    lignes++;
-    if (etape.illisible) illisibles++;
-    else ajouterLue(lues[etape.table], etape.cle, etape.valeur);
+/**
+ * Reads one transcript in isolation and merges it into the archive's `reponses` and `compactages` Maps so re-reading
+ * an unchanged file yields the exact same archive entries.
+ * @param {{ f: string, conversation: string }} entry transcript file descriptor
+ * @param {{ reponses: Map, compactages: Map }} tables archive Maps updated in place
+ * @returns {Promise<{ lines: number, unreadable: number, modified: boolean }>} file read counts and change flag
+ */
+async function readFile({ f, conversation }, tables) {
+  const read = { reponses: new Map(), compactages: new Map() };
+  let lines = 0;
+  let unreadable = 0;
+  for (const line of (await readFsFile(f, 'utf8')).split('\n')) {
+    const step = stepFromLine(line, conversation);
+    if (!step) continue;
+    lines++;
+    if (step.unreadable) unreadable++;
+    else addRead(read[step.table], step.key, step.value);
   }
-  let modifiee = false;
-  for (const [table, etapes] of Object.entries(lues)) {
-    for (const [cle, valeur] of etapes) {
-      const archivee = tables[table].get(cle);
-      if (enregistrer(tables[table], cle, archivee ? plusLongue(archivee, valeur) : valeur)) modifiee = true;
+  let modified = false;
+  for (const [table, steps] of Object.entries(read)) {
+    for (const [key, value] of steps) {
+      const archived = tables[table].get(key);
+      if (recordEntry(tables[table], key, archived ? pickLonger(archived, value) : value)) modified = true;
     }
   }
-  return { lignes, illisibles, modifiee };
+  return { lines, unreadable, modified };
 }
 
-// Compteurs qu'aucune réponse ne porte : à présenter « non fourni », jamais 0. Déduits des réponses et non écrits en
-// dur : la liste reste vraie si Antigravity se met à en fournir un.
-const champsAbsents = reponses => COMPTEURS.filter(nom => reponses.every(r => r[nom] === null));
+/**
+ * Lists counters carried by no answer (shown as "not provided", never 0), derived dynamically from answers so the list
+ * stays accurate if Antigravity starts providing a field.
+ * @param {Object[]} responses archived Antigravity replies
+ * @returns {string[]} counter field names that are null on every reply
+ */
+const missingFields = responses => COUNTERS.filter(name => responses.every(r => r[name] === null));
 
-// Contrat d'une source (#130). costKind « equivalent » : coût au prix de l'API d'un usage compris dans un abonnement.
-export const antigravity = { id: 'antigravity', costKind: 'equivalent', champsAbsents, lister, lireFichier };
+/** Source contract (#130); `costKind: 'equivalent'` marks API-price cost of usage included in a subscription. */
+export const antigravity = { id: 'antigravity', costKind: 'equivalent', missingFields, listFiles, readFile };

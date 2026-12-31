@@ -15,7 +15,7 @@ exception : le message de limite atteinte de Claude Code, pour sa date). Aucune 
 Un sélecteur passe d'un outil à l'autre : même page, chiffres jamais additionnés. Le menu Réglages dit quels outils
 afficher, dans quel ordre, et lequel ouvrir en premier. En français ou en anglais, en sombre ou en clair.
 
-<sub>Toutes les captures montrent des **données simulées** (`demo/generer-demo.mjs`), pas un usage réel.</sub>
+<sub>Toutes les captures montrent des **données simulées** (`demo/generate-demo.mjs`), pas un usage réel.</sub>
 
 ## Démarrage rapide
 
@@ -117,7 +117,7 @@ sessions.
 ![Antigravity : les sessions les plus coûteuses, avec leur modèle, leurs réponses et leurs jetons][sessions]
 
 **Et aussi** : la taille du contexte, l'export CSV, les noms de dossiers masqués pour partager une capture, et des
-contrôles automatiques après chaque mise à jour (`CONTRÔLES : OK`). Pour Claude Code, le plafond Fable, celui des
+contrôles automatiques après chaque mise à jour (`CHECKS: OK`). Pour Claude Code, le plafond Fable, celui des
 fenêtres de 5 h, l'usage repéré hors de ce PC et les reconstructions du cache.
 
 ---
@@ -129,7 +129,7 @@ fenêtres de 5 h, l'usage repéré hors de ce PC et les reconstructions du cache
 
 | Commande | Rôle |
 |---|---|
-| `conso-tokens update` | Agrège les journaux puis exporte les 19 tables (27 avec `antigravity` allumée), `_tables.json`, `dashboard.html` autonome et `CONTRÔLES` (`--full` pour tout relire, `--antigravity` pour allumer cette source si aucun choix n'est enregistré) |
+| `conso-tokens update` | Agrège les journaux puis exporte les 19 tables (27 avec `antigravity` allumée), `_tables.json`, `dashboard.html` autonome et `CHECKS` (`--full` pour tout relire, `--antigravity` pour allumer cette source si aucun choix n'est enregistré) |
 | `conso-tokens serve` | Lance le serveur local sur `127.0.0.1:8421` (`--port <n>`, `--no-open`, `--update-timeout <secondes>`, `--demo`) |
 | `conso-tokens aggregate` | Lit les journaux → `donnees.json` (`--logs <dir>`, `--output <file>` — un autre chemin que `donnees.json` travaille en mémoire sans modifier les archives ni `donnees-antigravity.json`, `--quota-log <file>`, `--antigravity`, `--full`) |
 | `conso-tokens export` | Génère `export/*.json` et `dashboard.html` autonome depuis `donnees.json` + contrôles |
@@ -207,7 +207,7 @@ Une fois la mise à jour faite, double-cliquez à nouveau sur le raccourci dans 
 <summary><strong>Configuration</strong> — <code>config.local.json</code></summary>
 
 Tout est facultatif. Créez `config.local.json` dans `~/.conso-tokens/` (paquet npm et `/sonar tableau`) ou dans
-`plugin/dashboard/` (clone), avec seulement les clés utiles : [`config.exemple.json`](../../plugin/dashboard/config.exemple.json) en montre un exemple pour presque chacune.
+`plugin/dashboard/` (clone), avec seulement les clés utiles : [`config.example.json`](../../plugin/dashboard/config.example.json) en montre un exemple pour presque chacune.
 
 | Clé *(ancien nom accepté)* | Rôle |
 |---|---|
@@ -381,7 +381,7 @@ clé, toute réponse Fable compte, comme en Max. Après l'avoir modifiée, lance
   passages suivants et `archive-appels.json` n'est réécrite qu'en cas de changement. Passez `--full` (à `update` ou
   `aggregate`) pour forcer la relecture complète et la réécriture de l'archive.
 - **Tests & contrôle croisé** (dans un clone) : `npm test` lance les tests unitaires, serveur, libellés et contrôles
-  sur vos données. `node comparer-ccusage.mjs` compare vos jours à [ccusage](https://github.com/ryoppippi/ccusage) via
+  sur vos données. `node compare-ccusage.mjs` compare vos jours à [ccusage](https://github.com/ryoppippi/ccusage) via
   `npx` (réseau requis, lecture seule).
 
 </details>
@@ -420,7 +420,7 @@ un journal sonar simulé (~180 $ de plafond, ~120 $ pour Fable), des réponses F
 vers 90 % d'une semaine chargée et des conversations Antigravity simulées. Il garde le bouton **Actualiser** fonctionnel
 et supprime le dossier temporaire à l'arrêt.
 
-Pour générer et inspecter les fichiers simulés manuellement, lancez `demo/generer-demo.mjs` avec un dossier de votre
+Pour générer et inspecter les fichiers simulés manuellement, lancez `demo/generate-demo.mjs` avec un dossier de votre
 choix, puis pointez `CONSO_TOKENS_DIR` sur le dossier `.conso-tokens` qu'il contient (hors du dépôt, qui le refuse). `update` et `serve` prennent alors
 la config de la démo, qui allume `antigravity` et déclare le reset simulé (sans lui, les contrôles signalent un reset
 probable) :
@@ -429,7 +429,7 @@ probable) :
 # PowerShell, depuis plugin/dashboard/
 $avant = $env:USERPROFILE, $env:CONSO_TOKENS_DIR
 $demo = Join-Path $env:TEMP "conso-demo-$(Get-Random)"
-node demo/generer-demo.mjs $demo
+node demo/generate-demo.mjs $demo
 $env:USERPROFILE = $demo
 $env:CONSO_TOKENS_DIR = Join-Path $demo .conso-tokens
 node cli.mjs update
@@ -445,7 +445,7 @@ $env:USERPROFILE, $env:CONSO_TOKENS_DIR = $avant
 ```bash
 # macOS / Linux, depuis plugin/dashboard/
 demo="$(mktemp -d)"
-node demo/generer-demo.mjs "$demo"
+node demo/generate-demo.mjs "$demo"
 CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs update
 CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs serve
 ```
@@ -455,20 +455,20 @@ CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs serve
 <details>
 <summary><strong>Ajouter une langue</strong></summary>
 
-1. `page/dico.js` : ajouter une entrée dans `LANGUES` (exemple ci-dessous) et la clé correspondante dans chaque entrée
-   de `DICO`.
+1. `page/glossary.js` : ajouter une entrée dans `LANGUAGES` (exemple ci-dessous) et la clé correspondante dans chaque entrée
+   de `GLOSSARY`.
    ```js
    zh: {
-     nom: '中文', locale: 'zh-CN', decimal: '.', sep: ': ', monnaie: n => '$' + n, heureInfo: s => s,
-     heureUTC: (h, m) => `${h}:${m} UTC`, plagePhrase: (d, f) => (f ? `${d}–${f}` : d),
+     name: '中文', locale: 'zh-CN', decimal: '.', sep: ': ', currency: n => '$' + n, timeInfo: s => s,
+     utcTime: (h, m) => `${h}:${m} UTC`, rangePhrase: (start, end) => (end ? `${start}–${end}` : start),
      ordinal: d => d,
    }
    ```
-2. `page/libelles.js` : ajouter la même clé dans `PHRASES` (`types`, `tranches`, `causes`, `fils` et toutes les
+2. `page/labels.js` : ajouter la même clé dans `PHRASES` (`types`, `buckets`, `causes`, `threads` et toutes les
    fonctions de phrase).
 3. `page/index.html` : ajouter `<span lang="zh">…</span>` à côté de chaque `<span lang="en">…</span>`.
 4. `page/theme.css` : ajouter `.cc:not(.cc-lang-zh) [lang="zh"]` à la règle qui masque les autres langues.
-5. `../../test/dashboard/libelles.test.mjs` : ajouter le code dans la liste attendue puis lancer `npm test` (qui signale toute chaîne
+5. `../../test/dashboard/labels.test.mjs` : ajouter le code dans la liste attendue puis lancer `npm test` (qui signale toute chaîne
    manquante).
 
 </details>
@@ -484,7 +484,7 @@ CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs serve
   plafond Fable n'apparaît qu'une fois une limite hebdo Fable relevée.
 - L'usage hors PC est déduit de pourcentages entiers (fourchette si repéré ; pas de plafond si part locale < 10 % ou
   fourchette > 25 %).
-- Un reset de compteur non déclaré dans `resets` peut fausser le plafond de la fenêtre (`CONTRÔLES` signale les baisses
+- Un reset de compteur non déclaré dans `resets` peut fausser le plafond de la fenêtre (`CHECKS` signale les baisses
   confirmées de ≥ 3 pts sur les fenêtres hebdo et hebdo Fable comme « reset probable » ; un relevé sous 10 % ne mesure
   pas de plafond).
 - Claude Code efface par défaut les journaux après 30 jours
