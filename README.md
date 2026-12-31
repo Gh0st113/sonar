@@ -209,8 +209,8 @@ conversation is a normal message to the model; the panel then refreshes on its o
 <details>
 <summary>Which systems?</summary>
 
-Sonar is tested on Windows and macOS, and on Linux with Claude Code in the terminal. On Linux, the Antigravity plugin only
-has automated tests so far: [feedback welcome](https://github.com/Gh0st113/sonar/issues).
+Sonar is tested on Windows and macOS, and on Linux in the terminal, with Claude Code and Antigravity's CLI. The Antigravity
+desktop app has not been tested on Linux yet: [feedback welcome](https://github.com/Gh0st113/sonar/issues).
 
 With Claude Code in the terminal, the bars are replaced by text.
 </details>

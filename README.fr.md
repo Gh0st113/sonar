@@ -212,8 +212,8 @@ ensuite tout seul, sans passer par le modèle.
 <details>
 <summary>Sur quels systèmes ?</summary>
 
-Sonar est essayé sous Windows et macOS, et sous Linux avec Claude Code dans le terminal. Sous Linux, le plugin Antigravity
-n'a pour l'instant que des tests automatiques : [retours bienvenus](https://github.com/Gh0st113/sonar/issues).
+Sonar est essayé sous Windows et macOS, et sous Linux dans le terminal, avec Claude Code et le CLI d'Antigravity. L'appli de
+bureau Antigravity n'a pas encore été essayée sous Linux : [retours bienvenus](https://github.com/Gh0st113/sonar/issues).
 
 Avec Claude Code dans le terminal, les barres sont remplacées par du texte.
 </details>
