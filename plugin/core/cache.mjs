@@ -31,6 +31,13 @@ export function cacheState(last, ttlMs, now, currentModel) {
 }
 
 /**
+ * Cache lifetime an answer says it wrote (the API's `ephemeral_*` counts). One that wrote both is told as 1 h.
+ * @param {{ ephemeral_5m_input_tokens?: number, ephemeral_1h_input_tokens?: number } | undefined} counts tokens written, by lifetime
+ * @returns {'5m' | '1h' | undefined} written lifetime, undefined when nothing was written or the counts are missing
+ */
+export const writtenTtl = (counts) => (counts?.ephemeral_1h_input_tokens > 0 ? '1h' : counts?.ephemeral_5m_input_tokens > 0 ? '5m' : undefined);
+
+/**
  * Cache lifetime inferred from two successive requests of the same model: a read more than 6 min apart
  * proves 1 h; a full rewrite between 6 and 60 min points to 5 min.
  * @param {{ at: number, read?: number, written?: number, model?: string, approx?: boolean } | undefined} before earlier request

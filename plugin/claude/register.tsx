@@ -12,7 +12,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Hook, Register, SessionRateLimit, StreamHook, Timer } from 'claude-code'
 
 import type { SonarRepo, SonarUsage, SonarResponse } from './types'
-import { inferTtl } from '../core/cache.mjs'
+import { inferTtl, writtenTtl } from '../core/cache.mjs'
 import { hostLanguage, parseCommand, systemLocale } from '../core/config.mjs'
 import { parseGitStatus, repoNameOf } from '../core/git.mjs'
 import { LOG_WINDOWS, needsHome, archivePathOf, resolveLogPath, readingKey, takeReading } from '../core/quota-log.mjs'
@@ -333,11 +333,15 @@ async function* onTurnStep($: Parameters<TurnHook>[0], e: Parameters<TurnHook>[1
         fresh: r.usage.input_tokens,
         model: r.usage.model,
       }
-      // Only the 1st request of a turn follows a real silence: it is the one that tells about the lifetime.
-      if (e.index === 0 && start !== undefined && !(await isTtlForced($))) {
-        const inferred = inferTtl(before ?? undefined, after)
-        if (inferred) await update($, ttl, () => inferred)
+      // The lifetime this answer wrote, whichever request of the turn it is: a drop from 1 h to 5 min shows at once.
+      let lifetime = writtenTtl(r.usage)
+      // Otherwise deduced (engine without these counts): only the 1st request of a turn follows a real silence. An
+      // answer that wrote nothing has no counts either, and may read what an earlier one wrote for longer: it only
+      // fills a lifetime still unknown.
+      if (!lifetime && e.index === 0 && start !== undefined && (after.written > 0 || !(await read($, ttl)))) {
+        lifetime = inferTtl(before ?? undefined, after)
       }
+      if (lifetime && !(await isTtlForced($))) await update($, ttl, () => lifetime)
       await update($, cache, () => after)
       await update($, model, () => r.usage!.model)
     }

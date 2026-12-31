@@ -31,7 +31,7 @@ declare module 'claude-code' {
       repo: SonarRepo | null
       /** current model according to the last model change */
       model: string | null
-      /** cache lifetime, deduced or forced */
+      /** cache lifetime: written by the last answer that says it, told on a model switch, deduced or forced */
       ttl: '5m' | '1h' | null
       /** banner chosen by /sonar; null: the plugin option decides */
       banner: boolean | null

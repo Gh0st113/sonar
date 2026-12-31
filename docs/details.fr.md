@@ -83,9 +83,12 @@ Systèmes : Windows (appli et terminal) et Linux (terminal, essayé sous Ubuntu)
 
 Le mod n'affiche le contexte nulle part : Claude Code le montre déjà.
 
-Durée de vie du cache : déduite des réponses (une lecture du cache après plus de 6 minutes prouve 1 h ; une réécriture complète
-indique 5 min), donnée par le moteur lors d'un changement de modèle, ou forcée par `/sonar ttl 5m` ou `1h`. Tant qu'elle est inconnue,
-le cache est affiché chaud pendant 5 minutes (« au moins jusqu'à »), incertain jusqu'à une heure, puis froid.
+Durée de vie du cache : lue dans chaque réponse du fil principal qui écrit dans le cache (5 min ou 1 h). Elle est donc en général
+connue dès la première, et un changement est suivi aussitôt (Claude Code peut passer à 5 min une fois la limite du forfait dépassée).
+Une réponse qui n'écrit rien garde la dernière durée connue. Le moteur la donne aussi lors d'un changement de modèle, et
+`/sonar ttl 5m` ou `1h` la force. Quand le moteur ne la donne pas, elle est déduite (une lecture du cache après plus de 6 minutes
+prouve 1 h ; une réécriture complète indique 5 min). Tant qu'elle est inconnue, le cache est affiché chaud pendant 5 minutes
+(« au moins jusqu'à »), incertain jusqu'à une heure, puis froid.
 
 Session déjà commencée (reprise, appli relancée) : le mod n'a encore vu passer aucune réponse. Au chargement, il lit donc
 la dernière réponse du fil principal dans le journal local que Claude Code tient pour chaque session
