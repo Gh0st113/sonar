@@ -167,7 +167,10 @@ Good to know on the Claude Desktop screen:
   default, written under each field. Saving the screen does not change them.
 - **To put a number back to its default, type the default**: clearing one you had set keeps the old number.
 - **Clearing "Protected branches" after setting it disables the list**, instead of bringing back `main,master`: type them again.
-- **`/sonar banner` and `/sonar banner off` win over the "Banner" box**, and are kept across sessions.
+- **Set both numbers of a pair**: the orange one must not be above the red one, nor either outside 0 to 100, otherwise both go
+  back to their defaults. "Limit warning" at 95 alone, with the alert still at 90, gives 70 and 90.
+- **What you did in a session wins over the "Banner" box**: `/sonar banner`, `/sonar banner off` and the banner's cross are
+  kept across sessions. After that, use the commands.
 
 An invalid value falls back to its default (for `segments`, unknown tokens are ignored as long as at least one valid
 segment remains); `contextWarn`, `contextAlert` and the `context` segment of earlier versions are ignored, and so is the old

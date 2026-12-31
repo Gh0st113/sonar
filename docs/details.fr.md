@@ -170,7 +170,10 @@ Bon à savoir sur l'écran de Claude Desktop :
   prend la valeur par défaut, écrite sous chaque champ. Enregistrer l'écran n'y change rien.
 - **Pour remettre un nombre à sa valeur par défaut, tapez-la** : vider un nombre déjà réglé garde l'ancien.
 - **Vider « Protected branches » après l'avoir réglé désactive la liste**, au lieu de remettre `main,master` : retapez-les.
-- **`/sonar bandeau` et `/sonar bandeau off` passent avant la case « Banner »**, et sont gardés d'une session à l'autre.
+- **Réglez les deux nombres d'une paire** : l'orange ne doit pas dépasser le rouge, et les deux restent entre 0 et 100, sinon
+  les deux reviennent à leur valeur par défaut. « Limit warning » à 95 seul, avec l'alerte restée à 90, donne 70 et 90.
+- **Ce que vous avez fait dans une session passe avant la case « Banner »** : `/sonar bandeau`, `/sonar bandeau off` et la
+  croix du bandeau sont gardés d'une session à l'autre. Ensuite, utilisez les commandes.
 
 Une valeur invalide revient à sa valeur par défaut (pour `segments`, les jetons inconnus sont ignorés tant qu'il reste
 au moins un segment valide) ; `contextWarn`, `contextAlert` et le segment `context` des versions précédentes sont ignorés,

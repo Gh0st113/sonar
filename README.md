@@ -216,7 +216,7 @@ Language, clock, colour thresholds, items shown, protected branches, usage limit
 - **Claude Code in a terminal**: type `/plugin configure sonar@sonar-mods`.
 - **Antigravity**: **Settings** button of the Sonar panel.
 
-Each option is described in [docs/details.md](docs/details.md#options).
+More on the options [in Claude](docs/details.md#options) and [in Antigravity](docs/details.md#antigravity-plugin).
 
 ## FAQ
 

@@ -218,7 +218,7 @@ Langue, horloge, seuils des couleurs, éléments affichés, branches protégées
 - **Claude Code dans un terminal** : tapez `/plugin configure sonar@sonar-mods`.
 - **Antigravity** : bouton **Réglages** du panneau Sonar.
 
-Le détail de chaque option est dans [docs/details.fr.md](docs/details.fr.md#options).
+En savoir plus sur les options [dans Claude](docs/details.fr.md#options) et [dans Antigravity](docs/details.fr.md#plugin-antigravity).
 
 ## Questions fréquentes
 
