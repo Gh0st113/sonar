@@ -113,7 +113,21 @@ test('/sonar refresh: says so when the measurement failed, and only then', async
       saveState({ usage: { groups: [{ id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: 30 }] }], fetchedAt: Date.now() - H } }, dir, USAGE_FILE);
       assert.equal(await refresh(), 'Limits not refreshed: agy CLI not found.');
       saveUserConfig({ language: 'fr' }, dir);
-      assert.equal(await refresh(), 'Quotas non actualisés : agy CLI not found.');
+      assert.equal(await refresh(), 'Quotas non actualisés : commande agy introuvable.');
+      // Switching language while the error is still in backoff translates the error immediately without re-running agy.
+      assert.equal((await callTool('sonar_snapshot', {}, { dataDir: dir, homeDir: dir, skipUsageFetch: true })).structuredContent.usage.error, 'commande agy introuvable');
+      saveUserConfig({ language: 'en' }, dir);
+      assert.equal((await callTool('sonar_snapshot', {}, { dataDir: dir, homeDir: dir, skipUsageFetch: true })).structuredContent.usage.error, 'agy CLI not found');
+      saveUserConfig({ language: 'fr' }, dir);
+      // Other canonical agy usage errors also localize in French.
+      for (const [raw, expected] of [
+        ['agy usage timed out', 'délai dépassé pour agy usage'],
+        ['agy usage failed (unreadable answer)', "échec d'agy usage (réponse illisible)"],
+        ['agy not started: SONAR_AGY_BIN must name agy.exe, not a .cmd or .bat file', 'agy non lancé : SONAR_AGY_BIN doit désigner agy.exe, pas un fichier .cmd ni .bat'],
+      ]) {
+        saveState({ lastUsageError: raw, failedAt: Date.now() }, dir, USAGE_FILE);
+        assert.equal((await callTool('sonar_snapshot', {}, { dataDir: dir, homeDir: dir, skipUsageFetch: true })).structuredContent.usage.error, expected);
+      }
       // Then `agy` answers (Node running a file called `usage`), while another process holds the lock: the old error
       // cannot be erased, but this measurement went well.
       const measured = (pct) => fs.writeFileSync(path.join(dir, 'usage'), `console.log(${JSON.stringify(JSON.stringify({ data: { groups: [{ name: 'Gemini Models', buckets: [bucket('gemini-5h', pct, Date.now() + H)] }] } }))})`);
@@ -155,5 +169,16 @@ test('applyCommand: strips /sonar, /sonar:sonar and :sonar prefixes (agy CLI)', 
     const r3 = applyCommand('/sonar:sonar banner', dir, dir);
     assert.equal(r3.message, 'Banner turned on in the CLI status line.');
     assert.equal(loadUserConfig(dir).banner, true);
+
+    // Help wording uses the unified CLI status line name in both languages.
+    const helpEn = applyCommand('unknown-cmd', dir, dir).message;
+    assert.match(helpEn, /in the CLI status line/);
+    assert.match(helpEn, /show the CLI status line/);
+    assert.doesNotMatch(helpEn, /CLI statusLine/);
+    saveUserConfig({ language: 'fr' }, dir);
+    const helpFr = applyCommand('unknown-cmd', dir, dir).message;
+    assert.match(helpFr, /dans la ligne d'état du CLI/);
+    assert.match(helpFr, /affiche la ligne d'état du CLI/);
+    assert.doesNotMatch(helpFr, /statusLine CLI|barre d'état/);
   });
 });

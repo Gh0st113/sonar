@@ -9,3 +9,14 @@ test('/sonar ttl alone: the duration and its origin, in French and English', () 
   assert.match(textsFor('fr').ttlState('1h', true), / \/sonar ttl 5m \| 1h \| auto pour la changer\.$/);
   assert.match(textsFor('en').ttlState('1h', true), / \/sonar ttl 5m \| 1h \| auto to change it\.$/);
 });
+
+test('state line: never says forced without a lifetime, and reports hidden state', () => {
+  assert.equal(textsFor('fr').state(false, undefined, true), 'Sonar : pied, durée du cache inconnue.');
+  assert.equal(textsFor('en').state(false, undefined, true), 'Sonar: footer, cache lifetime unknown.');
+  assert.equal(textsFor('fr').state(true, '1h', true), 'Sonar : pied + bandeau, durée du cache 1h (forcée).');
+  assert.equal(textsFor('en').state(true, '1h', true), 'Sonar: footer + banner, cache lifetime 1h (forced).');
+  assert.equal(textsFor('fr').state(true, '1h', true, true), 'Sonar : masqué, durée du cache 1h (forcée).');
+  assert.equal(textsFor('en').state(true, '1h', true, true), 'Sonar: hidden, cache lifetime 1h (forced).');
+  assert.equal(textsFor('fr').state(false, undefined, true, true), 'Sonar : masqué, durée du cache inconnue.');
+  assert.equal(textsFor('en').state(false, undefined, true, true), 'Sonar: hidden, cache lifetime unknown.');
+});

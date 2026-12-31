@@ -750,6 +750,41 @@ test('/sonar ttl alone: states the current lifetime and its origin, changing not
   expect(await runSonar($, 'ttl')).toBe(`Durée du cache : 5m (détectée)${rest}`)
 })
 
+test('status line and panel notes: never say forced for a detected or unknown lifetime, and report hidden state', FR, async ($, on) => {
+  mockEngine(on, { ownStore: true, pane: true })
+  const store = visibleStore(on)
+  on('classic.PostModelSwitch', () => ({}) as never)
+  await startSession($)
+  const paneNote = async () => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const line = (await ui.find({ type: 'Text', text: /^Sonar :/ }))?.text
+    await ui.unmount()
+    return line
+  }
+  // Another session forces 1h before this session knows its lifetime: never "inconnue (forcée)".
+  store.ttl = '1h'
+  expect(await state($)).toBe('Sonar : pied, durée du cache inconnue.')
+  expect(await paneNote()).toBe('Sonar : pied, durée du cache inconnue.')
+  // Detected 5m in this session, then another session forces 1h: stays 5m without "(forcée)".
+  delete store.ttl
+  await switchModel($, '5m')
+  store.ttl = '1h'
+  expect(await state($)).toBe('Sonar : pied, durée du cache 5m.')
+  expect(await paneNote()).toBe('Sonar : pied, durée du cache 5m.')
+  // Forcing 1h in this session marks it forced; another session resetting to auto clears "(forcée)".
+  await runSonar($, 'ttl 1h')
+  expect(await state($)).toBe('Sonar : pied, durée du cache 1h (forcée).')
+  delete store.ttl
+  expect(await state($)).toBe('Sonar : pied, durée du cache 1h.')
+  // Hiding Sonar reports "masqué" even when banner is on, and showing restores "pied + bandeau".
+  await runSonar($, 'bandeau')
+  await runSonar($, 'masquer')
+  expect(await state($)).toBe('Sonar : masqué, durée du cache 1h.')
+  expect(await paneNote()).toBe('Sonar : masqué, durée du cache 1h.')
+  await runSonar($, 'afficher')
+  expect(await state($)).toBe('Sonar : pied + bandeau, durée du cache 1h.')
+})
+
 test('/sonar ttl alone, in English', { options: { language: 'en' } }, async ($, on) => {
   mockEngine(on)
   await startSession($)

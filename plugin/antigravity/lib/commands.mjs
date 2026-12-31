@@ -34,9 +34,9 @@ const AGY_HELP = {
   fr: [
     '/sonar — ouvre ou actualise le panneau Sonar',
     '/sonar tableau — met à jour et ouvre le tableau de bord complet dans le navigateur',
-    '/sonar bandeau | bandeau off — active ou retire le bandeau dans la statusLine CLI',
+    "/sonar bandeau | bandeau off — active ou retire le bandeau dans la ligne d'état du CLI",
     '/sonar ttl | ttl 5m | 1h | auto — dit ou règle la durée de vie du cache (auto : déduite des réponses, sauf pour Gemini)',
-    '/sonar masquer | afficher — masque ou affiche la statusLine CLI',
+    "/sonar masquer | afficher — masque ou affiche la ligne d'état du CLI",
     '/sonar lang auto|en|fr · /sonar clock auto|24h|12h',
     '/sonar journal on|off · /sonar actualiser',
     'Autres réglages (seuils, segments, branches) : bouton Réglages du panneau Sonar.',
@@ -44,9 +44,9 @@ const AGY_HELP = {
   en: [
     '/sonar — open or refresh the Sonar panel',
     '/sonar dashboard — update and open the full usage dashboard in your browser',
-    '/sonar banner | banner off — toggle the pace-gauge banner in CLI statusLine',
+    '/sonar banner | banner off — toggle the pace-gauge banner in the CLI status line',
     '/sonar ttl | ttl 5m | 1h | auto — say or set the prompt cache lifetime (auto: inferred from responses, except for Gemini)',
-    '/sonar hide | show — hide or show CLI statusLine',
+    '/sonar hide | show — hide or show the CLI status line',
     '/sonar lang auto|en|fr · /sonar clock auto|24h|12h',
     '/sonar log on|off · /sonar refresh',
     'Other options (thresholds, segments, branches): Settings button in the Sonar panel.',

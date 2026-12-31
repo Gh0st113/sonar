@@ -40,18 +40,44 @@ const REUSED_TEXT = { en: (n) => `already reused after ${n} min`, fr: (n) => `d�
 /** In place of the texts.mjs texts that name Claude's footer: here the banner is in the CLI status line. */
 const AGY_TEXT = {
   en: {
-    state: (banner, ttl, forced) => `CLI banner ${banner ? 'on' : 'off'}, cache lifetime ${ttl ?? 'unknown'}${forced ? ' (forced)' : ''}.`,
+    state: (banner, ttl, forced, hidden = false) => `${hidden ? 'CLI status line hidden' : `CLI banner ${banner ? 'on' : 'off'}`}, cache lifetime ${ttl ?? 'unknown'}${ttl && forced ? ' (forced)' : ''}.`,
     bannerAdded: 'Banner turned on in the CLI status line.',
     bannerRemoved: 'Banner removed from the CLI status line.',
     ttlGemini: (reused) => `Cache lifetime: not fixed for Gemini${reused && ` (${reused})`}. /sonar ttl 5m | 1h to force it.`,
   },
   fr: {
-    state: (banner, ttl, forced) => `Bandeau du CLI ${banner ? 'activé' : 'désactivé'}, durée du cache ${ttl ?? 'inconnue'}${forced ? ' (forcée)' : ''}.`,
-    bannerAdded: "Bandeau activé dans la barre d'état du CLI.",
-    bannerRemoved: "Bandeau retiré de la barre d'état du CLI.",
+    state: (banner, ttl, forced, hidden = false) => `${hidden ? "Ligne d'état du CLI masquée" : `Bandeau du CLI ${banner ? 'activé' : 'désactivé'}`}, durée du cache ${ttl ?? 'inconnue'}${ttl && forced ? ' (forcée)' : ''}.`,
+    bannerAdded: "Bandeau activé dans la ligne d'état du CLI.",
+    bannerRemoved: "Bandeau retiré de la ligne d'état du CLI.",
     ttlGemini: (reused) => `Durée du cache : pas de durée fixe pour Gemini${reused && ` (${reused})`}. /sonar ttl 5m | 1h pour la forcer.`,
   },
 };
+/** Canonical `agy usage` errors mapped to French (English stays as emitted by usage.mjs). */
+const USAGE_ERROR_FR = {
+  'agy not started: SONAR_AGY_BIN must name agy.exe, not a .cmd or .bat file':
+    'agy non lancé : SONAR_AGY_BIN doit désigner agy.exe, pas un fichier .cmd ni .bat',
+  'agy CLI not found': 'commande agy introuvable',
+  'agy usage timed out': 'délai dépassé pour agy usage',
+  'agy usage failed (unreadable answer)': "échec d'agy usage (réponse illisible)",
+};
+
+/**
+ * Localizes a canonical `agy usage` error and drops legacy or unsafe strings (such as local paths).
+ * @param {string | undefined} raw raw usage error string from `usage.mjs` or `usage-cache.json`
+ * @param {string} [lang] display language ('fr' or 'en')
+ * @returns {string | undefined} localized safe error text, or undefined when absent
+ */
+export function formatUsageError(raw, lang = 'en') {
+  if (!raw || typeof raw !== 'string') return undefined;
+  const fr = lang === 'fr';
+  if (Object.hasOwn(USAGE_ERROR_FR, raw)) return fr ? USAGE_ERROR_FR[raw] : raw;
+  const match = /^agy usage failed \(([A-Za-z0-9_.-]+)\)$/.exec(raw);
+  if (match) {
+    const code = match[1];
+    return fr ? `échec d'agy usage (${code.toLowerCase() === 'error' ? 'erreur' : code})` : `agy usage failed (${code})`;
+  }
+  return fr ? "échec d'agy usage" : 'agy usage failed';
+}
 /**
  * Texts for a language: the core texts plus the Antigravity-specific ones (AGY_TEXT).
  * @param {string} lang 'en' or 'fr'
@@ -140,7 +166,7 @@ export function buildSonarView(input, now, rawConfig = {}, locale = '') {
     : undefined;
 
   const summaryText = toText(allGauges, '\n') || txt.empty;
-  const stateLine = txt.state(bannerOn, ttlKey, Boolean(input?.ttlForced));
+  const stateLine = txt.state(bannerOn, ttlKey, Boolean(input?.ttlForced), hidden);
 
   return {
     cfg,

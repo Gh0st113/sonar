@@ -7,7 +7,7 @@ import {
   H, D, T0, iso, withTempDir, callTool, quota, agyAnswer, bucket, useFakeHome,
 } from './antigravity-helpers.mjs';
 import { persistQuotaReadings, readQuotaLogHistory } from '../../plugin/antigravity/lib/quota-log.mjs';
-import { USAGE_FILE, loadState, saveState } from '../../plugin/antigravity/lib/store.mjs';
+import { USAGE_FILE, loadState, saveState, saveUserConfig } from '../../plugin/antigravity/lib/store.mjs';
 import {
   fetchAgyUsage, measureInBackground, parseAgyUsage, parseStatusLineQuota, settleUsage,
 } from '../../plugin/antigravity/lib/usage.mjs';
@@ -338,7 +338,13 @@ test('SONAR_AGY_BIN naming a .cmd or .bat file: the error says what to change', 
         assert.equal(await failing(1), 'agy usage failed (1)');
         // The real thing, on the only system where Node refuses these files.
         if (process.platform !== 'win32') continue;
+        saveUserConfig({ language: 'en' }, dir);
         assert.equal((await callTool('sonar_open', { forceRefresh: true }, { dataDir: dir, homeDir: dir })).structuredContent.usage.error, clear);
+        saveUserConfig({ language: 'fr' }, dir);
+        assert.equal(
+          (await callTool('sonar_open', { forceRefresh: true }, { dataDir: dir, homeDir: dir })).structuredContent.usage.error,
+          'agy non lancé : SONAR_AGY_BIN doit désigner agy.exe, pas un fichier .cmd ni .bat',
+        );
       }
     } finally {
       if (back === undefined) delete process.env.SONAR_AGY_BIN;

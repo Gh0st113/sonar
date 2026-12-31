@@ -227,12 +227,24 @@ function startTimer($: EngineInterface) {
 // ——— /sonar notes ———
 
 /**
+ * Current session cache lifetime and whether it matches the kept forced value in the store.
+ * @param $ engine interface
+ * @returns the lifetime and whether it is forced
+ */
+async function currentTtl($: EngineInterface) {
+  const value = (await read($, ttl)) ?? undefined
+  const forced = value !== undefined && value === (await orUndefined(() => $.store.get('ttl')))
+  return { value, forced }
+}
+
+/**
  * Under the detail (panel or /sonar answer): banner or not, cache lifetime, readings file.
  * @param $ engine interface
  * @returns the notes text
  */
 async function notes($: EngineInterface) {
-  const state = txt.state(await isBannerOn($), (await read($, ttl)) ?? undefined, await isTtlForced($))
+  const t = await currentTtl($)
+  const state = txt.state(await isBannerOn($), t.value, t.forced, await read($, hidden))
   return cfg.log === null ? state : `${state}\n${txt.log(await resolveLog($).catch(() => undefined))}`
 }
 
@@ -361,7 +373,10 @@ async function onCommandRun($: Parameters<RunHook>[0], e: Parameters<RunHook>[1]
     return { text: c.banner ? txt.bannerAdded : txt.bannerRemoved }
   }
   // Forced only if it is the kept lifetime: another session may have kept one since.
-  if (c.showTtl) return { text: await read($, ttl).then(async t => txt.ttlState(t ?? undefined, t === (await orUndefined(() => $.store.get('ttl'))))) }
+  if (c.showTtl) {
+    const t = await currentTtl($)
+    return { text: txt.ttlState(t.value, t.forced) }
+  }
   if (c.ttl) {
     try {
       if (c.ttl === 'auto') {
