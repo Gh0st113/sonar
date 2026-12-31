@@ -786,6 +786,16 @@ test('cache lifetime: what an answer wrote neither replaces a forced lifetime no
   expect(await state($)).toBe('Sonar : pied, durée du cache 1h.')
 })
 
+test('cache lifetime: a store that cannot be read stops neither the lifetime nor the cache', FR, async ($, on) => {
+  mockEngine(on, { ownStore: true })
+  on('store.get' as never, (() => { throw new Error('unreadable') }) as never)
+  mockWrites(on, [{ h1: 96, read: 0 }])
+  await startSession($)
+  await runTurn($, 't1')
+  expect(await state($)).toBe('Sonar : pied, durée du cache 1h.')
+  expect(await footer($, 'desktop')).toBe('🔥 1,23 $')
+})
+
 test('cache lifetime: one forced in another session is taken up at the next answer, model switch or /clear, and dropped on auto', FR, async ($, on) => {
   mockEngine(on, { ownStore: true })
   const store = visibleStore(on)

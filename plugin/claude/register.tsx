@@ -30,7 +30,8 @@ import { block, currentFooter, currentGauges, drawBanner, isBannerOn, phrase, se
 // ——— State ———
 // Two memories: atoms hold for the session (a write redraws what reads them); $.store keeps between sessions the keys
 // 'bandeau' and 'ttl' (/sonar choices) and 'releve' (KEPT_KEY). The atom and the store key of the same choice
-// (bannerChoice and 'bandeau', ttl): the atom is the current value, the store the choice to resume next session.
+// (bannerChoice and 'bandeau', ttl): the atom is the current value, the store the choice to resume next session (for
+// ttl, also in the sessions already open: forcedTtl).
 // The loader scan does not follow imports: each file that reads or writes an atom declares it with the same plugin
 // and key (state is shared by plugin + key); draw.tsx and session-cache.ts have theirs.
 const usage = atom({ plugin: 'sonar', key: 'usage' } as const, null as SonarUsage | null)

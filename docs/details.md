@@ -85,9 +85,9 @@ The mod shows context nowhere: Claude Code already does.
 Cache lifetime: read from each response of the main thread that writes to the cache (5 min or 1 h), so it is usually known from
 the first one, and a change is followed at once (Claude Code can drop to 5 min once a plan's limit is passed). A response that
 writes nothing keeps the last known lifetime. It is also told by the engine on a model switch, and `/sonar ttl 5m` or `1h`
-forces it for every session; one already open takes it up at its next response. When the engine does not give it, it is inferred
-(a cache read after more than 6 minutes proves 1 h; a full rewrite points to 5 min). Until it is known, the cache is shown warm
-for 5 minutes ("at least until"), uncertain up to an hour, then cold.
+forces it for every session, until `auto` in any of them; one already open takes it up at its next response. When the engine does
+not give it, it is inferred (a cache read after more than 6 minutes proves 1 h; a full rewrite points to 5 min). Until it is
+known, the cache is shown warm for 5 minutes ("at least until"), uncertain up to an hour, then cold.
 
 A session already under way (resumed, app restarted): the mod has not seen any response yet. So on load it reads the
 main thread's last response from the local transcript Claude Code keeps for each session
