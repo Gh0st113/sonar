@@ -8,8 +8,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { DATA_DIR, TIMEZONE } from './lib/config.mjs';
+import { isMainScript } from './lib/files.mjs';
 import { parisDay } from './lib/time.mjs';
 import { mismatchedTimeZone } from './export.mjs';
 
@@ -48,7 +48,7 @@ export function compareDays(byDay, daily, cutoffDay) {
   return { compared, mismatches };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMainScript(import.meta.url)) {
   const d = JSON.parse(readFileSync(join(DATA_DIR, 'donnees.json'), 'utf8'));
   const previousTz = mismatchedTimeZone(d, TIMEZONE);
   if (previousTz !== null) {

@@ -2,7 +2,7 @@
 // sessions, observed caps, projections and reset segments.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregate, indexByTime, sliceBetween, sumBetween } from '../../../plugin/dashboard/lib/aggregates.mjs';
+import { aggregate, indexByTime, sumBetween } from '../../../plugin/dashboard/lib/aggregates.mjs';
 import { analyzeFable } from '../../../plugin/dashboard/lib/weekly.mjs';
 import { makeProjectName, CLAUDE_DESKTOP_SCRATCH_NAME } from '../../../plugin/dashboard/lib/settings.mjs';
 import { DEFAULT_CYCLE } from '../../../plugin/dashboard/lib/week.mjs';
@@ -548,38 +548,15 @@ test('retroactive projectName (#69): cleProjet wins, idempotent fallback on lega
   assert.equal(r2.sessions.find(s => s.id === 's-recent').projet, 'Documents-secret');
 });
 
-test('sliceBetween: same replies in same order as full scan (inclusive or exclusive end)', () => {
-  const ts = ['2026-01-01T00:00:00.000Z', '2026-01-01T01:00:00.000Z', '2026-01-01T01:00:00.000Z',
-    '2026-01-01T02:00:00.000Z', '2026-01-01T03:00:00.000Z'];
-  const list = ts.map((t, i) => ({ ts: t, cout: i + 0.1 }));
-  const times = ts.map(Date.parse);
-  const filter = (start, end, endInclusive) =>
-    list.filter((_, i) => times[i] >= start && (endInclusive ? times[i] <= end : times[i] < end));
-  const index = indexByTime(list);
-  assert.equal(index.sorted, true);
-  const bounds = [-Infinity, times[0] - 1, ...times, times[4] + 1, Infinity, NaN, undefined, null,
-    new Date(times[1]), new Date('invalid'), ts[1]];
-  for (const start of bounds) {
-    for (const end of bounds) {
-      for (const endInclusive of [true, false]) {
-        assert.deepEqual(sliceBetween(index, start, end, endInclusive), filter(start, end, endInclusive));
-      }
-    }
-  }
-});
-
-test('sliceBetween: text order != numeric order (offset) or invalid date -> full scan', () => {
+test('indexByTime: text order != numeric order (offset, missing ms) or invalid date -> unsorted', () => {
   // '+02:00' sorts lexicographically after 'Z' even though it is 2h earlier: binary search would be wrong
-  const offset = indexByTime([{ ts: '2026-01-01T01:00:00.000Z' }, { ts: '2026-01-01T02:00:00.000+02:00' }]);
-  assert.equal(offset.sorted, false);
-  assert.deepEqual(sliceBetween(offset, Date.parse('2026-01-01T00:00:00Z'), Date.parse('2026-01-01T00:30:00Z'), true),
-    [{ ts: '2026-01-01T02:00:00.000+02:00' }]);
+  assert.equal(
+    indexByTime([{ ts: '2026-01-01T01:00:00.000Z' }, { ts: '2026-01-01T02:00:00.000+02:00' }]).sorted,
+    false,
+  );
   // Without milliseconds, 'Z' (90) sorts after '.' (46): 00:00:00Z comes after 00:00:00.500Z
   assert.equal(indexByTime([{ ts: '2026-01-01T00:00:00.500Z' }, { ts: '2026-01-01T00:00:00Z' }]).sorted, false);
-  assert.deepEqual(sliceBetween(indexByTime([]), -Infinity, Infinity, true), []);
-  const invalid = indexByTime([{ ts: 'invalid' }, { ts: '2026-01-01T01:00:00.000Z' }]);
-  assert.equal(invalid.sorted, false);
-  assert.deepEqual(sliceBetween(invalid, -Infinity, Infinity, true), [{ ts: '2026-01-01T01:00:00.000Z' }]);
+  assert.equal(indexByTime([{ ts: 'invalid' }, { ts: '2026-01-01T01:00:00.000Z' }]).sorted, false);
 });
 
 test('sort by instant: +01:00 / +02:00 offsets interleaved with Z and tied instants', () => {
@@ -646,7 +623,7 @@ test('configurable timeZone (#98): calendar days and <synthetic> banners in Amer
   assert.equal(plFable.cout, 1);
 });
 
-test('sumBetween (#99): matches sliceBetween on all bounds, unsorted and no drift after large prefix', () => {
+test('sumBetween (#99): matches full scan on all bounds, unsorted and no drift after large prefix', () => {
   const ts = [
     '2026-01-01T00:00:00.000Z', '2026-01-01T01:00:00.000Z', '2026-01-01T01:00:00.000Z',
     '2026-01-01T02:00:00.000Z', '2026-01-01T03:00:00.000Z',
@@ -654,6 +631,7 @@ test('sumBetween (#99): matches sliceBetween on all bounds, unsorted and no drif
   const list = ts.map((t, i) => ({ ts: t, cout: i + 0.1, sortie: (i + 1) * 100 }));
   const times = ts.map(Date.parse);
   const index = indexByTime(list);
+  assert.equal(index.sorted, true);
   const bounds = [
     -Infinity, times[0] - 1, ...times, times[4] + 1, Infinity, NaN, undefined, null,
     new Date(times[1]), new Date('invalid'), ts[1],
@@ -661,7 +639,7 @@ test('sumBetween (#99): matches sliceBetween on all bounds, unsorted and no drif
   for (const start of bounds) {
     for (const end of bounds) {
       for (const endInclusive of [true, false]) {
-        const ref = sliceBetween(index, start, end, endInclusive);
+        const ref = list.filter((_, i) => times[i] >= start && (endInclusive ? times[i] <= end : times[i] < end));
         const res = sumBetween(index, start, end, endInclusive);
         assert.equal(res.calls, ref.length);
         near(res.cost, ref.reduce((s, a) => s + a.cout, 0));

@@ -130,25 +130,6 @@ function rankOf(times, bound, strict) {
 }
 
 /**
- * Slices replies in `[start, end]` (`endInclusive`) or `[start, end[` in list order (bit-identical sum to `filter`).
- * @param {{ list: Object[], times: number[], sorted: boolean }} indexed output of `indexByTime`
- * @param {number} start window start in ms
- * @param {number} end window end in ms
- * @param {boolean} endInclusive whether `end` is inclusive
- * @returns {Object[]} replies within the interval
- */
-export function sliceBetween({ list, times, sorted }, start, end, endInclusive) {
-  if (!sorted) {
-    return list.filter((_, i) => times[i] >= start && (endInclusive ? times[i] <= end : times[i] < end));
-  }
-  // Like filter, an unreadable bound (NaN, undefined, invalid Date...) matches nothing; binary search would treat it
-  // as -Infinity. Number() coerces a valid Date or null to match filter's comparison.
-  const s = Number(start), e = Number(end);
-  if (Number.isNaN(s) || Number.isNaN(e)) return [];
-  return list.slice(rankOf(times, s, false), rankOf(times, e, endInclusive));
-}
-
-/**
  * Sums `{ calls, cost, output }` over `[start, end]` (`endInclusive`) or `[start, end[` in O(log N) without slicing.
  * @param {{ list: Object[], times: number[], sorted: boolean, prefCost: BigInt[] | null,
  *   prefOutput: Float64Array | null }} indexed output of `indexByTime`
@@ -205,15 +186,6 @@ export const THREADS = ['principal', 'sousAgent'];
 const FIVE_MIN = 5 * MINUTE_MS;
 const FORCED_TTL = { '5m': FIVE_MIN, '1h': HOUR_MS };
 const contextOf = a => a.entree + a.ecritureCache + a.lectureCache;
-const groupBy = (list, keyFn) => {
-  const m = new Map();
-  for (const x of list) {
-    const k = keyFn(x);
-    if (!m.has(k)) m.set(k, []);
-    m.get(k).push(x);
-  }
-  return m;
-};
 const threadKey = (session, agent) => (agent ? `${session}/${agent}` : session);
 function rebuildCause({ times, shapeChanges, t0, t1, maxDuration, model, prevModel }) {
   const inInterval = list => list.some(t => t > t0 && t <= t1);
@@ -242,10 +214,10 @@ export function computeRebuilds(replies, compactions, cache = DEFAULT_CACHE, sha
     row.jetons += a.ecritureCache;
     row.cout += a.coutEcriture;
   };
-  const compacts = groupBy(compactions, c => threadKey(c.session, c.agent));
+  const compacts = Map.groupBy(compactions, c => threadKey(c.session, c.agent));
   // Shape changes per thread: each line whose fingerprint differs from the previous one on the same thread
   const changes = new Map();
-  for (const [k, list] of groupBy(shapes, f => threadKey(f.session, f.agent))) {
+  for (const [k, list] of Map.groupBy(shapes, f => threadKey(f.session, f.agent))) {
     const ordered = [...list].sort(compareShapes);
     changes.set(
       k,
@@ -255,7 +227,7 @@ export function computeRebuilds(replies, compactions, cache = DEFAULT_CACHE, sha
   const ordered = [...replies].sort(compareCalls);
   for (const a of ordered) count(parisDay(a.ts, timeZone), a.sousAgent ? 'sousAgent' : 'principal', 'total', a);
   const analyzable = ordered.filter(a => !a.sousAgent || a.agent);
-  const threads = groupBy(analyzable, a => threadKey(a.session, a.sousAgent ? a.agent : null));
+  const threads = Map.groupBy(analyzable, a => threadKey(a.session, a.sousAgent ? a.agent : null));
   for (const [key, list] of threads) {
     const isSub = Boolean(list[0].sousAgent);
     const type = isSub ? 'sousAgent' : 'principal';

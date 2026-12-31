@@ -6,7 +6,7 @@ import { labels } from './labels.js';
 
 const formatterCache = new Map();
 
-function cachedFormatter(key, build) {
+export function cachedFormatter(key, build) {
   let formatter = formatterCache.get(key);
   if (!formatter) {
     formatter = build();

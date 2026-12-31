@@ -65,9 +65,9 @@ types générés et les données personnelles du tableau de bord) avec `sonar.te
 options supplémentaires et le code de retour, puis supprime le dossier temporaire dans `finally`.
 `claude plugin validate ./plugin` continue à viser `./plugin` directement.
 
-### Lancer les contrôles de cohérence du tableau de bord (`controles.test.mjs`)
+### Lancer les contrôles de cohérence du tableau de bord (`checks.test.mjs`)
 
-`test/dashboard/lib/controles.test.mjs` saute les contrôles sur données réelles s'il n'y a pas d'export. Pour lancer
+`test/dashboard/lib/checks.test.mjs` saute les contrôles sur données réelles s'il n'y a pas d'export. Pour lancer
 toute la suite comme en CI sans rien écrire dans le dépôt :
 
 ```sh
@@ -90,12 +90,14 @@ rm -rf "$DEMO_HOME"
 - **Commentaires de documentation** : JSDoc avec types entre accolades (`@param {number} x`) dans les `.mjs`, TSDoc
   sans accolades dans les `.ts`/`.tsx`. Ne jamais écrire la séquence `*/` dans un bloc `/** */` (elle casse le chargeur).
 - **Conventions du tableau de bord (`plugin/dashboard/` et `test/dashboard/`)** :
-  - Le code, les commentaires et la sortie CLI sont en **français**.
+  - Le code, les commentaires et la sortie CLI sont en **anglais** (les anciens alias français CLI/config restent
+    acceptés, l'interface de la page reste bilingue FR/EN, et les noms de fichiers/schémas JSON sur disque restent
+    inchangés).
   - La limite des 120 caractères est vérifiée en cliquet par `test/dashboard/style.test.mjs` (abaisser le plafond dans
-    `PLAFONDS` dès que vous raccourcissez des lignes).
+    `CEILINGS` dès que vous raccourcissez des lignes).
   - Tout nouveau module runtime dans `plugin/dashboard/lib/` ou `page/` doit être ajouté à `files` dans
-    `plugin/dashboard/package.json` (et à `ASSETS_STATIQUES` dans `lib/serveur.mjs` pour `page/`).
-    `test/dashboard/paquet.test.mjs` bloque tout oubli.
+    `plugin/dashboard/package.json` (et à `STATIC_ASSETS` dans `lib/server.mjs` pour `page/`).
+    `test/dashboard/package.test.mjs` bloque tout oubli.
   - Comme `plugin/dashboard/README.md` est publié sur npmjs.com, les captures dans `plugin/dashboard/README.md` et
     `docs/dashboard/README.fr.md` doivent utiliser des URL GitHub brutes absolues pointant vers `docs/dashboard/`, et
     non des chemins relatifs `../../` (`README.fr.md` vit dans `docs/dashboard/` hors de `plugin/` car npmjs.com ne lit

@@ -12,10 +12,9 @@
 //   --full: re-reads all logs even if unchanged and rewrites the archive
 // The archive (archive-appels.json, in the data directory) keeps counters for every reply already seen: Claude Code
 // deletes logs unmodified for cleanupPeriodDays days (30 by default).
-import { existsSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { existsSync, rmSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 import { loadPrices } from './lib/prices.mjs';
 import {
   coworkRoots, listFiles, readArchive, writeArchive, readLogs, chooseReadingsFile, readManualReadings,
@@ -27,7 +26,7 @@ import { aggregateAntigravity } from './lib/aggregates-antigravity.mjs';
 import { writePageSettings, readPageSettings } from './lib/page-settings.mjs';
 import { DATA_DIRS } from './lib/settings.mjs';
 import { weeklyQuotas } from './lib/quotas-antigravity.mjs';
-import { withLock, realPath, writeAtomic } from './lib/files.mjs';
+import { withLock, realPath, writeAtomic, isMainScript } from './lib/files.mjs';
 
 export const HELP = 'Usage: conso-tokens aggregate [--output <file>] [--logs <dir>]... '
   + `[--quota-log <file>] [--antigravity] [--full]
@@ -386,15 +385,6 @@ async function main(argv) {
     }
     if (e?.code === 'ENO_LOGS') rejectNoLogs();
     throw e;
-  }
-}
-
-function isMainScript(url) {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(url));
-  } catch {
-    return resolve(process.argv[1]) === fileURLToPath(url);
   }
 }
 

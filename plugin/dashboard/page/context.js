@@ -1,7 +1,7 @@
 // Global page state, localStorage persistence, Intl formatter cache, and shared context (`ctx`).
 import { labels } from './labels.js';
 import {
-  LANGUAGES, DEFAULT_LANGUAGE, tr,
+  LANGUAGES, DEFAULT_LANGUAGE, tr, cachedFormatter,
   shortDay, longDay, shortMonth, longMonth, shortDateUTC, parisDateTime,
 } from './glossary.js';
 import { DEFAULT_PERIOD, isValidPeriod, dataTimeZone } from './data.js';
@@ -11,16 +11,7 @@ import { modelName } from './models.js';
 
 const DAY_MS = 86_400_000;
 const GRAINS = ['jours', 'semaines', 'mois'];
-const formatterCache = new Map();
-
-export function cachedFormatter(key, build) {
-  let formatter = formatterCache.get(key);
-  if (!formatter) {
-    formatter = build();
-    formatterCache.set(key, formatter);
-  }
-  return formatter;
-}
+export { cachedFormatter };
 
 export function readStorage(key) {
   if (typeof document === 'undefined') return null;

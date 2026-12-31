@@ -5,12 +5,12 @@
 // "prompts over N tokens" tiers.
 // On any doubt (unknown column, unreadable price, duplicate, unrecognized tier, cache write outside 1.25x / 2x,
 // computed by lib/prices.mjs): error, exit code 1, and the old tarifs.json stays untouched.
-import { readFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, dirname, resolve, relative, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { chooseBase, sonarRoot, refuseInsideRepo } from './lib/settings.mjs';
-import { writeAtomic, realRelative } from './lib/files.mjs';
+import { writeAtomic, realRelative, isMainScript } from './lib/files.mjs';
 import { isValidPrice, isValidTier } from './lib/prices.mjs';
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -170,17 +170,6 @@ export async function updatePrices({
   }, null, 1);
   writeAtomic(output, content);
   return { output, prices, tiers, removed };
-}
-
-/**
- * Checks whether this module is being executed directly rather than imported.
- * @param {string} url module `import.meta.url`
- * @returns {boolean} true if run as the main script
- */
-function isMainScript(url) {
-  if (!process.argv[1]) return false;
-  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(url)); }
-  catch { return resolve(process.argv[1]) === fileURLToPath(url); }
 }
 
 if (isMainScript(import.meta.url)) {

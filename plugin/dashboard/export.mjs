@@ -2,16 +2,15 @@
 // prints the CHECKS line and, in a clone, a REPO line if the repository changed.
 // When the Antigravity source is enabled (#130): also emits "..._antigravity" tables from donnees-antigravity.json.
 // Usage: node export.mjs
-import { existsSync, readFileSync, readdirSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync, readdirSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseCycle } from './lib/week.mjs';
 import { DEFAULT_TIMEZONE, parseTimeZone } from './lib/settings.mjs';
 import { buildTables, isLegacyFormat } from './lib/tables.mjs';
 import { buildAntigravityTables, SUFFIX } from './lib/aggregates-antigravity.mjs';
 import { checkData, checkAntigravity, formatReport } from './lib/checks.mjs';
 import { repoStatus } from './lib/repo.mjs';
-import { withLock, writeAtomic } from './lib/files.mjs';
+import { withLock, writeAtomic, isMainScript } from './lib/files.mjs';
 import { buildStandaloneHtml } from './lib/bundle.mjs';
 
 export const HELP = `Usage: conso-tokens export
@@ -238,15 +237,6 @@ async function main(argv) {
   console.log(formatReport(checks));
   // Installed package: no repository to guard, and git -C would climb into a host project's repo
   if (MODE === 'clone') for (const line of repoStatus(HERE)) console.log(line);
-}
-
-function isMainScript(url) {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(url));
-  } catch {
-    return resolve(process.argv[1]) === fileURLToPath(url);
-  }
 }
 
 if (isMainScript(import.meta.url)) await main(process.argv.slice(2));

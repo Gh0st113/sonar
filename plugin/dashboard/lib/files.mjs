@@ -4,6 +4,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { HOUR_MS } from './time.mjs';
 
 export const LOCK_NAME = '.agreger.lock';
@@ -41,6 +42,17 @@ export function realPath(filePath) {
  * @returns {string} relative path from `from` to `to`
  */
 export const realRelative = (from, to) => relative(realPath(from), realPath(to));
+
+/**
+ * Checks whether a module is executed directly as the entry script (handling symlinks via `realpathSync`).
+ * @param {string} url module `import.meta.url`
+ * @returns {boolean} true if run as the main script
+ */
+export function isMainScript(url) {
+  if (!process.argv[1]) return false;
+  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(url)); }
+  catch { return resolve(process.argv[1]) === fileURLToPath(url); }
+}
 
 /**
  * Atomically writes `content` to `filePath` via a unique temp file and rename so readers never see a truncated file.
