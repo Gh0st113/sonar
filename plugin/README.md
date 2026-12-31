@@ -78,7 +78,8 @@ Without `cache` in the `segments` option, neither the session transcript nor the
 Usage limits pace (5h and weekly), prompt cache state, git branch and session cost for **Antigravity Desktop** and the
 **Antigravity CLI (`agy`)**.
 
-- **Panel**: open **Sonar** from the Side Pane `+` menu, the left sidebar, or type `/sonar`. Pace bars for the Gemini and
+- **Panel**: open **Plugins** > **Sonar** in the panel beside the conversation, or use its `+` menu, the left sidebar, or
+  type `/sonar`. Pace bars for the Gemini and
   Claude/GPT pools, cache countdown and last cache miss, git branch, session tokens and cost, settings. **Auto** follows
   the conversation open in Desktop; you can also pick another one.
 - **CLI status line**: cache state, session cost and git branch below the `agy` prompt. `/sonar banner` adds the gauges: the

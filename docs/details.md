@@ -74,7 +74,7 @@ Systems: Windows (desktop app and terminal) and Linux (terminal, tried on Ubuntu
 ## Install in Antigravity: requirements and update
 
 The install itself is in the [README](../README.md#install-in-antigravity). Before it, each of these three lines must print a
-version number: [Node.js](https://nodejs.org) 22 or later, git, and Antigravity's `agy` command.
+version number (22 or more for the first): [Node.js](https://nodejs.org) 22 or later, git, and Antigravity's `agy` command.
 
 ```sh
 node --version
@@ -87,15 +87,15 @@ agy --version
 ```
 
 - **Install address**: up to 0.11.0 it ended in `/antigravity`; that one no longer works.
-- **Update**: running the install command again replaces the installed copy. Until Antigravity restarts, an open window or
-  `agy` session may still look for the old files.
+- **Update**: close Antigravity and your `agy` sessions, then run the install command again, which replaces the installed
+  copy. A window or session left open may still look for the old files.
 
 ### Antigravity CLI status line
 
 Optional: it shows sonar in colour below the `agy` prompt, with a one-line banner of gauges if you type
 `/sonar:sonar banner`. Open `.gemini/antigravity-cli/settings.json`, in your user folder, with a text editor.
 
-- If the file does not exist, create it and paste the whole block for your system.
+- If the file does not exist, create it (and its folder if needed), then paste the whole block for your system.
 - If it already holds settings, keep them: copy only the `"statusLine": { … }` part inside the existing outer braces, with
   a comma between it and its neighbours.
 - If it already has a `statusLine`, replace that one. On Windows, the command given up to 0.10.1 did not work.
@@ -352,7 +352,7 @@ colours or proportions over to `captures.html`, then redo the eight images (`.pn
 
 The Antigravity panel (`panneau-antigravity.png`, `panneau-antigravity.en.png`) comes from its real code
 (`plugin/antigravity/ui/`), fed with sample figures. The script writes a page, which Edge captures (640×567, scale 1.5).
-Redo both after a change to the panel, for example in English:
+Redo both languages after a change to the panel. In English (for French, `fr` and `panneau-antigravity.png`):
 
 ```powershell
 node docs/captures/antigravity.mjs en "$env:TEMP\panel.html"

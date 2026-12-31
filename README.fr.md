@@ -8,7 +8,7 @@ Comme le sonar d'un navire, il sonde en continu ce qui vous entoure, pour ne jam
 
 ![Bandeau : limite 5 h en rouge, semaine en vert, cache chaud en orange sanguin ; au pied, le coût](docs/bandeau.png)
 
-- ⏱️ **Vos limites** : où vous en êtes sur 5 heures et sur la semaine, et si vous allez trop vite.
+- ⏱️ **Vos limites** : où vous en êtes sur 5 heures et sur la semaine, et si vous allez trop vite pour tenir.
 - 🔥 **Votre cache** : encore chaud, ou déjà froid (le prochain message coûtera plus cher).
 - 💰 **Le coût** de la session, au prix catalogue, et votre **branche git**.
 - 🔒 **Discret** : ni télémétrie, ni compte à créer. Dans Claude, il ne consomme aucun token
@@ -29,8 +29,8 @@ ensemble ; ensuite, la couleur dit qui mène.
 | Couleur | Ce que ça veut dire |
 |---|---|
 | 🟢 vert | vous avez de la marge |
-| 🟠 orange | un peu trop vite, ou 70 % de la limite atteints |
-| 🔴 rouge | à ce rythme, la limite arrive avant la remise à zéro, ou 90 % sont atteints |
+| 🟠 orange | vous allez un peu trop vite, ou 70 % de la limite sont atteints |
+| 🔴 rouge | vous allez beaucoup trop vite : la limite arrive bien avant la remise à zéro, ou 90 % sont atteints |
 
 La barre du **cache**, elle, se vide avec le temps qu'il lui reste. Elle passe au bleu juste avant de refroidir : envoyer
 un message à ce moment-là évite de payer plus cher.
@@ -39,16 +39,17 @@ un message à ce moment-là évite de payer plus cher.
 
 | Où | Quoi |
 |---|---|
-| **Le pied**, toujours là | l'état du cache (🔥 chaud, ❔ incertain, ❄️ froid) et le coût ; dans le terminal, la branche aussi |
-| **Le bandeau**, avec `/sonar bandeau` | une barre par limite et une pour le cache, au-dessus de la saisie |
+| **Le pied**, sous la saisie | l'état du cache (🔥 chaud, ❔ incertain, ❄️ froid) et le coût ; dans le terminal, la branche aussi |
+| **Le bandeau**, avec `/sonar bandeau` | au-dessus de la saisie, une barre par limite et une pour le cache (qui quitte alors le pied) |
 | **Le panneau**, avec `/sonar` | tout le détail : remises à zéro, budget par jour, fichiers modifiés, tableau de bord |
 
 <img src="docs/panneau.png" alt="Panneau /sonar : limites, cache, branche et coût" width="480">
 
 ### Dans Antigravity
 
-Un panneau à côté de la conversation, qui suit vos deux groupes de limites (Gemini, Claude et GPT). L'**Antigravity CLI**
-(`agy`) a aussi sa ligne d'état, sous l'invite.
+Un panneau à côté de la conversation, qui suit vos deux groupes de limites : Gemini d'un côté, Claude et GPT de l'autre.
+L'**Antigravity CLI** (`agy`) peut aussi afficher sonar sous l'invite, avec
+[un réglage à copier](docs/details.fr.md#ligne-détat-du-cli-antigravity).
 
 <img src="docs/panneau-antigravity.png" alt="Panneau Sonar dans Antigravity : limites, cache, dépôt et session, historique des quotas" width="600">
 
@@ -92,14 +93,18 @@ Rien ne s'affiche pendant le téléchargement : patientez jusqu'au retour de l'i
 terminal, puis vérifiez avec `claude --version`. En cas de souci :
 [guide officiel](https://code.claude.com/docs/en/setup) (en anglais).
 
-**3. Installer sonar** : copiez-collez les deux lignes d'installation ci-dessus, une par une, avec Entrée après chacune.
+**3. Installer git**, si `git --version` n'affiche pas de numéro : [téléchargement](https://git-scm.com/downloads), puis
+rouvrez le terminal. Claude s'en sert pour télécharger sonar.
+
+**4. Installer sonar** : copiez-collez les deux lignes d'installation ci-dessus, une par une, avec Entrée après chacune.
 La première ajoute le catalogue de sonar, la seconde installe le mod.
 </details>
 
 <details>
 <summary>Mettre à jour ou désinstaller</summary>
 
-Les nouvelles versions ne s'installent pas seules. Tapez ces deux lignes, puis `/reload-plugins` dans Claude :
+Les nouvelles versions ne s'installent pas seules. Dans un terminal, tapez ces deux lignes, puis `/reload-plugins` dans
+Claude :
 
 ```sh
 claude plugin marketplace update sonar-mods
@@ -108,28 +113,29 @@ claude plugin marketplace update sonar-mods
 claude plugin update sonar@sonar-mods
 ```
 
-Pour désinstaller : `claude plugin uninstall sonar@sonar-mods`.
+Pour désinstaller, dans un terminal : `claude plugin uninstall sonar@sonar-mods`, puis `/reload-plugins` dans Claude.
 </details>
 
 ## Installer dans Antigravity
 
-Il faut [Node.js](https://nodejs.org) 22 ou plus récent, git et la commande `agy`. Dans un terminal :
+Il faut [Node.js](https://nodejs.org) 22 ou plus récent, [git](https://git-scm.com/downloads) et la commande
+[`agy`](https://antigravity.google/docs/cli) d'Antigravity. Dans un terminal :
 
 ```sh
 agy plugin install https://github.com/Gh0st113/sonar/tree/main/plugin
 ```
 
 Redémarrez Antigravity, puis ouvrez **Plug-ins** > **Sonar** dans le volet à côté de la conversation. Vous pouvez aussi
-passer par son menu `+`, par la barre latérale gauche, ou taper `/sonar`.
+passer par son menu `+`, par la barre latérale gauche, ou taper `/sonar` dans la conversation (`/sonar:sonar` dans le CLI).
 
 <details>
 <summary>Mettre à jour, désinstaller, ligne d'état du CLI, dépannage</summary>
 
 - **Mettre à jour** : fermez Antigravity et vos sessions `agy`, relancez la commande ci-dessus, puis rouvrez-les.
 - **Désinstaller** : `agy plugin uninstall sonar`.
-- **Ligne d'état du CLI** : un réglage à copier, voir
+- **Ligne d'état du CLI** : un réglage à copier, ou à corriger si vous l'aviez fait avec la 0.11.0 ou avant, voir
   [docs/details.fr.md](docs/details.fr.md#ligne-détat-du-cli-antigravity).
-- **L'installation échoue** : vérifiez que `node --version`, `git --version` et `agy --version` affichent chacun un numéro.
+- **L'installation échoue** : `node --version` doit afficher 22 ou plus, et `git --version` et `agy --version` un numéro.
 </details>
 
 ## Commandes
@@ -138,12 +144,13 @@ passer par son menu `+`, par la barre latérale gauche, ou taper `/sonar`.
 |---|---|
 | `/sonar` | ouvrir le détail |
 | `/sonar tableau` | ouvrir le [tableau de bord](#tableau-de-bord) dans le navigateur |
-| `/sonar bandeau` / `bandeau off` | ajouter ou retirer le bandeau |
+| `/sonar bandeau` / `/sonar bandeau off` | ajouter ou retirer le bandeau |
 | `/sonar ttl` | dire combien de temps dure le cache |
 | `/sonar ttl 5m` / `1h` / `auto` | régler cette durée (`auto` la trouve dans les réponses) |
-| `/sonar masquer` / `afficher` | tout cacher / tout réafficher |
+| `/sonar masquer` / `/sonar afficher` | tout cacher / tout réafficher |
 
-Dans le CLI d'Antigravity, tapez `/sonar:sonar` au lieu de `/sonar`.
+Dans Antigravity, le bandeau s'affiche seulement dans le CLI, où il faut taper `/sonar:sonar` au lieu de `/sonar`. Le
+détail et ses commandes en plus : [commandes dans Antigravity](plugin/README.fr.md#commandes).
 
 ## Réglages
 
@@ -160,7 +167,7 @@ En savoir plus sur les options [dans Claude](docs/details.fr.md#options) et [dan
 ## Tableau de bord
 
 Envie de recul ? `/sonar tableau` ouvre **conso-tokens**, embarqué dans sonar : votre semaine de forfait, le coût par jour,
-dossier, modèle et session, et l'historique des quotas. Il demande [Node.js](https://nodejs.org) 22 ou plus récent.
+par dossier, par modèle et par session, et l'historique des quotas. Il demande [Node.js](https://nodejs.org) 22 ou plus récent.
 
 | Claude Code | Google Antigravity |
 |---|---|
@@ -168,8 +175,8 @@ dossier, modèle et session, et l'historique des quotas. Il demande [Node.js](ht
 
 <sub>Données simulées, pas un usage réel.</sub>
 
-Il est 100 % local et ne garde jamais le texte de vos échanges. La page reste à jour toute seule pendant 7 jours. Tous les
-graphiques, l'usage sans sonar et les options : [guide du tableau de bord](docs/dashboard/README.fr.md).
+Il est 100 % local : il compte vos tokens et ne garde jamais le texte de vos échanges. La page reste à jour toute seule pendant 7 jours. Le
+[guide du tableau de bord](docs/dashboard/README.fr.md) décrit tous les graphiques, les options et l'usage sans sonar.
 
 ## Questions fréquentes
 
@@ -199,15 +206,15 @@ sur votre ordinateur.
 Dans Antigravity : afficher et actualiser les chiffres ne coûte rien, mais comme tout plugin qui apporte un outil et un
 skill, sonar ajoute leur courte description à ce que lit le modèle : environ 700 caractères, soit 180 tokens selon une
 estimation. Taper `/sonar` dans une conversation est un message normal pour le modèle ; le panneau s'actualise
-ensuite tout seul, sans lui.
+ensuite tout seul, sans passer par le modèle.
 </details>
 
 <details>
 <summary>Sur quels systèmes ?</summary>
 
-Windows (Claude Desktop et terminal) et Linux (terminal). macOS devrait fonctionner mais n'a pas encore été essayé :
+Dans Claude : Windows (Claude Desktop et terminal) et Linux (terminal). macOS devrait fonctionner mais n'a pas encore été essayé :
 [testeurs bienvenus](https://github.com/Gh0st113/sonar/issues). Dans le terminal, les barres sont remplacées par du
-texte.
+texte. Dans Antigravity, sonar est essayé sous Windows.
 </details>
 
 <details>

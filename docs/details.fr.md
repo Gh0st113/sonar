@@ -75,7 +75,7 @@ Systèmes : Windows (appli et terminal) et Linux (terminal, essayé sous Ubuntu)
 ## Installer dans Antigravity : prérequis et mise à jour
 
 L'installation elle-même est dans le [README](../README.fr.md#installer-dans-antigravity). Avant elle, chacune de ces trois lignes
-doit afficher un numéro de version : [Node.js](https://nodejs.org) 22 ou plus récent, git, et la commande `agy` d'Antigravity.
+doit afficher un numéro de version (22 ou plus pour la première) : [Node.js](https://nodejs.org) 22 ou plus récent, git, et la commande `agy` d'Antigravity.
 
 ```sh
 node --version
@@ -88,15 +88,15 @@ agy --version
 ```
 
 - **Adresse d'installation** : jusqu'à la 0.11.0, elle finissait par `/antigravity` ; celle-là ne marche plus.
-- **Mettre à jour** : relancer la commande d'installation remplace la copie installée. Tant qu'Antigravity n'a pas
-  redémarré, une fenêtre ou une session `agy` ouverte peut encore chercher les anciens fichiers.
+- **Mettre à jour** : fermez Antigravity et vos sessions `agy`, puis relancez la commande d'installation, qui remplace la
+  copie installée. Une fenêtre ou une session restée ouverte peut encore chercher les anciens fichiers.
 
 ### Ligne d'état du CLI Antigravity
 
 Facultative : elle affiche sonar en couleurs sous l'invite `agy`, avec un bandeau de jauges sur une ligne si vous tapez
 `/sonar:sonar bandeau`. Ouvrez `.gemini/antigravity-cli/settings.json`, dans votre dossier utilisateur, avec un éditeur de texte.
 
-- Si le fichier n'existe pas, créez-le et collez tout le bloc de votre système.
+- Si le fichier n'existe pas, créez-le (et son dossier au besoin), puis collez tout le bloc de votre système.
 - S'il contient déjà des réglages, gardez-les : copiez seulement la partie `"statusLine": { … }` à l'intérieur des accolades
   existantes, séparée de ses voisines par une virgule.
 - S'il a déjà un `statusLine`, remplacez-le. Sous Windows, la commande donnée jusqu'à la 0.10.1 ne marchait pas.
@@ -358,7 +358,7 @@ reporter les couleurs ou les proportions dans `captures.html`, puis refaire les 
 
 Le panneau Antigravity (`panneau-antigravity.png`, `panneau-antigravity.en.png`) vient de son vrai code
 (`plugin/antigravity/ui/`), nourri de chiffres d'exemple. Le script écrit une page, qu'Edge photographie (640×567, échelle 1,5).
-À refaire après un changement du panneau, par exemple en français :
+À refaire dans les deux langues après un changement du panneau. En français (pour l'anglais, `en` et `panneau-antigravity.en.png`) :
 
 ```powershell
 node docs/captures/antigravity.mjs fr "$env:TEMP\panneau.html"
