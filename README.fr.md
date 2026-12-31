@@ -91,7 +91,7 @@ agy plugin install https://github.com/Gh0st113/sonar/tree/main/plugin
 
 Jusqu'à la 0.11.0, cette adresse finissait par `/antigravity` : celle-là ne marche plus.
 
-**3. L'afficher.** Ouvrez **Sonar** depuis le menu `+` du panneau latéral, la barre latérale gauche, ou tapez `/sonar`.
+**3. L'afficher.** Ouvrez **Sonar** depuis le menu `+` du panneau latéral, la barre latérale gauche, ou tapez `/sonar` (`/sonar:sonar` dans le CLI `agy`).
 
 **4. Ligne d'état dans le CLI (facultatif).** Ouvrez `.gemini/antigravity-cli/settings.json`, dans votre dossier utilisateur,
 avec un éditeur de texte.
@@ -206,6 +206,8 @@ reconstructions de cache et historique des quotas pour **Claude Code** et **Goog
 | `/sonar ttl` | dire combien de temps dure le cache, et si cette durée est forcée |
 | `/sonar ttl 5m` / `1h` / `auto` | régler la durée de vie du cache (`auto` la déduit) |
 | `/sonar masquer` / `/sonar afficher` | tout cacher / tout réafficher |
+
+Dans le CLI d'Antigravity (`agy`), les commandes slash de plugin prennent le préfixe `/sonar:sonar` (par exemple `/sonar:sonar bandeau`).
 
 ## Questions fréquentes
 

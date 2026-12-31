@@ -8,6 +8,7 @@ import { H, D, T0, iso, REPO_ROOT, withTempDir, quota, bucket, useFakeHome } fro
 import { buildLiveSnapshot } from '../../plugin/antigravity/lib/snapshot.mjs';
 import { USAGE_FILE, loadState, saveState, saveUserConfig } from '../../plugin/antigravity/lib/store.mjs';
 import { buildSonarView } from '../../plugin/antigravity/lib/view.mjs';
+import { isGemini, modelSlug } from '../../plugin/antigravity/lib/transcript.mjs';
 import { renderFromStatusLinePayload } from '../../plugin/antigravity/bin/statusline.mjs';
 
 useFakeHome();
@@ -123,5 +124,87 @@ test('a status line that covers some pools only: the others keep their measureme
     assert.match(await render('gemini-4-neon', { 'gemini-5h': bucket('', 13, at) }), /5h limit 13%/);
     saveState({ usage }, dir, USAGE_FILE);
     assert.match(await render('claude-opus-5-5', { 'gemini-5h': bucket('', 12, at), 'image-5h': bucket('', 3, at) }), /5h limit 50%/);
+  });
+});
+
+test('modelSlug & isGemini: canonicalizes Antigravity display names and transcript slugs', () => {
+  assert.equal(isGemini('Orchestrator (Carbon)'), true);
+  assert.equal(isGemini('Orchestrator (Neon)'), true);
+  assert.equal(isGemini('claude-opus-5-5-high'), false);
+
+  assert.equal(modelSlug('Gemini Helium (Low)', 'low'), modelSlug('gemini-helium-low'));
+  assert.equal(modelSlug('Gemini Helium', 'low'), modelSlug('gemini-helium-low'));
+  assert.equal(modelSlug('Gemini Neon (High)', 'high'), modelSlug('gemini-4-neon-high'));
+  assert.equal(modelSlug('Gemini Carbon (Medium)', 'medium'), modelSlug('gemini-4-carbon-medium'));
+  assert.equal(modelSlug('Gemini Hydrogen (High)', 'high'), modelSlug('gemini-4-hydrogen-high'));
+  assert.equal(modelSlug('Gemini Hydrogen (High)', 'high'), modelSlug('gemini-4-hydrogen-tiered-high'));
+  assert.equal(modelSlug('Gemini Neon (XHigh)', 'high'), 'gemini-neon-xhigh');
+  assert.equal(modelSlug('Claude Opus 4.6 (Thinking)', 'high'), 'claude-opus-4-6-thinking');
+  assert.equal(modelSlug('models/gemini-4-neon-high'), 'gemini-neon-high');
+  assert.equal(modelSlug('Orchestrator (Carbon)'), 'gemini-pro-orchestrator');
+  assert.equal(modelSlug('Orchestrator (Neon)'), 'gemini-pro-orchestrator-neon');
+  assert.equal(modelSlug('Claude Opus 5.5 (High)', 'high'), modelSlug('claude-opus-5-5-high'));
+  assert.equal(modelSlug('GPT-OSS 120B (Medium)', 'medium'), modelSlug('gpt-oss-120b-medium'));
+  assert.equal(modelSlug(''), '');
+  assert.equal(modelSlug(undefined), '');
+});
+
+test('statusline.mjs: reconciles CLI display names against transcript slugs without false Cache other model', async () => {
+  await withTempDir(async (dir) => {
+    const txPath = path.join(dir, 'transcript.jsonl');
+    saveUserConfig({ language: 'en', clock: '24h', banner: true }, dir);
+
+    const runCase = async (txModel, payloadModel) => {
+      fs.writeFileSync(txPath, JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: iso(T0 - 30_000),
+        model: txModel,
+        input_tokens: 500,
+        cache_read_tokens: 9500,
+        output_tokens: 200,
+      }) + '\n');
+      return renderFromStatusLinePayload(
+        { transcript_path: txPath, model: payloadModel },
+        { dataDir: dir, homeDir: dir, now: T0, color: false, skipGit: true, measure: () => {} },
+      );
+    };
+
+    // Matching display names / slugs (same model and effort): cache must stay warm.
+    for (const [txModel, payloadModel] of [
+      ['gemini-helium-low', { id: 'Gemini Helium (Low)', display_name: 'Gemini Helium (Low)', effort: 'low' }],
+      ['gemini-helium-low', { id: 'Gemini Helium', effort: 'low' }],
+      ['gemini-4-neon-high', { id: 'Gemini Neon (High)', display_name: 'Gemini Neon (High)', effort: 'high' }],
+      ['gemini-4-carbon-medium', { id: 'Gemini Carbon (Medium)', effort: 'medium' }],
+      ['gemini-4-hydrogen-high', { id: 'Gemini Hydrogen (High)', effort: 'high' }],
+      ['gemini-4-hydrogen-tiered-high', { id: 'Gemini Hydrogen (High)', effort: 'high' }],
+      ['gemini-4-neon-xhigh', { id: 'Gemini Neon (XHigh)', effort: 'high' }],
+      ['claude-opus-4-6-thinking', { id: 'Claude Opus 4.6 (Thinking)', effort: 'high' }],
+      ['gemini-2.5-pro', { id: 'Gemini 2.5 Pro', effort: 'high' }],
+      ['gemini-pro-orchestrator', { id: 'Orchestrator (Carbon)' }],
+      ['gemini-pro-orchestrator-high', { id: 'Orchestrator (Carbon)', effort: 'high' }],
+      ['gemini-pro-orchestrator-neon', { id: 'Orchestrator (Neon)' }],
+      ['claude-opus-5-5-high', { id: 'Claude Opus 5.5 (High)', display_name: 'Claude Opus 5.5 (High)', effort: 'high' }],
+      ['gpt-oss-120b-medium', { id: 'GPT-OSS 120B (Medium)', effort: 'medium' }],
+      ['gemini-helium-low', { id: 'auto', display_name: 'Gemini Helium (Low)', effort: 'low' }],
+      ['gemini-helium-low', { id: 'auto' }],
+      ['gemini-helium-low', { id: 123, display_name: 'Gemini Helium (Low)', effort: 'low' }],
+      ['gemini-helium-low', { id: 123 }],
+    ]) {
+      const out = await runCase(txModel, payloadModel);
+      assert.match(out, /Cache warm/, `expected Cache warm for ${txModel} vs ${JSON.stringify(payloadModel)}, got: ${out}`);
+      assert.doesNotMatch(out, /Cache other model/, `unexpected Cache other model for ${txModel} vs ${JSON.stringify(payloadModel)}`);
+    }
+
+    // Real model or effort switches must still report Cache other model.
+    for (const [txModel, payloadModel] of [
+      ['gemini-helium-low', { id: 'Gemini Helium', effort: 'high' }],
+      ['gemini-helium-low', { id: 'Gemini Helium (High)', effort: 'high' }],
+      ['gemini-4-neon-medium', { id: 'Gemini Carbon (Medium)', effort: 'medium' }],
+      ['gemini-pro-orchestrator-neon', { id: 'Orchestrator (Carbon)' }],
+      ['claude-opus-5-5-high', { id: 'Claude Sonnet 5.5 (High)', effort: 'high' }],
+    ]) {
+      const out = await runCase(txModel, payloadModel);
+      assert.match(out, /Cache other model/, `expected Cache other model for ${txModel} vs ${JSON.stringify(payloadModel)}, got: ${out}`);
+    }
   });
 });

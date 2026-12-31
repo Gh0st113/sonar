@@ -144,3 +144,5 @@ command, which may go online.
 | `/sonar refresh` | measure the quotas again now |
 
 The French words work too: `tableau`, `bandeau`, `masquer`, `afficher`, `langue`, `horloge`, `journal`, `actualiser`.
+
+In the `agy` CLI, plugin slash commands use the `/sonar:sonar` prefix (for example `/sonar:sonar lang en`).
