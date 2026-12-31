@@ -1,4 +1,4 @@
-// Live Antigravity telemetry snapshot and the structured/text shapes sent to the panel and model.
+// Live Antigravity snapshot and the structured/text shapes sent to the panel and model.
 import os from 'node:os';
 import path from 'node:path';
 import { PALETTE, bars, gaugeColor } from '../../core/gauge.mjs';
@@ -147,7 +147,7 @@ function knownWorkspace(cwd, sessions) {
 }
 
 /**
- * Builds a full telemetry snapshot for the MCP App UI and /sonar command.
+ * Builds a full snapshot for the MCP App UI and /sonar command.
  * @param {Object} [options] snapshot options
  * @param {string} [options.conversationId] conversation to show, else the active one
  * @param {string} [options.cwd] working folder, for git status
@@ -157,7 +157,7 @@ function knownWorkspace(cwd, sessions) {
  * @param {string} [options.dataDir] Sonar data folder
  * @param {string} [options.homeDir] user home folder, for transcript lookup
  * @param {number} [options.now] current time, in ms
- * @returns {Promise<Object>} the live telemetry snapshot
+ * @returns {Promise<Object>} the live snapshot
  */
 export async function buildLiveSnapshot({
   conversationId,

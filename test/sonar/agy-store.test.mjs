@@ -5,8 +5,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
-  H, T0, iso, REPO_ROOT, withTempDir, inProcess, oldApp, callTool, useFakeHome,
+  H, T0, iso, REPO_ROOT, MANIFEST, withTempDir, inProcess, oldApp, callTool, useFakeHome,
 } from './antigravity-helpers.mjs';
+import { TOOLS } from '../../plugin/antigravity/bin/mcp-server.mjs';
 import { loadSessions } from '../../plugin/antigravity/lib/conversations.mjs';
 import { setLockWait, withLock } from '../../plugin/antigravity/lib/io.mjs';
 import { persistQuotaReadings } from '../../plugin/antigravity/lib/quota-log.mjs';
@@ -30,8 +31,38 @@ test('data folder: Desktop and CLI share ~/.gemini/sonar whatever the host passe
     assert.equal(fs.existsSync(path.join(shared, '.data-dir')), false);
     // The host starts the panel server with no folder of its own.
     const mcp = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin/mcp_config.json'), 'utf8'));
-    assert.deepEqual(mcp.mcpServers.telemetry.args, ['${PLUGIN_ROOT}/antigravity/bin/mcp-server.mjs']);
+    assert.deepEqual(Object.keys(mcp.mcpServers), ['panel']);
+    assert.deepEqual(mcp.mcpServers.panel.args, ['${PLUGIN_ROOT}/antigravity/bin/mcp-server.mjs']);
   });
+});
+
+test('plugin manifests and skill: panel server, sonar-session hooks, SKILL.md server name, and no telemetry wording', () => {
+  const read = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+  const mcpText = read('plugin/mcp_config.json');
+  const hooksText = read('plugin/hooks.json');
+  const skillText = read('plugin/antigravity/skills/sonar/SKILL.md');
+  const mcp = JSON.parse(mcpText);
+  const hooks = JSON.parse(hooksText);
+
+  assert.deepEqual(Object.keys(mcp.mcpServers), ['panel']);
+  assert.deepEqual(Object.keys(hooks), ['sonar-session']);
+
+  // Antigravity namespaces a plugin MCP server as `<plugin.name>_<serverKey>`.
+  const [serverKey] = Object.keys(mcp.mcpServers);
+  const namespacedServer = `${MANIFEST.name}_${serverKey}`;
+  assert.equal(namespacedServer, 'sonar_panel');
+  assert.ok(skillText.includes(`\`${namespacedServer}\``));
+
+  for (const [file, content] of [
+    ['plugin/mcp_config.json', mcpText],
+    ['plugin/hooks.json', hooksText],
+    ['plugin/antigravity/skills/sonar/SKILL.md', skillText],
+  ]) {
+    assert.doesNotMatch(content, /telemetry/i, file);
+  }
+  for (const tool of TOOLS) {
+    assert.doesNotMatch(tool.description ?? '', /telemetry/i, tool.name);
+  }
 });
 
 test('data folder: what the old per-app folders kept is taken over once, by processes starting together', async () => {

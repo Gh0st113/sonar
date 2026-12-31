@@ -61,7 +61,7 @@ export const TOOLS = [
   {
     name: 'sonar_snapshot',
     title: 'Sonar Snapshot',
-    description: 'Fetch live Sonar telemetry snapshot for the UI (app-only, zero model tokens).',
+    description: 'Fetch live Sonar snapshot for the UI (app-only, zero model tokens).',
     inputSchema: {
       type: 'object',
       properties: {

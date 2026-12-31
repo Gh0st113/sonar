@@ -18,7 +18,7 @@ const STRINGS = {
     estimated: 'estimated',
     history: 'Quota history',
     empty: 'No reading yet: it arrives with your first response or quota check.',
-    loading: 'Sounding Antigravity telemetry…',
+    loading: 'Sounding Antigravity readings…',
     restart: 'Sonar was updated: restart Antigravity.',
     legendPace: 'elapsed',
     legendSpare: 'room to spare',

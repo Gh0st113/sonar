@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "telemetry": {
+    "panel": {
       "command": "node",
       "args": ["${PLUGIN_ROOT}/antigravity/bin/mcp-server.mjs"]
     }
