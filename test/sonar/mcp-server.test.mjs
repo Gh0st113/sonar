@@ -63,7 +63,7 @@ test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, re
     const bars = emptyLaunch.result.structuredContent.gauges.filter((g) => g.bars).map((g) => [g.key, g.color, g.bars]);
     assert.deepEqual(bars, [['five_hour', PALETTE.time, [[30, PALETTE.time]]], ['seven_day', PALETTE.time, [[45, PALETTE.time]]]]);
 
-    // Unknown command shows Antigravity help (not Claude Desktop's pluginConfigs hint).
+    // Unknown command shows Antigravity help (not the one for Claude's plugin options).
     const badCmd = await handleRpcMessage({
       jsonrpc: '2.0', id: 50, method: 'tools/call', params: { name: 'sonar_open', arguments: { args: 'bogus' } },
     }, opts);

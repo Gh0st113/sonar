@@ -140,14 +140,42 @@ longer carried over: without a saved choice, the `banner` option decides (`/sona
 
 ## Options
 
-Set in `~/.claude/settings.json` under `pluginConfigs["sonar@sonar-mods"].options` (the key is `<plugin>@<marketplace>` once installed; or the config menu where the host has one):
-`language` (`auto` / `en` / `fr`), `clock` (`auto` / `24h` / `12h`), `banner` (`true`: banner on by default; the old
-`placement` option is no longer read since 0.9.0), `segments` (comma-separated:
-`quotas,cache,repo,cost`), `paceWarn`, `paceAlert`, `quotaWarn`, `quotaAlert`, `protectedBranches` (comma-separated,
-default `main,master`; `""` disables the list), `quotaLog` (`true` to enable the usage limit log, off by default),
-`quotaLogPath` (custom path for the log file; empty = `~/.claude/sonar/quota-log.jsonl`).
+These are the options of the Claude mod; for Antigravity, see [its own section](#antigravity-plugin). Three ways to set
+them. New sessions use the new values; those already open keep theirs.
+
+- **In Claude Desktop**: **+** button under the prompt, **Plugins**, **Manage plugins**, **Sonar**, then its **Settings** tab.
+  The values serve the sessions that run on this computer, not SSH, WSL or cloud ones.
+- **In Claude Code**: in a session, type `/plugin configure sonar@sonar-mods`. In a terminal, `claude plugin configure sonar@sonar-mods`
+  lists the options and those not set.
+- **By hand**: in `~/.claude/settings.json`, under `pluginConfigs["sonar@sonar-mods"].options` (the key is
+  `<plugin>@<marketplace>` once installed).
+
+| Option | On screen | Values | Default |
+|---|---|---|---|
+| `language` | Language | `auto`, `en`, `fr` | `auto` |
+| `clock` | Clock | `auto`, `24h`, `12h` | `auto` |
+| `banner` | Banner | `true`: banner on by default | `false` |
+| `segments` | Segments | `quotas`, `cache`, `repo`, `cost`, separated by commas | all four |
+| `paceWarn` / `paceAlert` | Pace warning / alert | points ahead of an even pace: orange / red | `5` / `15` |
+| `quotaWarn` / `quotaAlert` | Limit warning / alert | % of a limit used: orange / red | `70` / `90` |
+| `protectedBranches` | Protected branches | names separated by commas; `""` disables the list | `main,master` |
+| `quotaLog` | Usage limit log | `true` turns on the [usage limit log](#usage-limit-log-off-by-default) | `false` |
+| `quotaLogPath` | Usage limit log file | path of that log | empty: `~/.claude/sonar/quota-log.jsonl` |
+
+Good to know on the Claude Desktop screen:
+
+- **A field you never set is empty, not missing**: the screen leaves such texts and numbers blank, and sonar uses the
+  default, written under each field. Saving the screen does not change them.
+- **To put a number back to its default, type the default**: clearing one you had set keeps the old number.
+- **Clearing "Protected branches" after setting it disables the list**, instead of bringing back `main,master`: type them again.
+- **Check both numbers of a pair**: the orange one must not be above the red one, nor either outside 0 to 100, otherwise both go
+  back to their defaults. "Limit warning" at 95 alone, with the alert still at 90, gives 70 and 90.
+- **What you did in a session wins over the "Banner" box**: `/sonar banner`, `/sonar banner off` and the banner's cross are
+  kept across sessions. After that, use the commands.
+
 An invalid value falls back to its default (for `segments`, unknown tokens are ignored as long as at least one valid
-segment remains); `contextWarn`, `contextAlert` and the `context` segment of earlier versions are ignored.
+segment remains); `contextWarn`, `contextAlert` and the `context` segment of earlier versions are ignored, and so is the old
+`placement` option since 0.9.0.
 `language` and `clock` set to `auto` follow the system language: French for `fr`, English elsewhere, 12-hour clock for
 `en-US`. When the engine does not know it (on Linux it always answers `en-US`), it is taken from `LC_ALL`, `LC_MESSAGES`
 or `LANG` (`C` and `POSIX` do not count).

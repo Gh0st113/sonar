@@ -143,14 +143,42 @@ avant la 0.8.0 n'est plus repris : sans choix gardé, l'option `banner` décide 
 
 ## Options
 
-Dans `~/.claude/settings.json`, sous `pluginConfigs["sonar@sonar-mods"].options` (la clé est `<plugin>@<catalogue>` une fois installé ; ou le menu de configuration quand l'hôte en a un) :
-`language` (`auto` / `en` / `fr`), `clock` (`auto` / `24h` / `12h`), `banner` (`true` : bandeau actif par défaut ; l'ancienne
-option `placement` n'est plus lue depuis la 0.9.0), `segments` (séparés par des virgules :
-`quotas,cache,repo,cost`), `paceWarn`, `paceAlert`, `quotaWarn`, `quotaAlert`, `protectedBranches` (séparées par des
-virgules, `main,master` par défaut ; `""` désactive la liste), `quotaLog` (`true` pour activer le journal des relevés,
-désactivé par défaut), `quotaLogPath` (chemin personnalisé du journal ; vide = `~/.claude/sonar/quota-log.jsonl`).
+Ce sont les options du mod Claude ; pour Antigravity, voir [sa propre partie](#plugin-antigravity). Trois façons de les
+régler. Les nouvelles sessions prennent les nouvelles valeurs ; celles déjà ouvertes gardent les leurs.
+
+- **Dans Claude Desktop** : bouton **+** sous la saisie, **Plug-ins**, **Gérer les plug-ins**, **Sonar**, puis son onglet
+  **Paramètres**. Les valeurs servent aux sessions lancées sur cet ordinateur, pas aux sessions SSH, WSL ou cloud.
+- **Dans Claude Code** : dans une session, tapez `/plugin configure sonar@sonar-mods`. Dans un terminal,
+  `claude plugin configure sonar@sonar-mods` liste les options et celles qui ne sont pas réglées.
+- **À la main** : dans `~/.claude/settings.json`, sous `pluginConfigs["sonar@sonar-mods"].options` (la clé est
+  `<plugin>@<catalogue>` une fois installé).
+
+| Option | À l'écran | Valeurs | Par défaut |
+|---|---|---|---|
+| `language` | Language | `auto`, `en`, `fr` | `auto` |
+| `clock` | Clock | `auto`, `24h`, `12h` | `auto` |
+| `banner` | Banner | `true` : bandeau actif par défaut | `false` |
+| `segments` | Segments | `quotas`, `cache`, `repo`, `cost`, séparés par des virgules | les quatre |
+| `paceWarn` / `paceAlert` | Pace warning / alert | points d'avance sur un rythme régulier : orange / rouge | `5` / `15` |
+| `quotaWarn` / `quotaAlert` | Limit warning / alert | % utilisé d'une limite : orange / rouge | `70` / `90` |
+| `protectedBranches` | Protected branches | noms séparés par des virgules ; `""` désactive la liste | `main,master` |
+| `quotaLog` | Usage limit log | `true` active le [journal des relevés](#journal-des-relevés-de-quota-désactivé-par-défaut) | `false` |
+| `quotaLogPath` | Usage limit log file | chemin de ce journal | vide : `~/.claude/sonar/quota-log.jsonl` |
+
+Bon à savoir sur l'écran de Claude Desktop :
+
+- **Un champ jamais réglé est vide, pas manquant** : l'écran laisse en blanc ces textes et ces nombres, et sonar
+  prend la valeur par défaut, écrite sous chaque champ. Enregistrer l'écran n'y change rien.
+- **Pour remettre un nombre à sa valeur par défaut, tapez-la** : vider un nombre déjà réglé garde l'ancien.
+- **Vider « Protected branches » après l'avoir réglé désactive la liste**, au lieu de remettre `main,master` : retapez-les.
+- **Vérifiez les deux nombres d'une paire** : l'orange ne doit pas dépasser le rouge, et les deux restent entre 0 et 100, sinon
+  les deux reviennent à leur valeur par défaut. « Limit warning » à 95 seul, avec l'alerte restée à 90, donne 70 et 90.
+- **Ce que vous avez fait dans une session passe avant la case « Banner »** : `/sonar bandeau`, `/sonar bandeau off` et la
+  croix du bandeau sont gardés d'une session à l'autre. Ensuite, utilisez les commandes.
+
 Une valeur invalide revient à sa valeur par défaut (pour `segments`, les jetons inconnus sont ignorés tant qu'il reste
-au moins un segment valide) ; `contextWarn`, `contextAlert` et le segment `context` des versions précédentes sont ignorés.
+au moins un segment valide) ; `contextWarn`, `contextAlert` et le segment `context` des versions précédentes sont ignorés,
+de même que l'ancienne option `placement` depuis la 0.9.0.
 `language` et `clock` à `auto` suivent la langue du système : français pour `fr`, anglais ailleurs, 12 h pour `en-US`.
 Quand le moteur ne la connaît pas (sous Linux, il répond toujours `en-US`), elle est prise dans `LC_ALL`, `LC_MESSAGES`
 ou `LANG` (`C` et `POSIX` ne comptent pas).

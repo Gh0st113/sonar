@@ -209,6 +209,18 @@ reconstructions de cache et historique des quotas pour **Claude Code** et **Goog
 
 Dans le CLI d'Antigravity (`agy`), les commandes slash de plugin prennent le préfixe `/sonar:sonar` (par exemple `/sonar:sonar bandeau`).
 
+## Réglages
+
+Langue, horloge, seuils des couleurs, éléments affichés, branches protégées, journal des limites :
+
+- **Claude Desktop** : bouton **+** sous la saisie, **Plug-ins**, **Gérer les plug-ins**, **Sonar**, puis l'onglet
+  **Paramètres**. Un texte ou un nombre jamais réglé est vide : la valeur par défaut, écrite dessous, s'applique. Les
+  nouvelles sessions sur cet ordinateur prennent vos réglages.
+- **Claude Code dans un terminal** : dans une session, tapez `/plugin configure sonar@sonar-mods`.
+- **Antigravity** : bouton **Réglages** du panneau Sonar.
+
+En savoir plus sur les options [dans Claude](docs/details.fr.md#options) et [dans Antigravity](docs/details.fr.md#plugin-antigravity).
+
 ## Questions fréquentes
 
 <details>
