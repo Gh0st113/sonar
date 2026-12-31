@@ -106,6 +106,20 @@ test('sonar_open: no transcript path from the model, and cwd only for a workspac
   });
 });
 
+test('panel: only a real false hides the other pools or the history, whatever a hand-edited config.json holds', async () => {
+  await withTempDir(async (dir) => {
+    const shown = async (config) => {
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+      const { config: c } = (await callTool('sonar_snapshot', {}, { dataDir: dir, homeDir: dir, skipUsageFetch: true })).structuredContent;
+      return [c.otherPools, c.quotaHistory];
+    };
+    assert.deepEqual(await shown({}), [true, true]);
+    for (const v of ['false', 0, null]) assert.deepEqual(await shown({ otherPools: v, quotaHistory: v }), [true, true]);
+    assert.deepEqual(await shown({ otherPools: false }), [false, true]);
+    assert.deepEqual(await shown({ quotaHistory: false }), [true, false]);
+  });
+});
+
 test('panel: with no measurement at all, shows what the CLI status line last had, and does not log it', async () => {
   await withTempDir(async (dir) => {
     const now = Date.now();

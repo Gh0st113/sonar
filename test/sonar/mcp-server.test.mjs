@@ -204,6 +204,7 @@ test('tool arguments: checked against the declared inputSchema (unknown keys dro
     await refused('sonar_open', 'x', /arguments/);
     assert.ok((await callTool('sonar_open', null, opts)).structuredContent);
     await refused('sonar_set_config', { banner: 'false' }, /banner/);
+    for (const key of ['otherPools', 'quotaHistory']) await refused('sonar_set_config', { [key]: 'false' }, new RegExp(key));
     await refused('sonar_set_config', { clock: '13h' }, /clock/);
     await refused('sonar_set_config', { ttlForced: '2h' }, /ttlForced/);
     for (const key of ['paceWarn', 'paceAlert', 'quotaWarn', 'quotaAlert']) {

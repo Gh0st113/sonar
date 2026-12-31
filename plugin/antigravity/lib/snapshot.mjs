@@ -92,6 +92,9 @@ export function formatStructuredSnapshot(snap, message) {
       ttlForced: oneOf(['5m', '1h'], snap.config.ttlForced),
       // As config.mjs resolved them (French names and aliases included), under the ids the panel's checkboxes use.
       segments: view.cfg.segments.join(','),
+      // Cards of the panel alone, shown unless turned off: measurements and the log keep covering every pool.
+      otherPools: snap.config.otherPools !== false,
+      quotaHistory: snap.config.quotaHistory !== false,
       paceWarn: percent(snap.config.paceWarn, view.cfg.pace.warn),
       paceAlert: percent(snap.config.paceAlert, view.cfg.pace.alert),
       quotaWarn: percent(snap.config.quotaWarn, view.cfg.quota.warn),

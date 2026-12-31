@@ -88,6 +88,8 @@ export const TOOLS = [
         hidden: { type: 'boolean' },
         ttlForced: { type: ['string', 'null'], enum: ['auto', '5m', '1h'] },
         segments: { type: 'string' },
+        otherPools: { type: 'boolean' },
+        quotaHistory: { type: 'boolean' },
         paceWarn: PERCENT,
         paceAlert: PERCENT,
         quotaWarn: PERCENT,
