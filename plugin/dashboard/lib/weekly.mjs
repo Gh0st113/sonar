@@ -17,34 +17,33 @@ const compareDates = (a, b) => {
 const utcDate = s => (/T\d\d:\d\d$/.test(s) ? `${s}:00Z` : s);
 const isoUtcMinute = s => (Number.isFinite(Date.parse(s)) ? iso(Date.parse(s)).slice(0, 16) : s.slice(0, 16));
 
-// Off-PC usage (remote Cowork, claude.ai, phone), detected between two consecutive weekly readings of the same
-// segment, and also from the last reset (segment start, at 0% and $0) to the first reading: more than an hour apart,
-// and at least 1 percentage point rise for less than $0.50 per point in the logs (a point usually costs much more).
-// Those points are subtracted from later readings' % (localPct) and a slope never bridges across them.
-// One-minute jumps (% rounding) stay below the duration threshold.
-// Segment start = declared exact reset (list form of config's resets key), else app-announced reset - 7d
-// (lib/aggregates.mjs). An undeclared counter reset keeping the same announced reset starts the segment too early:
-// pre-reset cost counts as local (inflated cap) and off-PC points may be missed (lowered cap), skewing the cap either
-// way. The "probable reset" check flags such a reset if the % drops.
-// Removed points = rise - locally paid share (local cost / reference point price).
-// 1-point threshold: % is floored to an integer, so a read rise of N points means between N - 1 and N + 1 real points;
-// a threshold of 2 missed 1-point rises at zero cost. Each period therefore adds +/-1 point of uncertainty (see range).
-// Silence: more than an hour with no reading while over $5 (~2 points) was spent locally = the recorder was not
-// running. Off-PC usage during that silence is invisible: a slope spanning it is kept, marked silence.
-// These amounts apply outside promotions: they are compared against weighted cost (lib/promotions.mjs).
+/**
+ * Off-PC usage (remote Cowork, claude.ai, phone) detection thresholds, applied between two consecutive weekly readings
+ * of the same segment and from segment start (0%, $0) to the first reading: more than an hour apart, and at least 1
+ * percentage point rise for less than $0.50 per point in the logs. Those points are subtracted from later readings
+ * (`localPct`) and a slope never bridges across them; 1-minute jumps (% rounding) stay below the duration threshold.
+ * Segment start is a declared exact reset or app-announced reset minus 7d (`lib/aggregates.mjs`); an undeclared reset
+ * keeping the same announced reset is flagged by the "probable reset" check when `%` drops. Removed points = rise
+ * minus locally paid share (local cost / reference point price). Because `%` is floored to an integer, a 1-point
+ * threshold catches 1-point zero-cost rises and each period adds +/-1 point of uncertainty (see `rangeOf`). Silence
+ * (> 1 h without a reading while > $5 was spent locally) marks a slope as `silence`. Amounts apply outside promotions
+ * and are compared against weighted cost (`lib/promotions.mjs`).
+ */
 export const OFF_PC = { duration: HOUR_MS, points: 1, dollarsPerPoint: 0.5, pointPrice: 2.44, silenceDollars: 5 };
-// Range wider than 25% of central cap -> no cap, range only (fourchetteMin / fourchetteMax, fourchetteIncertaine):
-// e.g. a week where most of the % was used off this PC
+/**
+ * Maximum uncertainty width relative to central cap; beyond 25%, no cap is shown, only the range (`fourchetteMin` /
+ * `fourchetteMax`, `fourchetteIncertaine`), e.g. a week where most `%` was used off this PC.
+ */
 const MAX_WIDTH = 0.25;
-// Minimum % gap for a slope: below this, % rounding weighs too heavily
+/** Minimum `%` gap for a slope; below this, `%` rounding weighs too heavily. */
 const MIN_GAP = 8;
-// Below 10% local, cost / % division is too noisy
+/** Minimum local `%` required to divide cost by `%` without excessive noise. */
 const MIN_LOCAL = 10;
-// Price of one plan point: most recent slopes kept
+/** Number of most recent slopes kept when estimating the price of one plan point. */
 const PRICE_SLOPES = 40;
-// An estimated gauge never says "cap reached": only a limit message or a 100% reading does
+/** Maximum percentage for an estimated gauge; only a limit message or a 100% reading reports "cap reached". */
 const MAX_ESTIMATED_PCT = 99.9;
-// Fields of a plafondsHebdo row: same columns in every row, unused fields for a given state are null
+/** Default fields of a `plafondsHebdo` row so every row shares the same columns (unused fields stay null). */
 const EMPTY_WEEKLY = {
   etat: null, pct: null, enCours: false, projete100: false,
   fourchetteMin: null, fourchetteMax: null, fourchetteIncertaine: false,
@@ -54,18 +53,32 @@ const EMPTY_WEEKLY = {
   depuisReset: null, consommeDepuis: null, sortieDepuis: null, pctDepuis: null, horsDepuis: null, plafondDepuis: null,
   plafondDepuisSortie: null, parties: [],
 };
-// Promotion-weighted cost; without a declared promotion the field is absent and equals actual cost
+/**
+ * Returns promotion-weighted cost; without a declared promotion the field is absent and equals actual cost.
+ * @param {Object} obj row or reading that may carry `coutPondere`
+ * @param {number} cost actual cost fallback
+ * @returns {number} weighted cost
+ */
 const weightOf = (obj, cost) => obj.coutPondere ?? cost;
 
-// Cap if the local share lies between local - n and local + n points; below 10% local, upper bound is unknown
+/**
+ * Computes the cap range when local share lies within `local +/- n` points; below `MIN_LOCAL`, upper bound is null.
+ * @param {number} cost weighted cost in USD
+ * @param {number} local estimated local percentage points
+ * @param {number} n uncertainty margin in points (number of off-PC periods)
+ * @returns {{ min: number, max: number | null }} lower and upper cap bounds
+ */
 const rangeOf = (cost, local, n) => ({
   min: r2(cost * 100 / (local + n)),
   max: local - n >= MIN_LOCAL ? r2(cost * 100 / (local - n)) : null,
 });
 
-// Cost-weighted median of point prices (> 0); null if no slopes. Best L1 predictor of % rises.
-// Off-PC usage can only lower the apparent point price, and a slope mostly spent elsewhere barely cost anything here
-// so it carries almost no weight.
+/**
+ * Computes the cost-weighted median of point prices (> 0), or null if no slopes exist. Best L1 predictor of `%` rises:
+ * off-PC usage can only lower apparent point price, and mostly off-PC slopes carry almost no local cost weight.
+ * @param {Array<{ cost: number, point: number }>} prices slope cost and per-point price entries
+ * @returns {number | null} weighted median dollars per point, or null
+ */
 function weightedMedian(prices) {
   const sorted = [...prices].sort((a, b) => a.point - b.point);
   const half = sorted.reduce((sum, p) => sum + p.cost, 0) / 2;
@@ -77,11 +90,17 @@ function weightedMedian(prices) {
   return null;
 }
 
-// Lower bound of the cap ("at least $X"), when the week has none. The counter restarts at 0% on each segment and each
-// fit within 100%: the cap is at least the costliest segment, chosen or not, never their sum.
-// Compared in weighted cost, then converted to actual dollars of the chosen segment, matching the displayed cap.
-// Tokens come from the same segment: the cap is in dollars, a separate token maximum would mix two segments.
-// segments, chosen: { start, end (ms), cost, weighted, output }, excluding Fable credits
+/**
+ * Computes the lower bound of the cap ("at least $X") when the week has no cap. Because the counter restarts at 0% on
+ * each segment, the cap is at least the costliest segment (compared in weighted cost, converted to actual dollars of
+ * the chosen segment), never their sum; tokens come from the same segment.
+ * @param {Array<{ start: number, end: number, cost: number, weighted: number, output: number }>} segments all segments
+ *   in the window, excluding Fable credits
+ * @param {{ start: number, end: number, cost: number, weighted: number, output: number }} chosen selected segment
+ * @param {Object[]} promotions declared promotions
+ * @param {boolean} [fable=false] whether this is a Fable window
+ * @returns {{ borneBasse: number, borneBasseSortie: number }} lower-bound dollars and output tokens
+ */
 function lowerBound(segments, chosen, promotions, fable = false) {
   let proof = chosen;
   for (const segment of segments) if (segment.weighted > proof.weighted) proof = segment;
@@ -90,14 +109,24 @@ function lowerBound(segments, chosen, promotions, fable = false) {
   return { borneBasse: bound, borneBasseSortie: Math.round(proof.output * bound / proof.cost) };
 }
 
-// Reset declared at a future date (entered early or typo): it has not split anything yet, and the last started segment
-// runs to the end of the week. segments: those of one week or one Fable window, in order.
+/**
+ * Drops segments starting after `now` (e.g. a future reset entered early or by typo) and extends the last started
+ * segment to the end of the window.
+ * @param {Object[]} segments ordered segments of one week or Fable window
+ * @param {number} now reference timestamp in ms
+ * @returns {Object[]} active segments up to `now`
+ */
 function startedSegments(segments, now) {
   const started = segments.filter(s => Date.parse(s.debut) <= now);
   return started.map((s, i) => (i < started.length - 1 ? s : { ...s, fin: segments.at(-1).fin }));
 }
 
-// State of a week (list: WEEKLY_STATES in checks.mjs)
+/**
+ * Determines the state code of a week (full list: `WEEKLY_STATES` in `checks.mjs`).
+ * @param {{ reached: Object | undefined, full: boolean, contradicted: boolean, inProgress: boolean,
+ *   proj: Object | undefined, cap: number | null }} state segment measurements and flags
+ * @returns {string} weekly state code
+ */
 function weeklyState({ reached, full, contradicted, inProgress, proj, cap }) {
   if (reached) return 'atteint';
   if (full) return 'plein';
@@ -108,10 +137,17 @@ function weeklyState({ reached, full, contradicted, inProgress, proj, cap }) {
   return 'pasAtteint';
 }
 
-// data: contents of donnees.json (read-only). resets: whole lost weeks (legacy form of resets key);
-// plans: parsed plans key ({ date, week, plan, changed }); startInstant: from week.mjs.
-// With a promotion (data.promotions), everything is judged in weighted cost; only displayed amounts are actual dollars.
-// Returns weekCap(start, weekTotal) -> weekly comparison row, and slopes.
+/**
+ * Analyzes weekly cap readings and computes slopes and a per-week comparison row builder. With promotions
+ * (`data.promotions`), calculations use weighted cost while displayed amounts are actual dollars.
+ * @param {Object} data contents of `donnees.json` (read-only)
+ * @param {Object} options analysis settings
+ * @param {Object} options.resets legacy whole-week declared resets
+ * @param {Object[]} options.plans parsed plans (`{ date, week, plan, changed }`)
+ * @param {(day: string) => number} options.startInstant reset timestamp helper from `week.mjs`
+ * @param {number} options.now reference timestamp in ms
+ * @returns {{ weekCap: (start: string, weekTotal: Object) => Object, slopes: Object[] }} row builder and slope rows
+ */
 export function analyzeWeekly(data, { resets, plans, startInstant, now }) {
   // Copies: weekly readings receive localPct, afterGap, and afterSilence
   const projections = data.projections.map(p => ({ ...p, weighted: weightOf(p, p.coutAuReleve) }));
@@ -423,10 +459,15 @@ export function analyzeWeekly(data, { resets, plans, startInstant, now }) {
   return { weekCap, slopes };
 }
 
-// Weekly Fable cap per observed window (empty if source has no Fable reading or limit banner).
-// The OFF_PC threshold (calibrated on an all-models cap ~$240) does not apply here: a lower Fable cap would mistake
-// local Fable usage for off-PC usage. Each window follows its highest-% segment (on tie, the last), split by declared
-// resets of type "fable" or "all"; parties: one counter per segment.
+/**
+ * Computes weekly Fable cap rows per observed window (empty if the source has no Fable reading or limit banner). The
+ * `OFF_PC` threshold (calibrated on an all-models cap ~$240) does not apply here because a lower Fable cap would
+ * mistake local Fable usage for off-PC usage. Each window follows its highest-`%` segment (on tie, the last), split
+ * by declared `fable` or `all` resets, with `parties` holding one counter per segment.
+ * @param {Object} data contents of `donnees.json`
+ * @param {{ now: number, timeZone?: string }} options reference timestamp and calendar time zone
+ * @returns {Object[]} Fable weekly cap rows
+ */
 export function analyzeFable(data, { now, timeZone = 'Europe/Paris' }) {
   const caps = (data.plafonds ?? []).filter(p => p.type === 'fable');
   const projections = (data.projections ?? []).filter(p => p.type === 'fable');

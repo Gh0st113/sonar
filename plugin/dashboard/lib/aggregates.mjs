@@ -16,15 +16,15 @@ const addCall = (total, call) => {
   for (const k of SUM_FIELDS) total[k] += call[k];
   total.appels++;
 };
-// Context size of a reply: < 50k, 50-100k, 100-150k, 150-250k, > 250k
+/** Context size thresholds for reply buckets: < 50k, 50-100k, 100-150k, 150-250k, > 250k. */
 const CONTEXT_THRESHOLDS = [50e3, 100e3, 150e3, 250e3];
-// Export codes; display labels are built by page/labels.js
+/** Export codes for context size buckets; display labels are built by `page/labels.js`. */
 export const BUCKETS = ['0-50k', '50-100k', '100-150k', '150-250k', '250k+'];
 export const bucketOf = context => {
   const i = CONTEXT_THRESHOLDS.findIndex(threshold => context < threshold);
   return i === -1 ? CONTEXT_THRESHOLDS.length : i;
 };
-// Below 10%, cost / % is too noisy: such readings are excluded from cap projections
+/** Below 10%, cost / % is too noisy so such readings are excluded from cap projections. */
 const MIN_PCT = 10;
 const compareText = (a, b) => {
   if (a < b) return -1;
@@ -86,9 +86,13 @@ function fromPicodollars(p) {
   return Number(p / COST_SCALE_BIG) + Number(p % COST_SCALE_BIG) / COST_SCALE;
 }
 
-// Each sonar reading sums replies in its window: scanning all replies (and reparsing dates) per reading was O(R * N),
-// ~100s for 2,800 readings and 35,000 replies (past the 120s Refresh timeout). Dates are parsed once, bounds found by
-// binary search, and sums computed in O(1) via prefix sums. Falls back to full scan if an unreadable date breaks order.
+/**
+ * Builds a time index with prefix sums for replies so each sonar reading sums its window in O(log N) instead of
+ * O(R * N) (~100 s for 2,800 readings and 35,000 replies). Falls back to full scan if an unreadable date breaks order.
+ * @param {Object[]} list priced replies sorted by timestamp
+ * @returns {{ list: Object[], times: number[], sorted: boolean, prefCost: BigInt[] | null,
+ *   prefOutput: Float64Array | null }} time index and prefix sums
+ */
 export function indexByTime(list) {
   const times = list.map(a => Date.parse(a.ts));
   const sorted = times.every((t, i) => !Number.isNaN(t) && (i === 0 || t >= times[i - 1]));
@@ -107,7 +111,13 @@ export function indexByTime(list) {
   return { list, times, sorted, prefCost, prefOutput };
 }
 
-// First index whose timestamp is >= bound (or > bound when strict)
+/**
+ * Finds the first index whose timestamp is >= `bound` (or > `bound` when `strict` is true).
+ * @param {number[]} times sorted timestamps in ms
+ * @param {number} bound threshold timestamp in ms
+ * @param {boolean} strict true for strictly greater than `bound`
+ * @returns {number} insertion index in `times`
+ */
 function rankOf(times, bound, strict) {
   let lo = 0, hi = times.length;
   while (lo < hi) {
@@ -119,7 +129,14 @@ function rankOf(times, bound, strict) {
   return lo;
 }
 
-// Replies in [start, end] (endInclusive) or [start, end[, in list order: bit-identical sum to filter
+/**
+ * Slices replies in `[start, end]` (`endInclusive`) or `[start, end[` in list order (bit-identical sum to `filter`).
+ * @param {{ list: Object[], times: number[], sorted: boolean }} indexed output of `indexByTime`
+ * @param {number} start window start in ms
+ * @param {number} end window end in ms
+ * @param {boolean} endInclusive whether `end` is inclusive
+ * @returns {Object[]} replies within the interval
+ */
 export function sliceBetween({ list, times, sorted }, start, end, endInclusive) {
   if (!sorted) {
     return list.filter((_, i) => times[i] >= start && (endInclusive ? times[i] <= end : times[i] < end));
@@ -131,7 +148,15 @@ export function sliceBetween({ list, times, sorted }, start, end, endInclusive) 
   return list.slice(rankOf(times, s, false), rankOf(times, e, endInclusive));
 }
 
-// Sum { calls, cost, output } over [start, end] (endInclusive) or [start, end[ in O(log N) without slicing.
+/**
+ * Sums `{ calls, cost, output }` over `[start, end]` (`endInclusive`) or `[start, end[` in O(log N) without slicing.
+ * @param {{ list: Object[], times: number[], sorted: boolean, prefCost: BigInt[] | null,
+ *   prefOutput: Float64Array | null }} indexed output of `indexByTime`
+ * @param {number} start window start in ms
+ * @param {number} end window end in ms
+ * @param {boolean} [endInclusive=true] whether `end` is inclusive
+ * @returns {{ calls: number, cost: number, output: number }} interval totals
+ */
 export function sumBetween({ list, times, sorted, prefCost, prefOutput }, start, end, endInclusive = true) {
   const s = Number(start), e = Number(end);
   if (Number.isNaN(s) || Number.isNaN(e)) return { calls: 0, cost: 0, output: 0 };
@@ -158,7 +183,11 @@ export function sumBetween({ list, times, sorted, prefCost, prefOutput }, start,
     output: prefOutput[j] - prefOutput[i],
   };
 }
-// The weekly Fable limit only counts calls to Fable models (main reply or advisor step)
+/**
+ * Checks whether a model belongs to the Fable family (counted by the weekly Fable limit, main reply or advisor step).
+ * @param {string} model model name or ID
+ * @returns {boolean} true if the model is a Fable model
+ */
 export const isFable = model => /^Fable(?:\s|$)|^claude-(?:\d+(?:-\d)?-)?fable\b/i.test(String(model ?? ''));
 
 // Cache rebuild (24/11): a reply reading less than half of its thread's previous context from cache and writing at
@@ -185,10 +214,6 @@ const groupBy = (list, keyFn) => {
   }
   return m;
 };
-// replies: priced (computeCosts); compactions: { ts, session, agent, ... } (missing agent = main thread);
-// cache: parsed cache setting (parseCache); shapes: { ts, session, agent, empreinte }.
-// Returns { local day: { principal | sousAgent: { total, compactage, pause, modele, outils, autre } } }, each
-// { nombre, jetons (written to cache), cout (of that write) }; total = all replies of that thread type on that day.
 const threadKey = (session, agent) => (agent ? `${session}/${agent}` : session);
 function rebuildCause({ times, shapeChanges, t0, t1, maxDuration, model, prevModel }) {
   const inInterval = list => list.some(t => t > t0 && t <= t1);
@@ -198,6 +223,16 @@ function rebuildCause({ times, shapeChanges, t0, t1, maxDuration, model, prevMod
   if (inInterval(shapeChanges)) return 'outils';
   return 'autre';
 }
+/**
+ * Classifies cache rebuilds per local day and thread (`principal` or `sousAgent`), returning `{ nombre, jetons, cout }`
+ * per cause plus `total` (all replies of that thread type on that day).
+ * @param {Object[]} replies priced replies (from `computeCosts`)
+ * @param {Object[]} compactions compaction records `{ ts, session, agent, ... }` (missing `agent` = main thread)
+ * @param {Object} [cache=DEFAULT_CACHE] parsed cache setting from `parseCache`
+ * @param {Object[]} [shapes=[]] request shape records `{ ts, session, agent, empreinte }`
+ * @param {string} [timeZone='Europe/Paris'] calendar day time zone
+ * @returns {Object} map of local day to thread-type rebuild counters
+ */
 export function computeRebuilds(replies, compactions, cache = DEFAULT_CACHE, shapes = [], timeZone = 'Europe/Paris') {
   const byDay = {};
   const emptyCounts = () => Object.fromEntries(['total', ...CAUSES].map(c => [c, { nombre: 0, jetons: 0, cout: 0 }]));
@@ -253,11 +288,27 @@ export function computeRebuilds(replies, compactions, cache = DEFAULT_CACHE, sha
   return byDay;
 }
 
-// calls, limits, compactions, shapes: values from the archive Maps; readings: readings from all sources, in
-// releves.json shape. cycle: weekly reset; resets, exactResets: resets key from config.local.json (two forms);
-// promotions: promotions key (parsePromotions); fableCredits: fableCredits key (parseFableCredits);
-// cache: cache key (parseCache), defaults when omitted; projectName: retroactive rename (#69), identity by default.
-// Returns donnees.json fields from total onward, plus sansTarif (models counted at $0).
+/**
+ * Aggregates replies, limits, compactions, request shapes, and quota readings into `donnees.json` fields (from `total`
+ * onward) plus `sansTarif` (models counted at $0).
+ * @param {Object} params aggregation inputs and settings
+ * @param {Iterable<Object>} params.calls reply values from the archive Map
+ * @param {Iterable<Object>} params.limits rate-limit banners from the archive Map
+ * @param {Iterable<Object>} [params.compactions=[]] compaction records from the archive Map
+ * @param {Iterable<Object>} [params.shapes=[]] request shape records from the archive Map
+ * @param {Object[]} params.readings quota readings from all sources, in `readings.json` shape
+ * @param {Object} params.prices API price map from `loadPrices`
+ * @param {Object} params.tiers long-context tier map from `loadPrices`
+ * @param {Object} params.cycle weekly reset cycle from `parseCycle`
+ * @param {Object} params.resets legacy whole-week resets from config
+ * @param {Object[]} params.exactResets exact timestamp resets from config
+ * @param {Object} [params.cache] parsed cache setting from `parseCache` (defaults when omitted)
+ * @param {(key: string) => string} [params.projectName] retroactive project renamer (#69), identity by default
+ * @param {string} [params.timeZone='Europe/Paris'] calendar day time zone
+ * @param {Object[]} [params.promotions=[]] parsed promotions from `parsePromotions`
+ * @param {Object[]} [params.fableCredits=[]] parsed Fable credit windows from `parseFableCredits`
+ * @returns {Object} aggregated dataset for `donnees.json` plus `sansTarif`
+ */
 export function aggregate({
   calls, limits, compactions = [], shapes = [], readings, prices, tiers, cycle, resets, exactResets, cache,
   projectName = x => x, timeZone = 'Europe/Paris', promotions = [], fableCredits = [],

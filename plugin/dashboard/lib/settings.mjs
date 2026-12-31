@@ -2,16 +2,23 @@
 // Pure: no imports, no files read. config.mjs is the sole reader of the file and adds the "config.local.json: " prefix.
 // Cycle (weeklyReset / remiseAZero key): day of week and UTC time; default: Sunday 10:00 UTC (original behavior).
 
-// Canonical French day names are kept on disk (donnees.json reset.jour, export/reglages.json jour) for compatibility.
+/**
+ * Canonical French weekday names kept on disk (`donnees.json` `reset.jour`, `export/reglages.json` `jour`) for
+ * compatibility.
+ */
 const DAYS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
-// Accepted names (French and English), matched case-insensitively
+/** Accepted weekday names (French and English), matched case-insensitively. */
 const DAY_NAMES = new Map([
   ...DAYS.map((d, i) => [d, i]),
   ['sunday', 0], ['monday', 1], ['tuesday', 2], ['wednesday', 3], ['thursday', 4], ['friday', 5], ['saturday', 6],
 ]);
 export const DEFAULT_CYCLE = { day: 'dimanche', dayNum: 0, hourUTC: '10:00' };
 
-// Validates and normalizes weeklyReset: undefined -> default; else { day, dayNum, hourUTC } or throws Error
+/**
+ * Validates and normalizes the `weeklyReset` setting (`undefined` yields `DEFAULT_CYCLE`).
+ * @param {Object | undefined} value raw `weeklyReset` config value
+ * @returns {{ day: string, dayNum: number, hourUTC: string }} normalized reset cycle
+ */
 export function parseCycle(value) {
   if (value === undefined) return { ...DEFAULT_CYCLE };
   if (value === null || typeof value !== 'object' || Array.isArray(value))
@@ -32,25 +39,40 @@ export function parseCycle(value) {
   return { day: DAYS[dayNum], dayNum, hourUTC: `${m[1]}:${m[2]}` };
 }
 
-// Used limit resets (resets key), two forms, one OR the other:
-//  - legacy: object { "YYYY-MM-DD": "when" } -> whole week marked "reset used (...)", zero cap (original behavior);
-//  - new: list [{ "when": "YYYY-MM-DDTHH:MMZ", "type": "weekly" | "hebdo" | "fable" | "all", "note": "optional text" }]
-//    -> "weekly" (stored as "hebdo") splits the all-models week; "fable" splits the 5h and weekly Fable windows without
-//    touching the all-models week; "all" (English name only, #134) splits all three.
-// weekStart: same function as export (createCycle(cycle).weekStart), to assign each reset to its week.
-// Returns { weeks: { 'YYYY-MM-DD': 'when' }, exact: [{ when: ms, type, note, week }] }; the new form never fills
-// `weeks` (otherwise export would mark the whole week lost and cancel the split).
+// Used limit resets (resets key).
 const RESET_TYPES = ['hebdo', 'fable', 'all'];
-// Counters split by a declared reset: single place defining what "all" covers
+/**
+ * Checks whether a declared reset splits the all-models weekly counter (single source of truth for "all").
+ * @param {string} type normalized reset type (`'hebdo'`, `'fable'` or `'all'`)
+ * @returns {boolean} true if the weekly counter is split
+ */
 export const resetSplitsWeekly = type => type !== 'fable';
+/**
+ * Checks whether a declared reset splits the Fable counters (single source of truth for "all").
+ * @param {string} type normalized reset type (`'hebdo'`, `'fable'` or `'all'`)
+ * @returns {boolean} true if the Fable counters are split
+ */
 export const resetSplitsFable = type => type === 'fable' || type === 'all';
 const RESET_FIELDS = ['when', 'type', 'note'];
-const WHEN_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/; // UTC, Z required, seconds rejected
-// Milliseconds of a "YYYY-MM-DDTHH:MMZ" instant, NaN if malformed or impossible (Feb 31)
+/** Strict UTC minute timestamp pattern (`Z` required, seconds rejected). */
+const WHEN_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/;
+/**
+ * Parses a `YYYY-MM-DDTHH:MMZ` UTC instant into ms, returning `NaN` if malformed or impossible (e.g. Feb 31).
+ * @param {*} text candidate UTC timestamp string
+ * @returns {number} timestamp in ms, or `NaN`
+ */
 function parseInstant(text) {
   const ms = typeof text === 'string' && WHEN_RE.test(text) ? Date.parse(text) : NaN;
   return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 16) === text.slice(0, 16) ? ms : NaN;
 }
+/**
+ * Validates and normalizes the `resets` setting: either legacy `{ "YYYY-MM-DD": "when" }` (marks whole week lost) or
+ * list `[{ when, type, note }]` (`"weekly"` / `"hebdo"` splits the all-models week, `"fable"` splits Fable windows,
+ * `"all"` splits all three). The list form never populates `weeks` so export does not cancel the split.
+ * @param {Object | Object[] | undefined} value raw `resets` config value
+ * @param {(ms: number) => string} weekStart cycle helper assigning each instant to its plan week
+ * @returns {{ weeks: Record<string, string>, exact: Object[] }} normalized legacy weeks and exact resets
+ */
 export function parseResets(value, weekStart) {
   if (value === undefined) return { weeks: {}, exact: [] };
   if (Array.isArray(value)) {
@@ -113,12 +135,7 @@ export function parseResets(value, weekStart) {
   return { weeks: { ...value }, exact: [] };
 }
 
-// Manually declared plans (plans / forfaits key): { "YYYY-MM-DD": "label" } = this plan starting from the week
-// containing that date. Label = free text, trimmed, restricted alphabet (no parentheses or %: they would make the
-// status sentence built by the page ambiguous). Returns sorted by date: [{ date, week, plan, changed }], where
-// changed is true if the label differs from the previous one (case-insensitive).
-// weekStart: same function as export. Week of a date = the reset instant on that day, so the reset day falls into the
-// new week regardless of the cycle hour.
+// Manually declared plans (plans / forfaits key).
 const PLAN_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const LABEL_RE = /^[\p{L}\p{N} .+-]+$/u;
 function compareText(a, b) {
@@ -126,6 +143,15 @@ function compareText(a, b) {
   if (a > b) return 1;
   return 0;
 }
+/**
+ * Validates and normalizes manually declared `plans` (`{ "YYYY-MM-DD": "label" }`, sorted by date).
+ * Labels use a restricted alphabet (no parentheses or `%` so status sentences stay unambiguous); each date's week is
+ * evaluated at the cycle reset hour so reset days land in the new week.
+ * @param {Object | undefined} value raw `plans` config value
+ * @param {{ day: string, dayNum: number, hourUTC: string }} cycle normalized reset cycle
+ * @param {(ms: number) => string} weekStart cycle helper assigning each instant to its plan week
+ * @returns {Array<{ date: string, week: string, plan: string, changed: boolean }>} sorted plan entries
+ */
 export function parsePlans(value, cycle, weekStart) {
   if (value === undefined) return [];
   if (value === null || typeof value !== 'object' || Array.isArray(value))
@@ -160,7 +186,13 @@ export function parsePlans(value, cycle, weekStart) {
   }));
 }
 
-// UTC boundary of a declared period; where: index in its list, for error messages
+/**
+ * Parses a UTC boundary field of a declared period.
+ * @param {Object} period raw period object
+ * @param {string} field boundary property name (`'start'` or `'end'`)
+ * @param {string} where list index label for error messages
+ * @returns {number} timestamp in ms
+ */
 function parseBound(period, field, where) {
   const ms = parseInstant(period[field]);
   if (Number.isNaN(ms)) {
@@ -172,12 +204,16 @@ function parseBound(period, field, where) {
   return ms;
 }
 
-// Temporary promotions (promotions key, #134): [{ start, end, multiplier, fable, note }], UTC windows [start, end[
-// where the counter fills `multiplier` times slower. Never inferred: depends on account and plan.
-// fable: false when Fable is billed via credits (Pro). New key: English names only.
-// Returns [{ debut, fin (ms), multiplicateur, fable, note }] (on-disk donnees.json schema), sorted, non-overlapping.
+// Temporary promotions (promotions key, #134).
 const PROMO_FIELDS = ['start', 'end', 'multiplier', 'fable', 'note'];
-const MULTIPLIER_MIN = 0.1, MULTIPLIER_MAX = 10; // beyond that: more likely a typo than a promotion
+/** Multiplier bounds (values outside are more likely typos than promotions). */
+const MULTIPLIER_MIN = 0.1, MULTIPLIER_MAX = 10;
+/**
+ * Validates and normalizes declared temporary `promotions` (`[{ start, end, multiplier, fable, note }]`).
+ * Never inferred because promotions depend on account and plan (`fable: false` when Fable is billed via credits).
+ * @param {Object[] | undefined} value raw `promotions` config list
+ * @returns {Object[]} sorted, non-overlapping windows ({ debut, fin, multiplicateur, fable, note })
+ */
 export function parsePromotions(value) {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw new Error('must be a list [{ "start": "...Z", "end": "...Z", "multiplier": 2 }]');
@@ -212,11 +248,14 @@ export function parsePromotions(value) {
   return parsed;
 }
 
-// Periods when Fable uses usage credits instead of plan limits (fableCredits key, #135):
-// [{ start, end }], UTC windows [start, end[, omitted end = still ongoing. Never inferred from the plan: its label is
-// free text, and a launch offer included Fable in Pro from 9 to 16/11/2026. New key: English names only.
-// Returns [{ debut, fin }] (ms, fin null if open; on-disk donnees.json schema), sorted, non-overlapping.
+// Periods when Fable uses usage credits instead of plan limits (fableCredits key, #135).
 const CREDITS_FIELDS = ['start', 'end'];
+/**
+ * Validates and normalizes `fableCredits` periods (`[{ start, end? }]`) when Fable uses usage credits instead of plan
+ * limits (never inferred from plan labels; omitted `end` means ongoing).
+ * @param {Object[] | undefined} value raw `fableCredits` config list
+ * @returns {Array<{ debut: number, fin: number | null }>} sorted, non-overlapping credit periods
+ */
 export function parseFableCredits(value) {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw new Error('must be a list [{ "start": "...Z", "end": "...Z" }] (end optional)');
@@ -241,8 +280,12 @@ export function parseFableCredits(value) {
   return parsed;
 }
 
-// Root of the sonar repo when code runs inside it (plugin/dashboard of a clone or worktree, where .git is a file),
-// otherwise null: installed app plugin, or npm package inside a git project's node_modules.
+/**
+ * Finds the root of the sonar repository when running inside a clone or worktree (`.git` directory or file).
+ * Returns null for an installed app plugin or an npm package inside another project's `node_modules`.
+ * @param {{ here: string, exists: (p: string) => boolean, join?: (a: string, b: string) => string }} opts path probes
+ * @returns {string | null} sonar repository root, or null outside a sonar checkout
+ */
 export function sonarRoot({ here, exists, join = (a, b) => `${a}/${b}` }) {
   const plugin = join(here, '..');
   const root = join(plugin, '..');
@@ -250,12 +293,16 @@ export function sonarRoot({ here, exists, join = (a, b) => `${a}/${b}` }) {
   return exists(manifest) && exists(join(root, '.git')) ? root : null;
 }
 
-// Data directories git-ignored inside the code folder
+/** Git-ignored data directory names allowed inside the code folder. */
 export const DATA_DIRS = ['data', 'donnees'];
 
-// Refusal message for a location git could publish, or null if allowed. Inside the whole sonar repo, only data/ and
-// donnees/ under the code folder are allowed, plus the code folder itself for settings (settings: true).
-// Pure: `relative` is realRelative (files.mjs), so symlinks, Windows short names or case differences cannot bypass it.
+/**
+ * Returns a refusal message if `path` lies inside the sonar repo where git could publish it, or null if allowed.
+ * Only `data/` and `donnees/` under `here` are permitted, plus `here` itself when `settings` is true.
+ * Uses `realRelative` so symlinks, Windows short names and casing differences cannot bypass the guard.
+ * @param {Object} opts guard inputs (`{ root, here, path, source, relative, settings? }`)
+ * @returns {string | null} refusal reason, or null if allowed
+ */
 export function refuseInsideRepo({ root, here, path, source, relative, settings = false }) {
   const outside = /^(?:\.\.(?:[\\/]|$)|[A-Za-z]:[\\/]|[\\/])/;
   if (outside.test(relative(root, path))) return null;
@@ -265,12 +312,14 @@ export function refuseInsideRepo({ root, here, path, source, relative, settings 
     + `data could be published. Choose a directory outside the repository, or data/ (or donnees/) inside ${here}.`;
 }
 
-// Base folder for settings and data (issue #19). Pure: file existence is passed via `exists`.
-// Non-empty CONSO_TOKENS_DIR -> that folder. Otherwise, code folder containing .git, config.local.json or donnees/, or
-// inside a sonar repo (sonarRoot) -> "clone" mode, base = code folder (original behavior). Otherwise (npm package or
-// installed plugin) -> "package" mode, base = <home>/.conso-tokens. CONSO_TOKENS_SONAR=1 (set by "update --sonar")
-// always gives "package" mode so the sonar button keeps one archive wherever it runs from.
+/** Entries inside the code folder that identify a git clone rather than an installed package. */
 export const CLONE_MARKERS = ['.git', 'config.local.json', 'donnees'];
+/**
+ * Chooses the base folder for settings and data (`CONSO_TOKENS_DIR`, clone folder, or `<home>/.conso-tokens`).
+ * `CONSO_TOKENS_SONAR=1` forces package mode so sonar launchers share one archive regardless of install location.
+ * @param {Object} opts detection inputs (`{ here, exists, env?, home, join? }`)
+ * @returns {{ mode: 'clone' | 'package', base: string, forced: boolean }} resolved base directory and mode
+ */
 export function chooseBase({ here, exists, env = {}, home, join = (a, b) => `${a}/${b}` }) {
   const clone = env.CONSO_TOKENS_SONAR !== '1'
     && (CLONE_MARKERS.some(n => exists(join(here, n))) || sonarRoot({ here, exists, join }) !== null);
@@ -287,9 +336,7 @@ export function chooseBase({ here, exists, env = {}, home, join = (a, b) => `${a
   return { mode, base: forced ?? defaultBase, forced: forced !== null };
 }
 
-// Bilingual config keys (lot 1): each setting can be written with its English name OR its legacy French name, never
-// both. legacyNames returns a copy normalized to the canonical English keys (while keeping reset type "hebdo" as the
-// canonical code stored on disk for "weekly" / "hebdo").
+// Bilingual config keys (lot 1): English and legacy French pairs.
 const KEY_PAIRS = [
   ['dataDir', 'dossierDonnees'], ['projectPattern', 'motifProjet'], ['renameProjects', 'renommerProjets'],
   ['weeklyReset', 'remiseAZero'], ['plans', 'forfaits'], ['gaps', 'trous'],
@@ -307,6 +354,12 @@ function oneNamePerField(obj, pairs, where) {
   }
   return copy;
 }
+/**
+ * Returns a copy of the raw config normalized from legacy French keys to canonical English keys.
+ * Rejects configs specifying both names of the same setting; keeps reset type `"hebdo"` canonical on disk.
+ * @param {Object} c raw parsed `config.local.json` object
+ * @returns {Object} normalized config object
+ */
 export function legacyNames(c) {
   const copy = { ...c };
   for (const [current, legacy] of KEY_PAIRS) {
@@ -327,14 +380,17 @@ export function legacyNames(c) {
   return copy;
 }
 
-// Cache rebuild settings (cache key): TTL and write threshold for main conversation and subagents.
-// ttl: "auto" (read from logs per call), "5m", or "1h" (forced); minWrite: cache write tokens threshold for a miss.
-// New key: English names only.
+/** Default cache rebuild settings (TTL and minimum cache-write token threshold) for main and subagents. */
 export const DEFAULT_CACHE = {
   main: { ttl: 'auto', minWrite: 20000 },
   subagents: { ttl: 'auto', minWrite: 10000 },
 };
 const TTLS = ['auto', '5m', '1h'];
+/**
+ * Validates and normalizes the `cache` setting (`ttl`: `"auto"`, `"5m"` or `"1h"`; positive integer `minWrite`).
+ * @param {Object | undefined} value raw `cache` config value
+ * @returns {{ main: Object, subagents: Object }} normalized cache settings ({ ttl, minWrite } each)
+ */
 export function parseCache(value) {
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   if (value === undefined)
@@ -359,10 +415,13 @@ export function parseCache(value) {
   return { main: parseEntry('main', DEFAULT_CACHE.main), subagents: parseEntry('subagents', DEFAULT_CACHE.subagents) };
 }
 
-// Context goal (contextGoal key, issue #16): maximum share of calls above 150k, as a whole percentage (0.4 = "under
-// 40%"); fractional percentages would produce awkward wording like "under 37.5%". The 150k threshold stays fixed
-// (export context buckets depend on it). New key: English name only.
+/** Default maximum share of calls above 150k context tokens (50%). */
 export const DEFAULT_CONTEXT_GOAL = { maxShare: 0.5 };
+/**
+ * Validates and normalizes `contextGoal` (`maxShare` as a whole percentage in 0.01..1; the 150k threshold is fixed).
+ * @param {Object | undefined} value raw `contextGoal` config value
+ * @returns {{ maxShare: number }} normalized context goal
+ */
 export function parseContextGoal(value) {
   if (value === undefined) return { ...DEFAULT_CONTEXT_GOAL };
   if (value === null || typeof value !== 'object' || Array.isArray(value))
@@ -382,8 +441,12 @@ export function parseContextGoal(value) {
   return { maxShare: r / 100 };
 }
 
-// Default data folder when dataDir is not set: "donnees" only if it is the sole existing one (older install), else
-// "data". Both present -> stop before writing anything. Pure: existence passed via `exists`.
+/**
+ * Picks the default data subdirectory (`"donnees"` only if it is the sole existing one, else `"data"`).
+ * Throws if both `"data"` and `"donnees"` exist under `base`.
+ * @param {{ base: string, exists: (p: string) => boolean, join?: (a: string, b: string) => string }} opts probes
+ * @returns {'data' | 'donnees'} chosen subdirectory name
+ */
 export function chooseDataDir({ base, exists, join = (a, b) => `${a}/${b}` }) {
   const data = exists(join(base, 'data')), donnees = exists(join(base, 'donnees'));
   if (data && donnees)
@@ -391,9 +454,7 @@ export function chooseDataDir({ base, exists, join = (a, b) => `${a}/${b}` }) {
   return donnees ? 'donnees' : 'data';
 }
 
-// Display name of a workspace from its log key (e.g. "C--Users-me-Documents-Code-project") or an archived pre-#69
-// project field (idempotent). User rules (`rename`, then `pattern`) run before default Claude Desktop scratch grouping
-// so they can override it.
+/** Display name assigned to Claude Desktop scratch workspaces. */
 export const CLAUDE_DESKTOP_SCRATCH_NAME = 'Claude Desktop (scratch)';
 // Claude Desktop app folder before scratch-workspaces (Local/Roaming, Application Support, .config/.local):
 // a user folder under ~/Documents/claude/... or ~/.claude/... is never grouped by mistake.
@@ -401,6 +462,12 @@ const SCRATCH_WORKSPACES =
   '(?:^|-)(?:Local|Roaming|Application-Support|config|share)-Claude-(?:.*-)?scratch-workspaces(?:-|$)';
 const SCRATCH_TEMP = '(?:^|-)(?:temp|tmp)-claude-(?:.*-)?scratchpad(?:$|-)';
 const SCRATCH_CLAUDE_DESKTOP = new RegExp(`${SCRATCH_WORKSPACES}|${SCRATCH_TEMP}`, 'i');
+/**
+ * Builds a workspace display-name resolver from log keys or archived project fields (idempotent).
+ * User rules (`rename`, then `pattern`) run before default Claude Desktop scratch grouping so they can override it.
+ * @param {{ home?: string, pattern?: RegExp | null, rename?: Array<[RegExp, string]> }} [opts] naming rules
+ * @returns {(key: string) => string} project display-name resolver
+ */
 export function makeProjectName({ home = '', pattern = null, rename = [] } = {}) {
   const prefix = home ? home.replace(/[^A-Za-z0-9]/g, '-') + '-' : '';
   const prefixLower = prefix.toLowerCase();
@@ -419,9 +486,7 @@ export function makeProjectName({ home = '', pattern = null, rename = [] } = {})
   };
 }
 
-// Known missing-log periods (gaps / trous key): [[start, end, reason], ...].
-// YYYY-MM-DD bounds must be real calendar dates (an impossible date yields NaN in tables.mjs and empties series) and
-// stay within plausible years (otherwise day-by-day loops would explode).
+// Known missing-log periods (gaps / trous key).
 const GAP_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const GAP_MIN_YEAR = 2020;
 function calendarDate(text, label, maxYear) {
@@ -437,6 +502,13 @@ function calendarDate(text, label, maxYear) {
   }
 }
 
+/**
+ * Validates known missing-log periods (`gaps` / `trous` key: `[[start, end, reason], ...]`).
+ * Rejects impossible calendar dates and implausible years so downstream day-by-day loops stay bounded.
+ * @param {Array<[string, string, string]> | undefined} value raw `gaps` config value
+ * @param {number} [maxYear] upper year bound (defaults to current UTC year + 1)
+ * @returns {Array<[string, string, string]>} validated gap triplets
+ */
 export function parseGaps(value, maxYear = new Date().getUTCFullYear() + 1) {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw new Error('must be a list [[start, end, reason], ...]');
@@ -456,9 +528,13 @@ export function parseGaps(value, maxYear = new Date().getUTCFullYear() + 1) {
   });
 }
 
-// Calendar-day time zone (timeZone key, issue #98): canonical IANA name (e.g. "Europe/Paris", "America/New_York").
-// New key: English name only. Normalized via Intl to avoid case mismatches.
+/** Default IANA time zone for calendar days. */
 export const DEFAULT_TIMEZONE = 'Europe/Paris';
+/**
+ * Validates and normalizes `timeZone` via `Intl` to its canonical IANA identifier.
+ * @param {string | undefined} value raw `timeZone` config value
+ * @returns {string} canonical IANA time zone name
+ */
 export function parseTimeZone(value) {
   if (value === undefined) return DEFAULT_TIMEZONE;
   if (typeof value !== 'string' || !value.trim()) {
@@ -472,11 +548,15 @@ export function parseTimeZone(value) {
   }
 }
 
-// Per-step timeout for updates triggered from the local server (updateTimeoutSeconds key, issue #92):
-// integer in seconds between 5 and 3600 (1h), default 120s. New key: English name only.
+// Per-step timeout bounds for local-server updates (`updateTimeoutSeconds` key, issue #92), in seconds.
 export const UPDATE_TIMEOUT_MIN = 5;
 export const UPDATE_TIMEOUT_MAX = 3600;
 export const UPDATE_TIMEOUT_DEFAULT = 120;
+/**
+ * Validates `updateTimeoutSeconds` (integer seconds between `UPDATE_TIMEOUT_MIN` and `UPDATE_TIMEOUT_MAX`).
+ * @param {number | undefined} value raw `updateTimeoutSeconds` config value
+ * @returns {number} validated timeout in seconds
+ */
 export function parseUpdateTimeout(value) {
   if (value === undefined) return UPDATE_TIMEOUT_DEFAULT;
   if (!Number.isInteger(value) || value < UPDATE_TIMEOUT_MIN || value > UPDATE_TIMEOUT_MAX) {
@@ -488,9 +568,12 @@ export function parseUpdateTimeout(value) {
   return value;
 }
 
-// Antigravity source (antigravity key, #130): { "enabled": true } to read its transcripts under ~/.gemini, off by
-// default (nothing outside Claude Code is read unless requested). An object rather than a boolean so future settings
-// (shared quota) fit without changing its shape. New key: English name only.
+/**
+ * Validates the `antigravity` setting (`{ enabled: boolean }`, off by default).
+ * Stored as an object rather than a boolean so future source settings fit without changing its shape.
+ * @param {Object | undefined} value raw `antigravity` config value
+ * @returns {{ enabled: boolean }} normalized Antigravity setting
+ */
 export function parseAntigravity(value) {
   if (value === undefined) return { enabled: false };
   if (value === null || typeof value !== 'object' || Array.isArray(value))
@@ -502,8 +585,12 @@ export function parseAntigravity(value) {
   return { enabled: value.enabled };
 }
 
-// Like a group policy: if config.local.json sets the key, it wins and locks the page switch.
-// Raw values, undefined = no choice on that side.
+/**
+ * Resolves the effective Antigravity source state from config and page choice (`config` wins and locks the switch).
+ * @param {Object | undefined} config raw `antigravity` value from `config.local.json`, or undefined
+ * @param {Object | undefined} page raw `antigravity` value from `page-settings.json`, or undefined
+ * @returns {{ enabled: boolean, locked: boolean }} effective state and lock flag
+ */
 export function chooseAntigravity(config, page) {
   const locked = config !== undefined;
   return { ...parseAntigravity(locked ? config : page), locked };

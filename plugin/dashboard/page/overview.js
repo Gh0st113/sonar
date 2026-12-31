@@ -5,12 +5,21 @@ import { el } from './view-utils.js';
 
 const TRACK_HEIGHT = 12;
 
-// margin: width of the fixed vertical axis overlapping the start of the frame
+/**
+ * Computes the visible scrollable width inside a chart frame.
+ * @param {Element} frame scrolling container
+ * @param {Element} container fallback outer container
+ * @param {number} margin width of the fixed vertical axis overlapping the start of the frame
+ * @returns {number} visible width in pixels (at least 1)
+ */
 export const visibleWidth = (frame, container, margin) => (
   Math.max(1, (frame.clientWidth || container.clientWidth || 600) - margin)
 );
 
-// Drag the chart itself. Below 4 px, treat it as a shaky click.
+/**
+ * Enables click-and-drag horizontal scrolling on the chart frame (moves below 4 px are treated as a shaky click).
+ * @param {Element} frame scrolling container
+ */
 function attachDrag(frame) {
   let startX = null, startScroll = 0;
   frame.addEventListener('pointerdown', ev => {
@@ -63,8 +72,21 @@ export function clearOverview(overviewEl) {
   overviewEl.replaceChildren();
 }
 
-// wide: chart scrolls; otherwise the full track is shown without interaction. step: width of one column.
-// drawBackground(svg, trackWidth, height): data summary. onScroll(position, visibleWidth): called on every move.
+/**
+ * Attaches an interactive overview strip synced with a scrollable chart frame.
+ * @param {Element | null} overviewEl overview strip container
+ * @param {Element} container outer chart card container
+ * @param {{
+ *   frame: Element,
+ *   wide: boolean,
+ *   margin: number,
+ *   width: number,
+ *   step: number,
+ *   title: string,
+ *   drawBackground: (svg: Object, trackWidth: number, height: number) => void,
+ *   onScroll?: (position: number, visibleWidth: number) => void,
+ * }} opts strip configuration (`wide`: chart scrolls; `step`: width of one column)
+ */
 export function attachOverview(overviewEl, container, {
   frame, wide, margin, width, step, title, drawBackground, onScroll = () => {},
 }) {

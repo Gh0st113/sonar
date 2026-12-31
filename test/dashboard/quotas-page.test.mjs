@@ -109,8 +109,8 @@ test('reset at unknown time: stated in title, bar without marker; finished week:
   assert.match(text('vueQuotaGemini', ok([row]), 'en'), /^Current Gemini week, since a reset at an unknown time/);
   assert.match(text('vueQuotaGemini', ok([{ ...GEMINI, debut: '2026-12-15T16:00:00.000Z' }]), 'en'),
     /^Current Gemini week, since the reset seen on Tuesday, December 15 at 5:00 PMOfficial percentage/);
-  for (const debut of [null, '2026-12-15T16:00:00.000Z']) {
-    const ended = text('vueQuotaGemini', ok([{ ...GEMINI, debut, remise: '2026-12-17T03:00:00.000Z' }]));
+  for (const start of [null, '2026-12-15T16:00:00.000Z']) {
+    const ended = text('vueQuotaGemini', ok([{ ...GEMINI, debut: start, remise: '2026-12-17T03:00:00.000Z' }]));
     assert.match(ended, /^Semaine GeminiRemis à zéro /);
   }
 });

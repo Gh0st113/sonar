@@ -15,17 +15,31 @@ import { compareModels } from './models.js';
 
 const instant = day => Date.parse(day + 'T12:00:00Z');
 const dayDiff = (start, end) => Math.round((instant(end) - instant(start)) / DAY_MS);
-// 0 = Monday
+/**
+ * Returns the ISO weekday index (0 = Monday, 6 = Sunday) of an ISO date.
+ * @param {string} day ISO date (`YYYY-MM-DD`)
+ * @returns {number} weekday index from 0 to 6
+ */
 const weekdayIndex = day => (new Date(instant(day)).getUTCDay() + 6) % 7;
 
-// A sum with no replies is a true 0; with replies where none has the value, it is unknown
+/**
+ * Sums a numeric field across rows. Empty rows return a true `0`; non-empty rows where every value is unknown return
+ * `null`.
+ * @param {object[]} rows source rows
+ * @param {string} field property name to sum
+ * @returns {number | null} summed value, `0` if empty, or `null` if all values are unknown
+ */
 const sum = (rows, field) => (
   rows.reduce((total, r) => addKnown(total, r[field]), rows.length ? null : 0)
 );
 const ratio = (a, b) => (a === null || !b ? null : a / b);
 
-// Displayed days: the requested period, excluding days before the first data or after the last, which
-// would look like days without activity. null: nothing to show.
+/**
+ * Computes the displayed date range for the requested period, clipped to available data so days before the first or
+ * after the last record do not look like inactive days.
+ * @param {object} ctx page context
+ * @returns {{ start: string, end: string, n: number, full: boolean } | null} clipped range, or `null` if empty
+ */
 export function viewRange(ctx) {
   const first = ctx.firstDay(), last = ctx.lastDay();
   if (!first || !last) return null;
@@ -46,11 +60,22 @@ function periodSessions(ctx) {
   const table = ctx.table('sessions');
   return table.status === 'ok' ? sessionsInPeriod(table.data, ctx.period, ctx.lastDay()) : [];
 }
-// The unit not selected by the dollars / tokens toggle: shown second in tooltips
+/**
+ * Returns the field name of the unit not selected by the dollars/tokens toggle (shown second in tooltips).
+ * @param {object} ctx page context
+ * @returns {'cout' | 'jetons'} secondary metric field name
+ */
 const otherField = ctx => (ctx.inTokens() ? 'cout' : 'jetons');
 
-const MAX_DELTA = 999; // in %; beyond this, the two amounts speak louder
-// Integer % change between two periods; null if either total is unknown, zero initially or incomplete
+/** Maximum percentage delta displayed; beyond this threshold, the two amounts speak louder. */
+const MAX_DELTA = 999;
+/**
+ * Computes the integer percentage change between two periods.
+ * @param {object[]} prevRows rows from the preceding comparison period
+ * @param {object[]} rows rows from the current period
+ * @param {string} field metric field name (`'cout'` or `'jetons'`)
+ * @returns {number | null} integer percentage change, or `null` if unknown, zero initially, incomplete, or out of range
+ */
 function computeDelta(prevRows, rows, field) {
   const prev = sum(prevRows, field), total = sum(rows, field);
   // In tokens, an unpriced reply counts; appelsIncomplets (missing counter or unpriced cache write) cautiously
@@ -62,7 +87,12 @@ function computeDelta(prevRows, rows, field) {
   return total > 0 ? Math.max(-99, pct) : pct; // -100%: nothing left at all
 }
 
-// "From ... to ...", and the same span right before, only if the data covers it completely
+/**
+ * Computes the period summary total and, if data fully covers the preceding span of equal length, its comparison
+ * total and percentage delta.
+ * @param {object} ctx page context
+ * @returns {object | null} summary metrics, or `null` if no data is available
+ */
 export function computeSummary(ctx) {
   const range = viewRange(ctx);
   if (!range || ctx.table('modeles').status !== 'ok') return null;
@@ -77,8 +107,12 @@ export function computeSummary(ctx) {
   return { ...summary, prev: sum(prevRows, field), delta: computeDelta(prevRows, rows, field) };
 }
 
-// Today's spend if the data includes today, else the last day the chosen model replied. null: that
-// day is outside the requested period, or there is none.
+/**
+ * Computes today's value if the data includes today, otherwise the last active day for the selected model.
+ * @param {object} ctx page context
+ * @param {number} [now] current timestamp in ms
+ * @returns {{ day: string, inProgress: boolean, value: number | null } | null} day metrics, or `null` if out of range
+ */
 export function computeDay(ctx, now = Date.now()) {
   const table = ctx.table('modeles');
   if (table.status !== 'ok') return null;
@@ -95,8 +129,13 @@ export function computeDay(ctx, now = Date.now()) {
 
 const MINUTE_MS = 6e4, HOUR_MS = 60 * MINUTE_MS;
 
-// Age of the displayed data, from when the logs were read. stale: over a day old, so today is not
-// included. A clock behind the export gives 0, not a negative age. null: timestamp not provided.
+/**
+ * Computes the age of the displayed data since logs were read; `stale` is true past 24 h (today is not included).
+ * A local clock behind the export timestamp clamps to 0 rather than returning a negative age.
+ * @param {object} ctx page context
+ * @param {number} [now] current timestamp in ms
+ * @returns {{ generatedAt: number, minutes: number, stale: boolean } | null} age info, or `null` if timestamp absent
+ */
 export function computeAge(ctx, now = Date.now()) {
   const generatedAt = ctx.generatedAt();
   if (generatedAt === null) return null;
@@ -104,12 +143,27 @@ export function computeAge(ctx, now = Date.now()) {
   return { generatedAt, minutes, stale: minutes > DAY_MS / MINUTE_MS };
 }
 
-// Cost divided only by replies and tokens with a known price: otherwise the average would be too low
+/**
+ * Filters rows to those with a known cost so unpriced replies do not pull averages down.
+ * @param {object[]} rows model rows
+ * @returns {object[]} rows where `cout` is not `null`
+ */
 const priced = rows => rows.filter(r => r.cout !== null);
+/**
+ * Computes average cost per million tokens across priced rows only.
+ * @param {object[]} rows model rows
+ * @returns {number | null} USD per million tokens, or `null` if unavailable
+ */
 const costPerMillion = rows => (
   ratio(sum(priced(rows), 'cout'), sum(priced(rows), 'jetons') / 1e6)
 );
-// In the displayed unit; in tokens, unpriced replies count, those without counters do not
+/**
+ * Computes average spend or tokens per reply in the displayed unit; in tokens mode, unpriced replies count while
+ * replies without token counters do not.
+ * @param {object[]} rows model rows
+ * @param {object} ctx page context
+ * @returns {number | null} average per reply, or `null` if unavailable
+ */
 function perReply(rows, ctx) {
   if (ctx.inTokens()) {
     const counted = rows.filter(r => r.jetons !== null);
@@ -119,7 +173,11 @@ function perReply(rows, ctx) {
   return ratio(sum(known, 'cout'), sum(known, 'appels') - sum(known, 'appelsSansTarif'));
 }
 
-// Context read from cache, out of everything sent to the model; rows missing either counter are skipped
+/**
+ * Computes the share of sent context read from cache, skipping rows missing either read or input counters.
+ * @param {object[]} rows model rows
+ * @returns {number | null} cache read share in 0..1, or `null` if unavailable
+ */
 function cacheReadShare(rows) {
   const complete = rows.filter(r => r.lectureCache !== null && r.entree !== null);
   const read = sum(complete, 'lectureCache');
@@ -154,7 +212,12 @@ export function computeKeyFigures(ctx) {
 
 const SPARKLINE_BUCKETS = 30;
 
-// One entry per model in the period, all shown even when one is selected
+/**
+ * Computes per-model summary entries and sparklines for the current period; all models remain listed even when one
+ * is selected.
+ * @param {object} ctx page context
+ * @returns {object[]} sorted model summary entries
+ */
 export function computeModels(ctx) {
   const range = viewRange(ctx);
   if (!range) return [];
@@ -178,18 +241,28 @@ export function computeModels(ctx) {
   });
 }
 
-// Share of a model family ("Opus", all versions) in the displayed total; null if unknown
+/**
+ * Computes the share of a model family (e.g. `'Opus'`, all versions combined) in the displayed total.
+ * @param {object} ctx page context
+ * @param {string} family family name token to match in model display names
+ * @returns {number | null} share in 0..1, or `null` if absent or unknown
+ */
 export function familyShare(ctx, family) {
   const rows = periodRows(ctx, 'modeles');
   const own = rows.filter(r => ctx.modelName(r.modele).split(' ').includes(family));
   return own.length ? ratio(sum(own, ctx.field()), sum(rows, ctx.field())) : null;
 }
 
-// Column key of a reply. Plan week (Claude Code) or calendar week (Antigravity): depends on the source.
+/** Column key extractors per grain (plan week for Claude Code, calendar week for Antigravity). */
 const GRAIN_KEYS = { jours: r => r.jour, semaines: r => r.semaine, mois: r => r.jour.slice(0, 7) };
 
-// Columns in the period, including empty ones: without them, the axis would pull distant dates together. A week or
-// month straddling the edge of the period is shown whole, as is its total. missing: reason logs are absent.
+/**
+ * Builds the full sequence of columns for the period, including empty ones so the axis does not collapse distant
+ * dates. Boundary weeks and months are shown whole with their full totals.
+ * @param {object} ctx page context
+ * @param {'jours' | 'semaines' | 'mois'} grain time aggregation grain
+ * @returns {Array<{ key: string, missing: string | undefined }>} ordered column descriptors
+ */
 function grainColumns(ctx, grain) {
   const read = name => { const table = ctx.table(name); return table.status === 'ok' ? table.data : []; };
   const last = ctx.lastDay();
@@ -207,7 +280,12 @@ function grainColumns(ctx, grain) {
   });
 }
 
-// The same model can have two rows on one day: the reset day belongs to two weeks
+/**
+ * Aggregates a metric by model; needed because a reset day can have two rows for the same model across two weeks.
+ * @param {object[]} rows model rows for one column
+ * @param {string} field metric field name
+ * @returns {Array<{ model: string, v: number | null }>} sorted per-model totals
+ */
 const sharesByModel = (rows, field) => [...Map.groupBy(rows, r => r.modele)]
   .sort(([a], [b]) => compareModels(a, b))
   .map(([model, own]) => ({ model, v: sum(own, field) }));
@@ -284,8 +362,14 @@ function hourColumns(range, grain) {
   return { columns, index: day => dayDiff(range.start, day) };
 }
 
-// Two-hour cells: by chosen grain (days, calendar weeks or months, clipped to the period), averaged
-// per weekday, and split across the four 6 h periods. v null: unknown cost; other: the other unit.
+/**
+ * Computes two-hour heat-map cells by chosen grain (days, calendar weeks or months clipped to the period), averaged
+ * per weekday, and grouped into the four 6 h periods. `v === null` indicates unknown cost; `other` holds the other
+ * display unit.
+ * @param {object} ctx page context
+ * @param {string} [chosenGrain] requested grain (`'jours'`, `'semaines'`, or `'mois'`)
+ * @returns {object | null} hours heat-map data, or `null` if no rows match
+ */
 export function computeHours(ctx, chosenGrain = ctx.hoursGrain) {
   const range = viewRange(ctx);
   const rows = ofModel(periodRows(ctx, 'heures'), filterModel(ctx));
@@ -328,8 +412,10 @@ export function computeHours(ctx, chosenGrain = ctx.hoursGrain) {
   };
 }
 
-// Reasoning excluded from total: in Antigravity transcripts, nothing says if output already includes it. In Claude
-// Code's it is included in output, and has no separate column.
+/**
+ * Token type to cost-column map. Reasoning is excluded because Antigravity transcripts do not state whether output
+ * already includes it, while Claude Code includes it in output without a separate column.
+ */
 const TYPE_COSTS = {
   lectureCache: 'coutLecture', ecritureCache: 'coutEcriture', sortie: 'coutSortie', entree: 'coutEntree',
 };
@@ -348,13 +434,21 @@ export function computeTypes(ctx, model = filterModel(ctx)) {
   });
 }
 
-// Replies in the period with no known price: their tokens appear in types, not their cost
+/**
+ * Counts replies in the current period without a known price (their tokens appear in types, not their cost).
+ * @param {object} ctx page context
+ * @returns {number} number of unpriced replies
+ */
 export const countUnpriced = ctx => (
   sum(ofModel(periodRows(ctx, 'modeles'), filterModel(ctx)), 'appelsSansTarif') ?? 0
 );
 
-// Replies by sent context size, and share of those above 150k; null with no replies or without these counters.
-// unknown: replies without size (Antigravity), excluded from the share, which is null if there are only those
+/**
+ * Computes reply counts per sent-context bucket and the share above 150k. Replies without a context size
+ * (`unknown`, Antigravity) are excluded from the share, which is `null` if only unknown rows exist.
+ * @param {object} ctx page context
+ * @returns {{ buckets: object[], largeShare: number | null, unknown: number } | null} context breakdown or `null`
+ */
 export function computeContext(ctx) {
   const rows = ofModel(periodRows(ctx, 'modeles'), filterModel(ctx));
   const { BUCKETS, LARGE_BUCKETS } = labels;
@@ -366,16 +460,27 @@ export function computeContext(ctx) {
   return total || unknown ? { buckets, largeShare: ratio(large, total), unknown } : null;
 }
 
-// Cap displayed under a gauge computed in dollars. In output tokens, assumes the same model mix up to
-// 100%, matching capFromOutput in the export; null: nothing to convert.
+/**
+ * Converts a dollar cap for display under the gauge; in output tokens, assumes the same model mix up to 100%,
+ * matching `capFromOutput` in the export.
+ * @param {object} ctx page context
+ * @param {number} output output tokens used
+ * @param {number | null} capUsd cap in USD
+ * @param {number} usedUsd spend in USD
+ * @returns {number | null} cap in the active display unit, or `null` if not convertible
+ */
 function displayedCap(ctx, output, capUsd, usedUsd) {
   if (!ctx.inTokens()) return capUsd;
   return capUsd && usedUsd > 0 && output > 0 ? Math.round(output * capUsd / usedUsd) : null;
 }
 
-// Counter restarted at 0 at the last reset. pctDepuis (latest official %, advanced by cost since) includes usage
-// off this PC; 100 = cap reached, never an estimate. Older export without this column: used / cap
-// in dollars, from the kept segment, sometimes measured before the reset.
+/**
+ * Reads the counter restarted at 0 on the last reset. Uses `pctDepuis` (latest official % advanced by cost since,
+ * including off-PC usage; 100 = cap reached) or falls back to `used / cap` in dollars for older exports.
+ * @param {object} ctx page context
+ * @param {object} row `plafondsHebdo` row
+ * @returns {object} since-reset counter metrics
+ */
 function readSinceReset(ctx, row) {
   const used = Number(row[ctx.inTokens() ? 'sortieDepuis' : 'consommeDepuis']);
   const capUsd = numberOrNull(row.plafondDepuis), usedUsd = Number(row.consommeDepuis);
@@ -392,14 +497,24 @@ function readSinceReset(ctx, row) {
   };
 }
 
-// Weekly spend excluding Fable credits, which the gauge does not count; to the cent, never below 0
+/**
+ * Computes weekly spend excluding Fable credits (not counted by the gauge), rounded to the cent and clamped at 0.
+ * @param {object} row `plafondsHebdo` row
+ * @param {boolean} inTokens whether to return output tokens instead of USD
+ * @returns {number} non-negative net usage
+ */
 function excludingCredits(row, inTokens) {
   const net = inTokens ? row.consommeSortie - (row.sortieCredits ?? 0) : row.consomme - (row.coutCredits ?? 0);
   return Math.max(0, Math.round(net * 100) / 100);
 }
 
-// Most recent plan week: used, cap and share taken. The unit only changes written amounts (in
-// tokens, output alone). Without an official %, the share comes from dollars: a Haiku token weighs less than Opus.
+/**
+ * Computes metrics for the most recent plan week: usage, cap, and share taken. The display unit changes only written
+ * amounts (output tokens alone in tokens mode); without an official %, the share is computed in dollars.
+ * @param {object} ctx page context
+ * @param {number} [now] current timestamp in ms
+ * @returns {object | null} plan-week summary, or `null` if unavailable
+ */
 export function computePlan(ctx, now = Date.now()) {
   const table = ctx.table('plafondsHebdo');
   const row = table.status === 'ok' ? table.data.at(-1) : null;
@@ -451,9 +566,14 @@ export function computePlan(ctx, now = Date.now()) {
   };
 }
 
-// At the pace held since the counter started (weekly reset, or last declared reset), where will the plan be at the
-// next reset? Measured at the data timestamp: using wall clock would make the forecast drift down
-// while the page is not refreshed. null: too old, or nothing to project.
+/**
+ * Projects plan-week consumption at the next reset from the pace since the counter started (weekly or declared
+ * reset). Uses the data timestamp rather than wall clock so the forecast does not drift down between refreshes.
+ * @param {object} ctx page context
+ * @param {object | null} plan output of `computePlan`
+ * @param {number} [now] current timestamp in ms
+ * @returns {object | null} pace projection, or `null` if stale or not projectable
+ */
 export function computePace(ctx, plan, now = Date.now()) {
   if (!plan?.inProgress) return null;
   const { since, taken } = plan;
@@ -466,8 +586,18 @@ export function computePace(ctx, plan, now = Date.now()) {
   }, now);
 }
 
-// Counter started at 0 at `start`, at `taken` (0..1) when read (`seenAt`), and reset at `end`. On the first day,
-// elapsed time is already a fact, but too short to project: forecast is null.
+/**
+ * Projects a counter that started at 0 at `start`, stood at `taken` (0..1) at `seenAt`, and resets at `end`. During
+ * the first 24 h, `elapsed` is returned while `forecast` stays `null`.
+ * @param {object} counter counter measurements
+ * @param {number | null} counter.taken share consumed (0..1)
+ * @param {number | null} counter.start counter start timestamp in ms
+ * @param {number | null} counter.end next reset timestamp in ms
+ * @param {number | null} counter.seenAt reading timestamp in ms
+ * @param {boolean} counter.sinceReset true if measured since a mid-week reset
+ * @param {number} now current timestamp in ms
+ * @returns {object | null} pace metrics, or `null` if stale or invalid
+ */
 function counterPace({ taken, start, end, seenAt, sinceReset }, now) {
   if (taken === null || taken >= 1 || start === null || end === null) return null;
   if (seenAt === null || now - seenAt > DAY_MS || seenAt < start || seenAt >= end) return null;
@@ -479,12 +609,20 @@ function counterPace({ taken, start, end, seenAt, sinceReset }, now) {
   };
 }
 
-// An Antigravity quota only starts its week on first use. Until then, its reset date is missing or
-// shifts forward at each reading: always 7 days after it, within clock-skew margin.
+/**
+ * Clock-skew margin for detecting an unstarted Antigravity quota week (whose reset date is absent or stays 7 days
+ * ahead of every reading until first use).
+ */
 const WAIT_MARGIN_MS = 5 * MINUTE_MS;
 
-// Antigravity weekly quota: the latest official % as read. null: never read. ended: the reset has
-// passed since, so share is unknown (null) until the next reading. sinceReset without resetAt: time unknown.
+/**
+ * Computes an Antigravity weekly quota from the latest official reading. When `ended` is true (reset has passed),
+ * `share` is `null` until the next reading; `sinceReset` with `resetAt === null` indicates an unknown reset time.
+ * @param {object} ctx page context
+ * @param {string} quota quota key (`'gemini'` or `'3p'`)
+ * @param {number} [now] current timestamp in ms
+ * @returns {object | null} quota state and pace, or `null` if never read
+ */
 export function computeQuota(ctx, quota, now = Date.now()) {
   const table = ctx.table('quotas');
   const row = table.status === 'ok' ? table.data.find(r => r.quota === quota) : null;
@@ -508,8 +646,12 @@ export function computeQuota(ctx, quota, now = Date.now()) {
   };
 }
 
-// Across all models: the folders table does not track models. An unpriced reply is counted at $0
-// (Claude Code): a $0 total is only certain if everything has a price, across the whole period not day by day.
+/**
+ * Aggregates folder totals across all models (the folders table does not track models). In dollars, a $0 total is
+ * only kept when every reply in the period is priced; otherwise `v` becomes `null`.
+ * @param {object} ctx page context
+ * @returns {Array<{ project: string, v: number | null, notes: Array<[string, boolean]> }>} sorted folder rows
+ */
 export function computeFolders(ctx) {
   const byProject = Map.groupBy(periodRows(ctx, 'projets'), r => r.projet);
   return [...byProject].map(([project, rows]) => {
@@ -525,7 +667,11 @@ export function computeFolders(ctx) {
   }).sort((a, b) => (b.v ?? -1) - (a.v ?? -1));
 }
 
-// Claude Code: what logs or readings leave out, across all models
+/**
+ * Summarizes data-quality caveats for Claude Code (what logs or readings leave out, across all models).
+ * @param {object} ctx page context
+ * @returns {object} Claude Code data quality indicators
+ */
 export function computeClaudeQuality(ctx) {
   const models = periodRows(ctx, 'modeles');
   const read = name => { const table = ctx.table(name); return table.status === 'ok' ? table.data : null; };
@@ -543,7 +689,11 @@ export function computeClaudeQuality(ctx) {
   };
 }
 
-// Antigravity: what is counted separately, estimated or missing, across all models
+/**
+ * Summarizes data-quality indicators for Antigravity (separately counted, estimated, or missing data).
+ * @param {object} ctx page context
+ * @returns {object} Antigravity data quality indicators
+ */
 export function computeQuality(ctx) {
   const days = periodRows(ctx, 'jours'), models = periodRows(ctx, 'modeles');
   const compactions = periodRows(ctx, 'compactages');
@@ -560,7 +710,12 @@ export function computeQuality(ctx) {
   };
 }
 
-// Start date in the data time zone, as displayed
+/**
+ * Formats a session start date in the data time zone as displayed in the table.
+ * @param {object} r session row
+ * @param {object} ctx page context
+ * @returns {string} formatted start date/time
+ */
 export function sessionDate(r, ctx) {
   const start = new Date(`${String(r.debut).replace(' ', 'T')}Z`);
   return Number.isNaN(start.getTime()) ? String(r.debut ?? '') : ctx.parisDateTime(start, ctx.years().length > 1);
@@ -579,7 +734,11 @@ export function readSessions(ctx) {
   });
 }
 
-// What makes a session's or folder's cost uncertain: [text, severe]
+/**
+ * Lists pricing caveats that make a session's or folder's cost uncertain.
+ * @param {object} r session or folder summary row
+ * @returns {Array<[string, boolean]>} `[label, severe]` badge pairs
+ */
 export function sessionNotes(r) {
   const notes = [];
   if (r.cout === null && r.appelsSansTarif > 0) notes.push([tr('modele.sansTarif'), true]);
@@ -591,7 +750,11 @@ export function sessionNotes(r) {
 // In a spreadsheet, an empty cell reads like a zero: null is written out in words
 const csvCounter = v => (v == null ? tr('valeur.nonFournie') : Number(v));
 const csvCost = v => (v == null ? tr('valeur.inconnue') : Number(v));
-// Only the counters the source provides to this table: an always-empty column would look like an oversight
+/**
+ * Selects only the token-counter columns present in the given rows so spreadsheets never show always-empty columns.
+ * @param {object[]} rows source rows
+ * @returns {Array<[string, string]>} `[header, field]` pairs
+ */
 const tokenColumns = rows => [
   [tr('csv.col.entree'), 'entree'], [tr('csv.col.ecritureCache'), 'ecritureCache'],
   [tr('csv.col.lectureCache'), 'lectureCache'], [tr('csv.col.sortie'), 'sortie'],
@@ -616,7 +779,14 @@ export function buildSessionsCsv(ctx) {
   return { fileName, content: encodeCsv(headers, rows), rowCount: rows.length };
 }
 
-// Breakdown shown on hover in trends and hours charts, with the same model filter
+/**
+ * Builds a CSV matching the hover breakdown of the trends or hours chart under the active model filter.
+ * @param {object} ctx page context
+ * @param {string} tableName table key (`'modeles'` or `'heures'`)
+ * @param {string} fileName target CSV filename
+ * @param {boolean} withHour whether to include the hour column
+ * @returns {{ fileName: string, content: string, rowCount: number }} CSV payload
+ */
 function buildDetailCsv(ctx, tableName, fileName, withHour) {
   const table = ofModel(periodRows(ctx, tableName), filterModel(ctx)), detail = tokenColumns(table);
   const headers = [

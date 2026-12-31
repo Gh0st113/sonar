@@ -214,10 +214,10 @@ test('gauge after reset: out-of-range %, excessive off-PC pts, cap below spent',
 }, n('plafondsHebdo'));
 
 test('cap lower than spent: allowed when limit reached or 100% reading', () => {
-  for (const etat of ['atteint', 'plein']) {
+  for (const state of ['atteint', 'plein']) {
     const x = load(); const r = x.tables.plafondsHebdo.at(-1);
-    r.etat = etat; r.pct = null; r.plafond = r.consomme - 10; r.horsEstime = null; r.pctFin = null;
-    assert.ok(!verify(x).anomalies.some(a => a.includes('> cap')), etat);
+    r.etat = state; r.pct = null; r.plafond = r.consomme - 10; r.horsEstime = null; r.pctFin = null;
+    assert.ok(!verify(x).anomalies.some(a => a.includes('> cap')), state);
   }
 }, n('plafondsHebdo'));
 

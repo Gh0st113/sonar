@@ -97,6 +97,9 @@ These rules apply to new or modified code: older code may still break them (a ne
 names); fix it when you touch it, in a change of its own if it is more than formatting.
 
 - Comments say **why**, not what: the reason for a rule, a trap, a source; the code already says what it does.
+- **Documentation comments**: technical doc comments on module-level declarations (exported or not) are JSDoc `/** */`
+  blocks with brace types (`@param {number} x`, `@returns {string}`); void functions get no `@returns`. Never write
+  `*/` inside a `/** */` block. File headers, section banners, group comments and in-body comments stay `//`.
 - **120 characters per line at most**, comments included (counted in characters, not bytes). A string literal
   (an error message, a test title) that cannot be split without changing it may stay longer. Some files not yet
   realigned still have longer lines: shorten them when you touch them.

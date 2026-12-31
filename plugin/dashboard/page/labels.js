@@ -4,10 +4,19 @@
 // Adding a language: an entry in PHRASES (same keys as fr), one in LANGUAGES and every key in GLOSSARY.
 // Fallback: an older table (statut field, French labels) is displayed as-is.
 
-// Ending of the "against ..." phrase, identical in both languages: the sign and "%" are already formatted
+/**
+ * Ending of the "against ..." phrase, identical in both languages (the sign and "%" are already formatted).
+ * @param {string | null | undefined} delta formatted percentage delta
+ * @returns {string[]} single-element chunk ending the summary phrase
+ */
 const endDelta = delta => [delta ? ` (${delta}).` : '.'];
 
-// "2 d 11 h" above one day, "5 h" below, "20 min" under one hour
+/**
+ * Formats a duration: "2 d 11 h" above one day, "5 h" below, "20 min" under one hour.
+ * @param {number} ms duration in milliseconds
+ * @param {string} dayUnit localized day unit ("j" or "d")
+ * @returns {string} formatted duration
+ */
 function formatDuration(ms, dayUnit) {
   const minutes = Math.max(1, Math.floor(ms / 6e4)), hours = Math.floor(minutes / 60);
   if (hours === 0) return `${minutes} min`;
@@ -437,7 +446,11 @@ const labelOf = (table, v) => {
   return Object.hasOwn(dict, code) ? dict[code] : v;
 };
 
-// Shared note: points used off this PC, then cap range when present.
+/**
+ * Builds the shared cap note: points used off this PC, then cap range when present.
+ * @param {Object} r weekly or Fable cap row
+ * @returns {string} formatted note fragment, or empty string
+ */
 function note(r) {
   if (empty(r.horsEstime)) return '';
   const phrases = currentLang();
@@ -465,7 +478,11 @@ function base(r) {
   }
 }
 
-// Row promotion (export promo field): "pure" carries its multiplier, "mixte" has no single one
+/**
+ * Formats the row promotion (export `promo` field): "pure" carries its multiplier, "mixte" has no single one.
+ * @param {Object} r exported cap row
+ * @returns {string} localized promotion text, or empty string
+ */
 const promo = r => (empty(r.promo) ? '' : currentLang().promo(empty(r.multiplicateur) ? null : dec(r.multiplicateur)));
 const appendPromo = r => (empty(r.promo) ? '' : currentLang().append(promo(r)));
 

@@ -7,17 +7,21 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { HOUR_MS } from './time.mjs';
 
 export const LOCK_NAME = '.agreger.lock';
-// Wide safety net in case the OS recycles the PID of a process killed abruptly long afterwards
+/** Wide lock expiry safety net in case the OS recycles the PID of an abruptly killed process. */
 export const LOCK_MAX_AGE_MS = 2 * HOUR_MS;
-// Grace window so a freshly created `wx` file (0 bytes) is not mistaken for a corrupt lock
+/** Grace window so a freshly created 0-byte `wx` file is not mistaken for a corrupt lock. */
 export const CORRUPT_LOCK_DELAY_MS = 5_000;
 const LOCK_MAX_ATTEMPTS = 5;
 const LOCK_RETRY_MS = 100;
 
 let tmpCounter = 0;
 
-// Path as known on disk: symlinks followed, Windows short names and casing restored as stored. Any segment that does
-// not exist yet is appended as-is to its first existing parent folder.
+/**
+ * Resolves a path as stored on disk (following symlinks and restoring Windows short names and casing).
+ * Non-existent trailing segments are appended as-is to the deepest existing ancestor.
+ * @param {string} filePath input path
+ * @returns {string} canonical resolved path
+ */
 export function realPath(filePath) {
   const tail = [];
   let current = resolve(filePath);
@@ -30,11 +34,19 @@ export function realPath(filePath) {
   }
 }
 
-// path.relative between real paths: two spellings of the same folder yield the same result
+/**
+ * Computes `path.relative` between canonical real paths so equivalent spellings yield the same result.
+ * @param {string} from base path
+ * @param {string} to target path
+ * @returns {string} relative path from `from` to `to`
+ */
 export const realRelative = (from, to) => relative(realPath(from), realPath(to));
 
-// Writes first to a unique temp file (PID + counter) then renames: a concurrent reader or an interrupted write never
-// leaves a truncated file behind.
+/**
+ * Atomically writes `content` to `filePath` via a unique temp file and rename so readers never see a truncated file.
+ * @param {string} filePath destination file path
+ * @param {string | Buffer} content file contents to write
+ */
 export function writeAtomic(filePath, content) {
   const tmp = `${filePath}.${process.pid}.${tmpCounter++}.tmp`;
   try {
@@ -84,9 +96,9 @@ const isConcurrentAccessError = e => e.code === 'EBUSY' || e.code === 'EPERM' ||
  * Checks whether `.agreger.lock` is still present or pending deletion (`DELETE_PENDING`) in `dir`. Returns `false` if
  * `dir` itself is unreadable or `.agreger.lock` does not exist (`ENOENT`), so open errors on a read-only folder
  * surface immediately.
- * @param {string} dir
- * @param {string} lockPath
- * @returns {boolean}
+ * @param {string} dir data directory path
+ * @param {string} lockPath full path to the lock file
+ * @returns {boolean} true if the lock exists or is pending deletion
  */
 function isLockPendingDeletion(dir, lockPath) {
   let entries;
@@ -107,9 +119,9 @@ function isLockPendingDeletion(dir, lockPath) {
 /**
  * Acquires an exclusive (`wx`) lock in `dir`; recovers a stale lock (dead PID, expired, or old corrupt file) via
  * atomic rename and content re-verification so another contender's lock is never deleted.
- * @param {string} dir
- * @param {{ maxAgeMs?: number, corruptDelayMs?: number }} [options]
- * @returns {() => void}
+ * @param {string} dir data directory path
+ * @param {{ maxAgeMs?: number, corruptDelayMs?: number }} [options] stale-lock thresholds
+ * @returns {() => void} idempotent release callback
  */
 export function acquireLock(
   dir,
@@ -219,8 +231,14 @@ export function acquireLock(
   throw lockBusyError(dir, null);
 }
 
-// waitMs: how long to wait if the lock is held (0: fail immediately). CONSO_TOKENS_ATTENTE_MS sets it for the steps
-// of a click-triggered update in sonar, which may collide with a background refresh.
+/**
+ * Runs `fn` while holding the exclusive lock on `dir`, optionally waiting up to `waitMs` if the lock is busy.
+ * `CONSO_TOKENS_ATTENTE_MS` sets the default wait for click-triggered sonar updates that may collide with `--auto`.
+ * @param {string} dir data directory path
+ * @param {() => Promise<*> | *} fn callback executed under the lock
+ * @param {{ waitMs?: number, maxAgeMs?: number, corruptDelayMs?: number }} [options] lock wait and staleness options
+ * @returns {Promise<*>} resolved value of `fn`
+ */
 export async function withLock(
   dir, fn, { waitMs = Number(process.env.CONSO_TOKENS_ATTENTE_MS) || 0, ...options } = {},
 ) {

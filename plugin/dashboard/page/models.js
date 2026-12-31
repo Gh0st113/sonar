@@ -2,14 +2,19 @@
 // cost, so they stay stable across periods. DOM-free module, testable directly under Node.
 import { tr } from './glossary.js';
 
-// Code for an omitted model (null in the export): an empty filter means "all models"
+/** Code for an omitted model (null in the export): an empty filter means "all models". */
 export const UNKNOWN_MODEL = '?';
 
 const SLUG_RE = /^[a-z0-9.]+(?:-[a-z0-9.]+)*$/;
 const ACRONYMS = new Set(['gpt', 'oss', 'glm']);
 
-// "gemini-4-carbon" -> "Gemini 4 Carbon", "claude-opus-5-5" -> "Claude Opus 5.5". No hardcoded model list: a new one
-// renders cleanly without an update, and an already formatted name ("Opus 5.6") stays untouched.
+/**
+ * Formats a model slug into a readable name ("gemini-4-carbon" -> "Gemini 4 Carbon",
+ * "claude-opus-5-5" -> "Claude Opus 5.5"). No hardcoded model list: a new one renders cleanly without an update,
+ * and an already formatted name ("Opus 5.6") stays untouched.
+ * @param {string | null | undefined} slug raw model identifier or display name
+ * @returns {string} formatted model name
+ */
 export function modelName(slug) {
   if (slug == null || slug === '' || slug === UNKNOWN_MODEL) return tr('modele.inconnu');
   const raw = String(slug);
@@ -21,11 +26,13 @@ export function modelName(slug) {
     .join(' ');
 }
 
-// Fallback color beyond each family's tints or for an unknown model
+/** Fallback color beyond each family's tints or for an unknown model. */
 export const NEUTRAL_COLOR = 'var(--cc-vue-neutre)';
 
-// Claude Code families: tints written out in full for static analysis of theme.css.
-// A multi-tint family shades its most recent versions (from brightest to most muted).
+/**
+ * Claude Code families: tints written out in full for static analysis of theme.css.
+ * A multi-tint family shades its most recent versions (from brightest to most muted).
+ */
 export const CLAUDE_FAMILIES = Object.freeze([
   { name: 'Opus', symbol: 'Op', tints: ['var(--cc-opus-0)', 'var(--cc-opus-1)', 'var(--cc-opus-2)'] },
   { name: 'Sonnet', symbol: 'So', tints: ['var(--cc-sonnet-0)', 'var(--cc-sonnet-1)', 'var(--cc-sonnet-2)'] },
@@ -34,12 +41,16 @@ export const CLAUDE_FAMILIES = Object.freeze([
   { name: 'Mythos', symbol: 'My', tints: ['var(--cc-mythos)'] },
 ]);
 
-// Antigravity GPT models: future names are unknown, so the two most recent in history take these tints,
-// the newest taking the brightest; older ones fall back to neutral grey
+/**
+ * Antigravity GPT models: future names are unknown, so the two most recent in history take these tints,
+ * the newest taking the brightest; older ones fall back to neutral grey.
+ */
 const GPT_TINTS = ['var(--cc-vue-g0)', 'var(--cc-vue-g1)'];
 
-// Antigravity periodic-table entry: [name words, symbol, color]. Opus and Sonnet reuse Claude Code tints;
-// a variant comes after its family because the last matching entry wins.
+/**
+ * Antigravity periodic-table entry: `[nameWords, symbol, color]`. Opus and Sonnet reuse Claude Code tints;
+ * a variant comes after its family because the last matching entry wins.
+ */
 const ANTIGRAVITY_ELEMENTS = [
   [['gemini', 'carbon'], 'C', 'var(--cc-vue-f0)'],
   [['gemini', 'helium'], 'He', 'var(--cc-vue-f1)'],
@@ -65,7 +76,12 @@ const CLAUDE_FAMILIES_BY_NAME = new Map(CLAUDE_FAMILIES.map((family, rank) => [f
 const versionOf = name => /(?<=^| )\d{1,2}(?:\.\d{1,2})?(?= |$)/.exec(name)?.[0] ?? '';
 const versionSegments = version => String(version ?? '').split('.').filter(Boolean).map(Number);
 
-// Integer segment comparison ("5.10" > "5.6", "4" > ""): Number('5.10') would equal 5.1
+/**
+ * Compares dotted version strings by integer segment ("5.10" > "5.6", "4" > ""): `Number('5.10')` would equal 5.1.
+ * @param {string | number | null | undefined} a first version
+ * @param {string | number | null | undefined} b second version
+ * @returns {number} negative if `a < b`, positive if `a > b`, 0 if equal
+ */
 export function compareVersions(a, b) {
   const segA = versionSegments(a);
   const segB = versionSegments(b);
@@ -77,9 +93,9 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-// Versions seen per multi-tint family across full history (descending), keeping tints fixed across periods
+/** Versions seen per multi-tint family across full history (descending), keeping tints fixed across periods. */
 let versionsByFamily = new Map();
-// Known GPT models, newest first
+/** Known GPT models, newest first. */
 let knownGpt = [];
 
 function extractModelNames(input) {
@@ -97,10 +113,20 @@ function extractModelNames(input) {
 }
 
 const isGpt = model => /^gpt(?:-\S+)?$/.test(model);
-// A letter may follow the version number ("gpt-4o"), which versionOf does not match
+/**
+ * Extracts a GPT version number: a letter may follow it ("gpt-4o"), which `versionOf` does not match.
+ * @param {string} name formatted GPT model name
+ * @returns {string} extracted version, or empty string
+ */
 const gptVersion = name => /^GPT (\d{1,2}(?:\.\d{1,2})?)(?!\d)/.exec(name)?.[1] ?? '';
 
-// On equal versions, shorter name first ("gpt-6" before "gpt-6-mini"), then largest date or size
+/**
+ * Orders GPT models newest first: on equal versions, shorter name first ("gpt-6" before "gpt-6-mini"),
+ * then largest date or size.
+ * @param {string} a first GPT slug
+ * @param {string} b second GPT slug
+ * @returns {number} comparison order
+ */
 function compareGpt(a, b) {
   const nameA = modelName(a), nameB = modelName(b);
   return compareVersions(gptVersion(nameB), gptVersion(nameA)) || nameA.split(' ').length - nameB.split(' ').length
@@ -124,7 +150,13 @@ export function registerKnownModels(input) {
   );
 }
 
-// Most recent versions of a multi-tint family take its shades; older ones fall back to neutral grey
+/**
+ * Resolves symbol, version, color and rank for a Claude family: most recent versions of a multi-tint family
+ * take its shades, and older ones fall back to neutral grey.
+ * @param {{ name: string, symbol: string, tints: string[], rank: number }} family Claude family descriptor
+ * @param {string} version model version string
+ * @returns {{ symbol: string, version: string, color: string, rank: number }} element descriptor
+ */
 function claudeFamilyElement(family, version) {
   if (family.tints.length === 1) {
     return { symbol: family.symbol, version, color: family.tints[0], rank: family.rank };
@@ -169,15 +201,24 @@ export function modelElement(slug) {
   return unknownElement(slug, name, version, ANTIGRAVITY_ELEMENTS.length);
 }
 
-// Within a family, newest version first
+/**
+ * Compares two model identifiers by family rank, then newest version first within a family.
+ * @param {string} a first model identifier
+ * @param {string} b second model identifier
+ * @returns {number} comparison order
+ */
 export function compareModels(a, b) {
   const ea = modelElement(a), eb = modelElement(b);
   return ea.rank - eb.rank || compareVersions(eb.version, ea.version)
     || modelName(a).localeCompare(modelName(b), undefined, { numeric: true });
 }
 
-// Chart legend: one entry per color. Versions sharing a color merge under their common words
-// ("Sonnet"); in neutral grey, each model keeps its own entry.
+/**
+ * Builds chart legend entries (one per color). Versions sharing a color merge under their common words
+ * ("Sonnet"); in neutral grey, each model keeps its own entry.
+ * @param {string[]} models ordered model identifiers
+ * @returns {Array<{ color: string, name: string }>} legend items
+ */
 export function modelLegend(models) {
   const byColor = Map.groupBy(models, m => {
     const { color } = modelElement(m);

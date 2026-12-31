@@ -1,5 +1,5 @@
 // Tests for the weekly cap (weekly.mjs) on hand-written readings: slopes, off-PC usage, state of each case,
-// resets and plans. Displayed sentences are tested separately (libelles.test.mjs at the root).
+// resets and plans. Displayed sentences are tested separately (labels.test.mjs at the root).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeWeekly, analyzeFable } from '../../../plugin/dashboard/lib/weekly.mjs';

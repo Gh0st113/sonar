@@ -28,7 +28,15 @@ export function drawTrendsLegend(node, ctx) {
   }));
 }
 
-// Segments of a stacked bar, bottom to top: 2 px gap between two models, rounded corners at the top only
+/**
+ * Builds SVG path segments for a stacked bar from bottom to top, with a 2 px gap between models and rounded top
+ * corners only on the topmost segment.
+ * @param {object} column trend column data
+ * @param {(v: number) => number} y vertical D3 scale
+ * @param {number} x bar left coordinate
+ * @param {number} width bar width in px
+ * @returns {Array<{ color: string, path: string }>} segment colors and SVG paths
+ */
 function segments(column, y, x, width) {
   let cumulative = 0;
   const visible = column.shares.filter(p => p.v > 0);
@@ -61,16 +69,28 @@ function resetStyle(r) {
   return labels.isFableReset(r) ? FABLE_RESET : WEEKLY_RESET;
 }
 
-// Column key of a declared reset. The older format has no timestamp (t null): only its week is known.
+/**
+ * Maps a declared reset to its column key for the active grain; older exports without a timestamp (`t === null`)
+ * map only in week grain.
+ * @param {{ t: Date | null, week: string }} reset reset timestamp and week key
+ * @param {'jours' | 'semaines' | 'mois'} grain active time grain
+ * @param {object} ctx page context
+ * @returns {string | null} column key, or `null` if not mappable
+ */
 function resetKey({ t, week }, grain, ctx) {
   if (grain === 'semaines') return week;
   if (!t) return null;
   return grain === 'mois' ? ctx.parisDay(t).slice(0, 7) : ctx.parisDay(t);
 }
 
-// Resets in the displayed columns: declared ones, plus cycle resets in day view. Time is in the axis time zone: a
-// reset declared at 23:00 UTC falls on the next day in Paris. Empty for Antigravity, whose cycle is unknown.
-// A reset declared in advance is hidden until its time arrives, as on caps; without a known time, it stays shown.
+/**
+ * Collects resets falling within the displayed columns (declared resets, plus cycle resets in day view) using the
+ * axis time zone. Future declared resets are hidden until their time arrives; empty for Antigravity.
+ * @param {object} ctx page context
+ * @param {'jours' | 'semaines' | 'mois'} grain active time grain
+ * @param {Array<{ key: string }>} columns displayed columns
+ * @returns {{ resets: Map<string, Date>, declared: object[] }} cycle resets map and declared reset list
+ */
 function columnResets(ctx, grain, columns) {
   if (!hasPlan(ctx)) return { resets: new Map(), declared: [] };
   const resets = new Map((grain === 'jours' ? columns : [])
@@ -83,7 +103,11 @@ function columnResets(ctx, grain, columns) {
   return { resets, declared };
 }
 
-// A reset legend entry is shown only when at least one line or marker of that type needs explaining
+/**
+ * Shows each reset legend entry only when at least one line or marker of that type is drawn.
+ * @param {{ resets: Map<string, Date>, declared: object[] }} data reset lines and markers for the chart
+ * @param {'jours' | 'semaines' | 'mois'} grain active time grain
+ */
 function syncResetLegends({ resets, declared }, grain) {
   const show = (cls, visible) => {
     globalThis.document?.querySelectorAll(`#legJours .${cls}`).forEach(node => { node.hidden = !visible; });
@@ -124,7 +148,14 @@ function dayHeader(key, { resets, declared }, ctx, multi) {
   return ctx.longDay(key, multi) + cycle + notes.join('');
 }
 
-// A week or month can have several resets: one line each, with its date
+/**
+ * Formats tooltip lines for every declared reset in a week or month column.
+ * @param {string} key week or month column key
+ * @param {{ declared: object[] }} resets declared resets data
+ * @param {object} ctx page context
+ * @param {boolean} multi whether displayed data spans multiple years
+ * @returns {Array<[null, string, string]>} tooltip row tuples
+ */
 function resetLines(key, { declared }, ctx, multi) {
   return declared.filter(r => r.key === key).map(({ t, style, note }) => {
     if (!t) return [null, style.label(), note];
@@ -133,24 +164,41 @@ function resetLines(key, { declared }, ctx, multi) {
   });
 }
 
-// Resets that split the all-models counter of this week: a Fable reset does not affect it
+/**
+ * Formats tooltip/detail lines for resets that split the all-models counter of a week (excluding Fable resets).
+ * @param {string} week week key (`YYYY-MM-DD`)
+ * @param {object} ctx page context
+ * @param {boolean} multi whether displayed data spans multiple years
+ * @returns {Array<[null, string, string]>} reset detail tuples
+ */
 export function weekResetLines(week, ctx, multi) {
   const { declared } = columnResets(ctx, 'semaines', [{ key: week }]);
   return resetLines(week, { declared: declared.filter(r => r.style !== FABLE_RESET) }, ctx, multi);
 }
 
-// perBar: minimum column width before scrolling; date: space for an axis label, without and with year;
-// fill: share of the column taken by the bar
+/**
+ * Per-grain bar geometry: `perBar` minimum column width before scrolling, `date` label widths without/with year,
+ * `fill` bar share of column width, and `max` maximum bar width.
+ */
 const SIZES = {
   jours: { perBar: 7, date: [84, 110], fill: 0.7, max: 24 },
   semaines: { perBar: 30, date: [66, 92], fill: 0.76, max: 72 },
   mois: { perBar: 42, date: [56, 76], fill: 0.76, max: 96 },
 };
-const HALF_LABEL = 34; // half of "in progress", the widest note, with a little breathing room
-const CURRENT_DAY_Y = 16; // baseline of the current-day note in the top margin
+/** Half width of the widest bar note ("in progress") with breathing room, in px. */
+const HALF_LABEL = 34;
+/** Baseline Y coordinate of the current-day note in the top margin, in px. */
+const CURRENT_DAY_Y = 16;
 
-// Axis dates: one reset day every `step` when the period has any, otherwise one column every `step`, counted
-// from the end so the most recent one is always labeled
+/**
+ * Picks which column keys receive X-axis date labels: one reset day every `step` when cycle resets exist, otherwise
+ * one column every `step`, counted from the end so the most recent column is always labeled.
+ * @param {Array<{ key: string }>} columns displayed columns
+ * @param {'jours' | 'semaines' | 'mois'} grain active time grain
+ * @param {{ resets: Map<string, Date> }} resets cycle resets map
+ * @param {number} slots maximum number of labels that fit
+ * @returns {Set<string>} labeled column keys
+ */
 function axisLabels(columns, grain, resets, slots) {
   const marks = columns.map((c, i) => i).filter(i => !resets.resets.size || resets.resets.has(columns[i].key));
   const step = Math.max(1, Math.ceil(marks.length / slots));
@@ -159,7 +207,11 @@ function axisLabels(columns, grain, resets, slots) {
 
 const hasUnknownValue = column => column.shares.some(p => p.v === null);
 
-// The current-day note stays above the bars, outlines and unknown-value caps beneath it
+/**
+ * Computes the top margin in day view so the current-day note clears bars, outlines, and unknown-value caps.
+ * @param {object[]} columns daily trend columns
+ * @returns {number} top margin in px
+ */
 function daysTopMargin(columns) {
   if (!columns.some(c => c.inProgress && c.calls)) return 12;
   return CURRENT_DAY_Y + (columns.some(hasUnknownValue) ? 22 : 12);

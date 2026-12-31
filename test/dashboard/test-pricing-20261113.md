@@ -55,4 +55,4 @@ The following table shows pricing for all Claude models:
 Claude 4.7 and later models and Claude Mythos Preview use a newer tokenizer that contributes to their improved performance on a wide range of tasks. This tokenizer produces approximately 30% more tokens for the same text. The exact increase depends on the content and workload shape. Claude Sonnet 4.6 and earlier models use the previous tokenizer.
 
 
-<!-- Copie réduite à la section « Model pricing », seule lue par maj-tarifs.mjs (page complète : url ci-dessus). -->
+<!-- Copy trimmed to the "Model pricing" section, the only one read by update-prices.mjs (full page: URL above). -->

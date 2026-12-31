@@ -35,8 +35,10 @@ import {
 
 const YEAR_RE = /^\d{4}$/;
 
-// Exclusive to Claude Code: plan cycle, caps and rebuilt cache. The rest of the page is shared by both
-// sources (VIEW_DRAWS), keeping only their data separate: state.tables never holds more than one source.
+/**
+ * Draw handlers exclusive to Claude Code (plan cycle, caps, and rebuilt cache). Shared slots live in `VIEW_DRAWS`
+ * with data kept strictly separated in `state.tables`.
+ */
 const CLAUDE_DRAWS = {
   prochain: el => {
     const reset = ctx.nextReset();
@@ -60,7 +62,11 @@ const CLAUDE_DRAWS = {
 
 const VIEW_NAMES = Object.keys(VIEW_DRAWS);
 const ALL_DRAWS = [...Object.keys(CLAUDE_DRAWS), ...VIEW_NAMES];
-// A slot exclusive to Claude Code, hidden in the other view, is not drawn there
+/**
+ * Resolves the draw handler for a `data-draw` slot, skipping Claude-only slots when another source is active.
+ * @param {string} name `data-draw` slot name
+ * @returns {((el: Element, ctx: object) => void) | undefined} draw handler, or `undefined` if inactive
+ */
 const pickDraw = name => VIEW_DRAWS[name] ?? (state.source === 'claude' ? CLAUDE_DRAWS[name] : undefined);
 
 const PERIOD_DRAWS = [
@@ -93,8 +99,10 @@ const DRAW_TABLES = {
   vueDossiers: () => 'projets',
 };
 
-// A missing table (404 on static hosting) or a failed draw leaves a chart empty: write an explicit
-// state (load error or no data) instead of leaving the skeleton stuck.
+/**
+ * Slots where a missing table (404 on static hosting) or failed draw writes an explicit empty/error state instead of
+ * leaving the loading skeleton stuck.
+ */
 const DRAWS_WITH_MISSING = new Set(Object.keys(DRAW_TABLES));
 
 function isTableErrored(name) {
@@ -154,8 +162,10 @@ function bindClock() {
   });
 }
 
-// Static texts carry all languages and theme.css shows the active one via classes on `.cc`.
-// aria-label only holds one value: keep the original HTML value (French) as fallback if GLOSSARY lacks the key.
+/**
+ * Stores each element's original HTML `aria-label` (French) as fallback when `GLOSSARY` lacks its key (static texts
+ * carry all languages via CSS classes on `.cc`, whereas `aria-label` holds only one string).
+ */
 const originalAria = new WeakMap();
 
 function applyLabels() {
@@ -432,7 +442,10 @@ function syncAnonymous() {
   });
 }
 
-// Folder names hidden (for sharing screenshots) or visible
+/**
+ * Toggles anonymous mode (hiding folder names for screenshots), persists it, and clears search text when hiding.
+ * @param {boolean} anonymous whether to hide folder names
+ */
 function selectAnonymous(anonymous) {
   state.anonymous = anonymous;
   writeStorage('cc-anonyme', state.anonymous ? '1' : '0');
@@ -442,7 +455,11 @@ function selectAnonymous(anonymous) {
   if (state.loaded) drawList(['vueDossiers', 'vueSessions']);
 }
 
-// 100 % offline CSV export with UTF-8 BOM (opens cleanly in Windows Excel).
+/**
+ * Triggers a 100% offline CSV download prefixed with a UTF-8 BOM so it opens cleanly in Windows Excel.
+ * @param {string} fileName target filename
+ * @param {string} content CSV text content
+ */
 function downloadCsv(fileName, content) {
   if (typeof document === 'undefined' || typeof Blob !== 'function' || typeof URL?.createObjectURL !== 'function') {
     return;
@@ -475,7 +492,13 @@ function exportCsv(target) {
   downloadCsv(fileName, content);
 }
 
-// Same column: reverse direction; other column: its initial direction (header data-tri... attribute)
+/**
+ * Computes the next sort state: reverses direction on the same column, or uses the column's initial direction.
+ * @param {{ field: string, dir: number }} sort current sort state
+ * @param {string} field clicked column field
+ * @param {string} [initial] initial sort direction (`'asc'` or `'desc'`)
+ * @returns {{ field: string, dir: number }} updated sort state
+ */
 function nextSort(sort, field, initial) {
   if (sort.field === field) return { field, dir: -sort.dir };
   return { field, dir: initial === 'asc' ? 1 : -1 };
@@ -502,7 +525,10 @@ function bindSort(selector, sortFn) {
   });
 }
 
-// Whole column (th), or one of the buttons in the first column: folder, model and start share that cell
+/**
+ * Sorts the sessions table by the clicked column header (`th`) or sub-button (folder, model, start share one cell).
+ * @param {HTMLElement} el clicked header or sort button with `dataset.field` and `dataset.tri`
+ */
 function sortSessions(el) {
   const field = el.dataset.field;
   state.sort = nextSort(state.sort, field, el.dataset.tri);
@@ -612,15 +638,21 @@ function clearData() {
   syncSource();
 }
 
-// The class on `.cc` shows the texts and cards of the displayed source (theme.css)
+/**
+ * Updates the `.cc` source class (controlling source-specific cards and texts in `theme.css`) and syncs tool
+ * controls.
+ */
 function syncSource() {
   document.querySelector('.cc')?.classList.toggle('cc-source-antigravity', state.source === 'antigravity');
   syncTools({ selectSource, selectTools });
   syncAntigravityToggle();
 }
 
-// Installs the displayed source's tables and dates into `state`: each source has its own days and years.
-// Returns true if any of its tables is errored.
+/**
+ * Installs the displayed source's tables, dates, and years into `state`, resetting cross-source filters when
+ * switching tools.
+ * @returns {boolean} true if any installed table has an error status
+ */
 function installTables() {
   const previous = state.source;
   state.source = displayableSource(state.wantedSource, state.raw, state.tools);
@@ -669,7 +701,11 @@ function selectSource(source) {
   showData();
 }
 
-// Checkboxes and order. Unchecking the displayed tool opens the first remaining one; otherwise the view stays put.
+/**
+ * Applies updated tool visibility and order; switches to the first remaining visible tool if the active one was
+ * unchecked.
+ * @param {Array<{ id: string, checked: boolean }>} tools updated tool settings
+ */
 function selectTools(tools) {
   state.tools = tools;
   writeStorage('cc-outils', serializeTools(tools));
@@ -754,7 +790,12 @@ function bindUpdateButton({ runUpdateFn = runUpdate, loadBatchFn = loadBatch } =
   bindAntigravityToggle(card.run);
 }
 
-// Reconstructs minimal source state from the new export (dashboard-date.js) to predict which tool would reopen.
+/**
+ * Reconstructs a minimal raw-table map from `dashboard-date.js` source flags to predict which tool would open on
+ * reload.
+ * @param {Record<string, boolean> | null | undefined} sources source availability flags
+ * @returns {object} minimal `state.raw`-shaped object
+ */
 function rawFromSources(sources) {
   if (!sources || typeof sources !== 'object') return state.raw;
   const raw = { jours: { status: 'ok', data: sources.claude ? [{}] : [] } };
@@ -767,8 +808,11 @@ function rawFromSources(sources) {
   return raw;
 }
 
-// What a reload would wipe out: filter, sort, open date range picker, selected text, or a tool different from
-// the one that opens by default. The page will not auto-reload while any of these is active.
+/**
+ * Returns true if auto-reloading would discard active user state (filter, custom sort, open date picker, text
+ * selection, or a tool different from the default opening tool).
+ * @returns {boolean} true when auto-reload should be deferred
+ */
 function hasUnsavedForReload() {
   const initial = defaultSort();
   const otherSort = (sort, field, dir) => sort.field !== field || sort.dir !== dir;
@@ -789,8 +833,9 @@ function hasUnsavedForReload() {
     || Boolean(globalThis.getSelection?.()?.toString());
 }
 
-// Resizing fires dozens of events: wait 150 ms of quiet to redraw once, and only if the rounded width
-// changed (a height change does not affect charts).
+/**
+ * Debounces container resize events (150 ms) and redraws charts only when the rounded width changes.
+ */
 function bindResize() {
   const target = document.querySelector('.cc-contenu') ?? document.body;
   let lastWidth = Math.round(target.getBoundingClientRect().width);
@@ -815,8 +860,11 @@ function bindResize() {
   }
 }
 
-// Actual height of the sticky area (.cc-topbar on desktop; .cc-topbar-ctrl + .cc-dates-panneau + .cc-nav below
-// 960 px) to drive --barre-ctrl-h, --ctrl-h, scroll-margin-top (--sticky-h) and the scrollspy reading line.
+/**
+ * Measures the sticky chrome height (`.cc-topbar` on desktop, or `.cc-topbar-ctrl` + `.cc-dates-panneau` + `.cc-nav`
+ * below 960 px) to drive CSS custom properties and the scrollspy reading line.
+ * @returns {{ ctrlBarH: number, ctrlH: number, stickyH: number }} sticky bar heights in px
+ */
 function measureStickyBars() {
   if (typeof window === 'undefined' || typeof getComputedStyle !== 'function') {
     return { ctrlBarH: 0, ctrlH: 0, stickyH: 76 };
@@ -871,10 +919,12 @@ function bindStickyHeight() {
   }
 }
 
-// Cards without their own nav link, grouped under another section
+/** Section IDs without their own navigation link, mapped to the parent section highlighted in scrollspy. */
 const SCROLLSPY_ALIASES = { dossiers: 'repartition' };
 
-// Deterministic highlight of the visible section in the navigation bar.
+/**
+ * Deterministically highlights the currently visible section in the navigation bar as the page scrolls.
+ */
 function bindScrollspy() {
   if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
   const links = [...document.querySelectorAll('.cc-nav a[href^="#"]')];

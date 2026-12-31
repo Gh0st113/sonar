@@ -13,8 +13,10 @@ import { resetSplitsFable, resetSplitsWeekly } from './settings.mjs';
 import { createCycle, DEFAULT_CYCLE } from './week.mjs';
 import { HOUR_MS, WEEK_MS, iso, parisDay } from './time.mjs';
 
-// Fields allowed to be null (impossible estimate, missing timestamp in a legacy donnees.json); every other number
-// must be finite (plafondsHebdo / plafonds5h: state-specific fields that do not apply to every state).
+/**
+ * Fields allowed to be null (impossible estimate, missing timestamp in a legacy `donnees.json`, or state-specific
+ * `plafondsHebdo` / `plafonds5h` columns); every other numeric field must be finite.
+ */
 const ALLOWED_NULLS = new Set([
   'genereLe',
   'plafond', 'sortie', 'pctFin', 'horsEstime', 'pct', 'fourchetteMin', 'fourchetteMax',
@@ -23,22 +25,38 @@ const ALLOWED_NULLS = new Set([
   'depuisReset', 'consommeDepuis', 'sortieDepuis', 'pctDepuis', 'horsDepuis', 'plafondDepuis',
   'plafondDepuisSortie',
 ]);
-// Cap comparable across weeks or slopes: outside promotion (lib/promotions.mjs), otherwise a 2x promotion would hit
-// the upper plausibility bound and skew the plan median
+/**
+ * Returns the cap comparable across weeks or slopes (outside promotion, `lib/promotions.mjs`) so a 2x promotion does
+ * not trip the upper plausibility bound or skew the plan median.
+ * @param {Object} r weekly cap or slope row
+ * @returns {number | null} base cap outside promotion
+ */
 const withoutPromo = r => r.plafondBase ?? r.plafond;
-// States of plafondsHebdo (lib/weekly.mjs); the page turns them into sentences (page/labels.js, same list: STATES)
+/** States of `plafondsHebdo` (`lib/weekly.mjs`); `page/labels.js` turns them into sentences (same list: `STATES`). */
 export const WEEKLY_STATES = ['atteint', 'plein', 'depasse', 'projete', 'enCours', 'pasAtteint', 'reset'];
-// "Reached" on screen: limit seen, or 100% reading (same predicate as libelles.atteint in the page)
+/**
+ * Checks whether a row represents a reached limit or a 100% reading (same predicate as `labels.isReached` in the page).
+ * @param {Object} r weekly cap row
+ * @returns {boolean} true if state is `'atteint'` or `'plein'`
+ */
 const reachedOrFull = r => r.etat === 'atteint' || r.etat === 'plein';
-// Plausibility of a weekly cap or slope ($ per 100%): between half and double the median of non-silence slopes;
-// checked only on the last 2 weeks (older history may have known explained cases)
+/**
+ * Plausibility band for a weekly cap or slope ($ per 100%): between half and double the median of non-silence slopes,
+ * checked only on the last 2 weeks (older history may have known explained cases).
+ */
 const BAND = [0.5, 2];
-const SONAR_SILENT_H = 24; // latest weekly reading older than this while this PC spent today
+/** Hours after which a stale weekly reading triggers a check while this PC spent today. */
+const SONAR_SILENT_H = 24;
 
 const sum = (rows, k) => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0);
-// Sum of n cent-rounded values: random walk of step <= 0.5c (spread in sqrt(n)), plus 2c for small n
+/**
+ * Rounding tolerance for a sum of `n` cent-rounded values: random walk of step <= 0.5c (spread in `sqrt(n)`), plus 2c
+ * for small `n`.
+ * @param {number} n number of summed rows
+ * @returns {number} allowed dollar discrepancy
+ */
 export const tolerance = n => Math.ceil(Math.sqrt(n)) * 0.005 + 0.02;
-// Half-cent: covers IEEE-754 float noise and a possibly pre-rounded total.cout in tests
+/** Half-cent tolerance covering IEEE-754 float noise and a possibly pre-rounded `total.cout` in tests. */
 const EXACT_TOL = 0.005;
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const fmt = n => String(Math.round(n * 100) / 100);
@@ -46,7 +64,11 @@ const median = xs => {
   const s = [...xs].sort((a, b) => a - b);
   return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : null;
 };
-// "YYYY-MM-DDTHH:MM" from exports = UTC without "Z"; a full timestamp is parsed as-is
+/**
+ * Parses `"YYYY-MM-DDTHH:MM"` export timestamps as UTC (without `"Z"`), or full ISO timestamps as-is.
+ * @param {string} s timestamp string
+ * @returns {number} epoch milliseconds, or `NaN`
+ */
 const utcDate = s => {
   if (typeof s !== 'string') return NaN;
   return Date.parse(/T\d\d:\d\d$/.test(s) ? s + ':00Z' : s);
@@ -58,29 +80,49 @@ const compareDates = (a, b) => {
   if (Number.isNaN(tb)) return -1;
   return ta - tb;
 };
-// "MM-DD HH:MM" UTC of an ISO instant (normalized to UTC if the string carries an offset)
+/**
+ * Formats an ISO instant as `"MM-DD HH:MM"` UTC (normalized to UTC if the string carries an offset).
+ * @param {string} s ISO timestamp
+ * @returns {string} formatted UTC date-time
+ */
 const mmdd = s => {
   const ms = Date.parse(s);
   const u = Number.isFinite(ms) ? iso(ms) : s;
   return `${u.slice(5, 10)} ${u.slice(11, 16)}`;
 };
-// Chosen segment of a split week (coupeeDepuis, UTC ISO to the minute): entry from segmentsHebdo, or null
+/**
+ * Finds the chosen segment of a split week (`coupeeDepuis`, UTC ISO to the minute) in `segmentsHebdo`.
+ * @param {Object} d `donnees.json` data
+ * @param {Object} r `plafondsHebdo` row
+ * @returns {Object | null} matching segment, or null
+ */
 const chosenSegment = (d, r) =>
   (d.segmentsHebdo ?? []).find(s => s.semaine === r.semaine && s.debut.slice(0, 16) === r.coupeeDepuis) ?? null;
 const chosenFableSegment = (d, r) => (d.segmentsFable ?? [])
   .find(s => s.debutFenetre.slice(0, 16) === r.debutFenetre && s.debut.slice(0, 16) === r.coupeeDepuis) ?? null;
 
-// Plan of a week (plans key): label of the latest entry whose week <= this week, '' if none (unknown).
-// entries = exported "forfaits" table ({ semaine, forfait }) or parsePlans output ({ week, plan }), sorted by date.
-// Used by weekly.mjs (forfait column of plafondsHebdo) and checks.mjs: the page reads plafondsHebdo.forfait directly.
+/**
+ * Returns the plan label active for a week: the latest entry whose week <= `week`, or `''` if none (unknown). Used by
+ * `weekly.mjs` (`forfait` column of `plafondsHebdo`) and `checks.mjs`.
+ * @param {Object[]} entries exported `forfaits` rows (`{ semaine, forfait }`) or `parsePlans` output
+ *   (`{ week, plan }`), sorted by date
+ * @param {string} week plan week start `"YYYY-MM-DD"`
+ * @returns {string} plan label, or `''` when unknown
+ */
 export const planOf = (entries, week) => entries.reduce(
   (p, e) => ((e.week ?? e.semaine) <= week ? (e.plan ?? e.forfait) : p), '',
 );
 
-// Tables whose costs are rounded to the millionth (tables.mjs): their sum matches the total directly
+/** Tables whose costs are rounded to the millionth (`tables.mjs`): their sum matches the total directly. */
 const PER_MILLIONTH = new Set(['details', 'heures']);
 
-// Unrounded raw costs of a table from donnees.json, or null if absent/incomplete (fall back to tolerance(n))
+/**
+ * Extracts unrounded raw costs of a table from `donnees.json`, or null if absent or incomplete (caller falls back to
+ * `tolerance(n)`).
+ * @param {Object} d `donnees.json` data
+ * @param {string} name export table name
+ * @returns {number[] | null} raw row costs, or null
+ */
 function rawTableCosts(d, name) {
   if (name === 'jours') return isObject(d.parJour) ? Object.values(d.parJour).map(r => r?.cout) : null;
   if (name === 'semaines') return isObject(d.parSemaine) ? Object.values(d.parSemaine).map(r => r?.cout) : null;
@@ -108,8 +150,16 @@ function rawTableCosts(d, name) {
   return null;
 }
 
-// When raw costs exist in d, adjust total.cout by the exact signed rounding delta of source rows to avoid false
-// positives on biased rounding while tightening tolerance to $0.005.
+/**
+ * Computes the expected cost sum and tolerance for a table. When raw costs exist in `d`, adjusts `total.cout` by the
+ * exact signed rounding delta of source rows to avoid false positives on biased rounding while tightening tolerance to
+ * `$0.005`.
+ * @param {Object} d `donnees.json` data
+ * @param {string} name export table name
+ * @param {number} rawTotal unrounded `total.cout`
+ * @param {number} rowCount number of rows in the exported table
+ * @returns {{ expected: number, limit: number }} expected sum and allowed discrepancy
+ */
 function referenceCost(d, name, rawTotal, rowCount) {
   if (PER_MILLIONTH.has(name)) return { expected: rawTotal, limit: EXACT_TOL + rowCount * 5e-7 };
   const costs = rawTableCosts(d, name);
@@ -118,7 +168,18 @@ function referenceCost(d, name, rawTotal, rowCount) {
   return { expected: rawTotal + roundingDelta, limit: EXACT_TOL };
 }
 
-// `weekStart`: same function as export; defaults to cycle (or DEFAULT_CYCLE).
+/**
+ * Runs consistency and plausibility checks on Claude Code exported tables against `donnees.json`.
+ * @param {Object} d contents of `donnees.json`
+ * @param {Object} tables exported Claude Code tables
+ * @param {Object} [options] check context
+ * @param {number} [options.now=Date.now()] reference timestamp in ms
+ * @param {string[]} [options.groups=[]] model series keys expected in `semaines` and `mois`
+ * @param {Object} [options.cycle] weekly reset cycle (defaults to `DEFAULT_CYCLE`)
+ * @param {(ts: number | string) => string} [options.weekStart] week-start resolver (defaults to `cycle`)
+ * @param {string} [options.timeZone='Europe/Paris'] calendar day time zone
+ * @returns {{ anomalies: string[], toVerify: string[] }} hard anomalies and items to inspect
+ */
 export function checkData(d, tables, {
   now = Date.now(), groups = [], cycle, weekStart = createCycle(cycle ?? DEFAULT_CYCLE).weekStart,
   timeZone = 'Europe/Paris',
@@ -419,12 +480,19 @@ export function checkData(d, tables, {
   return { anomalies, toVerify };
 }
 
-// Antigravity tables (#130), checked separately: null means "not provided", and their total is separate from Claude
-// Code's. d: donnees-antigravity.json; claudeSessions: short session IDs from donnees.json.
+/** Fields allowed to be null in Antigravity tables ("not provided" or unknown). */
 const ANTIGRAVITY_NULLS = new Set([
   ...ANTIGRAVITY_COUNTERS, ...TYPE_COSTS, 'jetons', 'cout', 'modele', 'ctxMax', 'sousAgents', 'genereLe',
   'remise', 'debut',
 ]);
+/**
+ * Runs consistency checks on Antigravity tables (#130) separately from Claude Code: null means "not provided", and
+ * totals are independent of Claude Code's.
+ * @param {Object} d contents of `donnees-antigravity.json`
+ * @param {Object} tables exported Antigravity tables
+ * @param {string[]} [claudeSessions=[]] short session IDs from `donnees.json` to detect mixed sources
+ * @returns {{ anomalies: string[], toVerify: string[] }} hard anomalies and items to inspect
+ */
 export function checkAntigravity(d, tables, claudeSessions = []) {
   const anomalies = [], toVerify = [];
   const table = name => tables[name + ANTIGRAVITY_SUFFIX] ?? [];
@@ -519,7 +587,11 @@ export function checkAntigravity(d, tables, claudeSessions = []) {
   return { anomalies, toVerify };
 }
 
-// Display text with a single header line parsed by extractChecks (lib/server.mjs)
+/**
+ * Formats check results with a single header line parsed by `extractChecks` (`lib/server.mjs`).
+ * @param {{ anomalies: string[], toVerify: string[] }} report check results
+ * @returns {string} formatted `CHECKS:` report text
+ */
 export function formatReport({ anomalies, toVerify }) {
   if (!anomalies.length && !toVerify.length) return 'CHECKS: OK';
   return [

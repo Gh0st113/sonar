@@ -2,9 +2,17 @@
 // axis styling, reset markers, horizontal bars, and empty/error states.
 import { LANGUAGES, tr } from './glossary.js';
 
-// With many weeks or days, each bar keeps `perBar` px: the chart scrolls instead of shrinking bars into
-// unreadable slivers. With `padding > 0` (e.g. #plafond), the step aligns to an integer count of visible
-// bars so at the end of scrolling no centered label overlaps .cc-axe-fixe.
+/**
+ * Computes chart SVG width: with many weeks or days, each bar keeps `perBar` px so the chart scrolls instead of
+ * shrinking bars into unreadable slivers. With `padding > 0` (e.g. `#plafond`), aligns the step to an integer count
+ * of visible bars so no centered label overlaps `.cc-axe-fixe` at the end of scrolling.
+ * @param {Element} el card container element
+ * @param {number} barCount number of bars or slots
+ * @param {number} perBar minimum width per bar in pixels
+ * @param {{ l: number, r: number }} margins horizontal chart margins
+ * @param {number} [padding=0] outer band padding ratio
+ * @returns {number} computed SVG width in pixels
+ */
 export function chartWidth(el, barCount, perBar, margins, padding = 0) {
   const frameWidth = el.clientWidth || 600;
   const available = frameWidth - margins.l - margins.r;
@@ -32,8 +40,16 @@ export function markMissing(el, missing, isError = false) {
   }
 }
 
-// Opens scrolled to the end because recent data matters most; the vertical axis is cloned on the left
-// so values remain readable while scrolling.
+/**
+ * Creates a horizontal scroll frame that opens scrolled to the end (recent data first) and clones the vertical axis
+ * on the left so values remain readable while scrolling.
+ * @param {Element} el card container element
+ * @param {number} svgWidth total SVG width in pixels
+ * @param {{ l: number }} margins chart margins (`l` sets the fixed axis width)
+ * @param {number} svgHeight total SVG height in pixels
+ * @returns {{ frame: HTMLDivElement, width: number | string, x: (v: number) => number, y: (v: number) => number }}
+ *   scroll frame and coordinate helpers
+ */
 export function createScroll(el, svgWidth, margins, svgHeight) {
   const d3 = globalThis.d3;
   const frame = document.createElement('div');
@@ -112,7 +128,11 @@ export function createTooltip(el, ctx) {
   };
 }
 
-// D3 puts its own font and colors on axes: clear them to follow the light/dark theme.
+/**
+ * Renders a D3 axis and clears D3's default font and colors so it follows the light/dark theme.
+ * @param {Object} group D3 selection for the axis `<g>` element
+ * @param {Function} axis D3 axis generator
+ */
 export function styleAxis(group, axis) {
   group.call(axis).attr('font-size', null).attr('font-family', null);
   group.selectAll('text')
@@ -122,9 +142,13 @@ export function styleAxis(group, axis) {
   group.selectAll('.tick line').attr('stroke', 'var(--cds-chart-grid)');
 }
 
-// ↺ marker for weeks with a declared reset, and "×4" when there are several. Placed under the date so neither
-// bars, amounts, nor notes can touch it. Smaller when a count is shown: on phones, neighboring trend weeks
-// only have 30 px each.
+/**
+ * Draws the `↺` marker for weeks with a declared reset (and `×4` when there are several), placed under the date so
+ * bars, amounts and notes never touch it. Uses a smaller font when a count is shown (narrow mobile columns).
+ * @param {Object} svg D3 SVG selection
+ * @param {Object[]} weeks week rows carrying resets
+ * @param {{ x: (w: Object) => number, height: number, count: (w: Object) => number }} opts placement and count getter
+ */
 export function drawResetMarkers(svg, weeks, { x, height, count }) {
   svg.append('g').selectAll('text').data(weeks).join('text')
     .text(w => (count(w) > 1 ? `↺×${count(w)}` : '↺'))
@@ -133,7 +157,15 @@ export function drawResetMarkers(svg, weeks, { x, height, count }) {
     .style('font-size', w => (count(w) > 1 ? 'var(--cds-font-size-caption)' : '16px'));
 }
 
-// Horizontal bars: one row per item, label on the left (or above on narrow screens), value at the end.
+/**
+ * Draws horizontal bars: one row per item, label on the left (or above on narrow screens), value at the end.
+ * @param {Element} el container element
+ * @param {Object[]} rows data rows
+ * @param {string} key row label property name
+ * @param {string} val row value property name
+ * @param {(v: number) => string} fmt value formatter
+ * @param {string} color CSS fill color
+ */
 export function drawHorizontalBars(el, rows, key, val, fmt, color) {
   const d3 = globalThis.d3;
   el.replaceChildren();

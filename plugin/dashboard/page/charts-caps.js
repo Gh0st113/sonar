@@ -17,17 +17,29 @@ function capPointFill(r) {
   return labels.isReached(r) ? 'var(--cc-serie-0)' : 'var(--color-panel)';
 }
 
-// Card legend for declared promotions / resets / whiskers: visible only when at least one is drawn
+/**
+ * Shows or hides a card legend (promotions, resets, or whiskers) depending on whether any element of that kind is
+ * drawn.
+ * @param {Element} el chart container inside the card
+ * @param {string} name legend attribute suffix (`'promo'`, `'reset'`, `'moustaches'`)
+ * @param {boolean} visible whether the legend should be visible
+ */
 function toggleLegend(el, name, visible) {
   el.closest?.('.cc-card')?.querySelectorAll(`[data-${name}-legende]`).forEach(node => { node.hidden = !visible; });
 }
 const togglePromoLegend = (el, visible) => toggleLegend(el, 'promo', visible);
 
-const LABEL_WIDTH = 36; // "$120" or "2.7M" above a bar
+/** Approximate width of a numeric cap label (e.g. "$120" or "2.7M") above a bar, in px. */
+const LABEL_WIDTH = 36;
 const formatDate = (ctx, multi) => iso => ctx.parisDateTime(new Date(`${iso}:00Z`), multi);
 const scatterOverview = el => el.closest?.('.cc-card')?.querySelector('[data-apercu-nuage]');
 
-// Grey promotion backdrop behind other layers: without it, a 2x bump would later look like an anomaly
+/**
+ * Draws grey promotion backdrop bands behind other layers so a temporary 2x bump does not read as an anomaly.
+ * @param {object} svg D3 SVG selection
+ * @param {Array<{ x: number, width: number }>} bands horizontal band extents
+ * @param {{ top: number, bottom: number }} bounds vertical plot bounds
+ */
 function drawPromoBands(svg, bands, { top, bottom }) {
   svg.append('g').attr('class', 'cc-promos').selectAll('rect').data(bands).join('rect')
     .attr('x', b => b.x)
@@ -38,7 +50,12 @@ function drawPromoBands(svg, bands, { top, bottom }) {
     .attr('fill-opacity', 0.14);
 }
 
-// Declared promotions (`promotions` table) overlapping a time-axis extent [start, end], clipped to its bounds
+/**
+ * Returns declared promotions overlapping the `[start, end]` time extent, clipped to its bounds.
+ * @param {object} ctx page context
+ * @param {[Date, Date]} extent time-axis domain bounds
+ * @returns {Array<{ start: number, end: number }>} clipped promotion intervals in ms
+ */
 function visiblePromos(ctx, [start, end]) {
   const table = ctx.table('promotions');
   if (table?.status !== 'ok') return [];
@@ -49,8 +66,18 @@ function visiblePromos(ctx, [start, end]) {
     .filter(p => p.start < p.end);
 }
 
-// Shared base for weekly cap charts (all models and Fable): usage bars, cap line/runs,
-// filled or hollow dots, numeric labels and full-height band tooltips.
+/**
+ * Shared renderer for weekly cap charts (all models and Fable): usage bars, cap line/runs, filled or hollow dots,
+ * numeric labels, and full-height band tooltips.
+ * @param {Element} el chart container
+ * @param {object} ctx page context
+ * @param {object} opts chart options
+ * @param {object[]} opts.rows prepared weekly measure rows
+ * @param {number} opts.height SVG height in px
+ * @param {number} opts.yTicks approximate Y-axis tick count
+ * @param {boolean} opts.withPlans whether to split cap runs across plan changes
+ * @param {(r: object, multi: boolean) => { header: string, lines: Array }} opts.tooltipContent tooltip builder
+ */
 function drawCapChart(el, ctx, { rows, height, yTicks, withPlans, tooltipContent }) {
   const d3 = globalThis.d3;
   const byKey = new Map(rows.map(r => [r.bandKey, r]));
@@ -188,15 +215,27 @@ function drawCapChart(el, ctx, { rows, height, yTicks, withPlans, tooltipContent
     .on('pointerleave', () => tooltip.hide());
 }
 
-// Value for the "Cap" tooltip row: the cap, else "at least" the lower bound computed by the export
-// (lib/weekly.mjs); null when no bound is justified (declared reset without time): row omitted.
+/**
+ * Formats the "Cap" tooltip value: the cap itself, or "at least" the export's lower bound (`lib/weekly.mjs`).
+ * Returns `null` when no bound is justified so the row is omitted.
+ * @param {object} r prepared counter measure
+ * @param {object} ctx page context
+ * @returns {string | null} formatted cap text, or `null`
+ */
 function capValue(r, ctx) {
   if (r.plafond != null) return ctx.fmt(r.plafond);
   return r.bound ? `${tr('tip.au.moins')} ${ctx.fmt(r.bound)}` : null; // "at least $0" says nothing
 }
 
-// A counter in the page's display unit, plus parts of a cut week with their slot inside its band.
-// extra: fields specific to one of the two cards.
+/**
+ * Normalizes a counter row into the active display unit, recursively expanding parts of a reset-split week with
+ * their slot inside its band.
+ * @param {object} r raw weekly or part row
+ * @param {string} bandKey X-axis band key
+ * @param {object} ctx page context
+ * @param {(r: object) => object} [extra] card-specific extra fields callback
+ * @returns {object} normalized counter measure
+ */
 function measure(r, bandKey, ctx, extra = () => ({})) {
   const inTokens = ctx.inTokens();
   return {
@@ -212,15 +251,25 @@ function measure(r, bandKey, ctx, extra = () => ({})) {
   };
 }
 
-// Tooltip for a cut week: status first, otherwise "$50 / $100" would read like 50 % despite off-PC usage
+/**
+ * Builds tooltip rows for a reset-split week, placing status before amounts so off-PC usage is not misread.
+ * @param {object[]} parts counter parts of the week
+ * @param {object} ctx page context
+ * @param {boolean} multi whether displayed data spans multiple years
+ * @returns {Array<[null, string, string]>} tooltip row tuples
+ */
 const partLines = (parts, ctx, multi) => parts.flatMap((p, i) => {
   const amounts = `${ctx.fmt(p.used)} / ${capValue(p, ctx) ?? '—'}`, off = offPcText(p, ctx);
   const text = [labels.weeklyBadge(p).text, amounts, labels.promo(p)].filter(Boolean).join(' · ');
   return [[null, partName(parts, i, ctx, multi), text], ...(off ? [[null, tr('tip.horsPC'), off]] : [])];
 });
 
-// A plan-change week mixes two caps: its value is only indicative (dashed dot) and the cap line breaks there.
-// Each week's plan is exported in plafondsHebdo.forfait.
+/**
+ * Draws the all-models weekly cap chart. A plan-change week mixes two caps, so its dot is dashed (indicative) and
+ * the cap line breaks across it; each week's plan is read from `plafondsHebdo.forfait`.
+ * @param {Element} el chart container
+ * @param {object} ctx page context
+ */
 export function drawCap(el, ctx) {
   const capsTable = ctx.table('plafondsHebdo');
   el.replaceChildren();
@@ -280,8 +329,12 @@ export function drawCap(el, ctx) {
   });
 }
 
-// Fable weekly cap: the whole card stays hidden while no Fable window exists in the sources.
-// A period with no Fable window keeps the card visible but empty: hiding it would imply there is no data at all.
+/**
+ * Draws the Fable weekly cap chart. Hides the whole card when no Fable window exists in the dataset; keeps the card
+ * visible (empty) when windows exist outside the selected period.
+ * @param {Element} el chart container
+ * @param {object} ctx page context
+ */
 export function drawFableCap(el, ctx) {
   const fableTable = ctx.table('plafondsFable');
   const card = globalThis.document?.getElementById('plafondFable');
@@ -328,11 +381,16 @@ function formatRange(minVal, maxVal, medVal, fmt) {
   return minVal === maxVal || low === high ? fmt(medVal) : `${low} – ${high} (${fmt(medVal)})`;
 }
 
-// Minimum width of a day: beyond this, the scatter plot scrolls instead of crowding points
+/** Minimum day width in px before scatter plots scroll horizontally instead of crowding points. */
 const DAY_WIDTH = 22;
 
-// Axis dates, at the middle of each day: one day every n, counted from the end so the most recent is always
-// labeled. The first is skipped if it would collide with the fixed-axis numbers.
+/**
+ * Computes noon UTC tick dates for scatter-plot X axes: one day every `step`, counted from the end so the most
+ * recent day is always labeled, skipping any leading date that would collide with fixed-axis numbers.
+ * @param {object} x D3 UTC time scale
+ * @param {number} space minimum spacing between labels in px
+ * @returns {Date[]} tick date instances
+ */
 function datedDays(x, space) {
   const d3 = globalThis.d3, [start, end] = x.domain();
   const days = d3.utcDay.range(start, end), dayWidth = x(d3.utcDay.offset(start, 1)) - x(start);
@@ -341,8 +399,21 @@ function datedDays(x, space) {
     .map(day => new Date(+day + DAY_MS / 2)).filter(noon => x(noon) >= minX);
 }
 
-// Shared base for UTC time scatter plots (slopes between readings and 5 h windows): rescaled Y axis with "//" break,
-// daily whiskers on dense clouds, filled dots always on top with priority hit targets.
+/**
+ * Shared renderer for UTC scatter plots (slopes between readings and 5 h windows): rescaled Y axis with `//` break,
+ * daily whiskers on dense clouds, filled dots on top with priority hit targets, and overview strip when scrollable.
+ * @param {Element} el chart container
+ * @param {object} ctx page context
+ * @param {object} opts scatter configuration
+ * @param {object[]} opts.rows point rows with `t` Date and numeric `plafond`
+ * @param {boolean} opts.multi whether displayed data spans multiple years
+ * @param {number} opts.yMargin upper headroom multiplier for the Y domain
+ * @param {(v: number) => string} opts.yFormat Y-axis tick formatter
+ * @param {(r: object) => boolean} opts.isFilled predicate for solid foreground points
+ * @param {(r: object) => boolean} [opts.isDashed] predicate for dashed hollow points
+ * @param {object | null} [opts.groupByDay] optional daily whisker grouping config
+ * @param {(r: object) => { header: string, lines: Array }} opts.tooltipContent point tooltip builder
+ */
 function drawUtcScatter(el, ctx, {
   rows, multi, yMargin, yFormat, isFilled, isDashed = () => false, groupByDay = null, tooltipContent,
 }) {
@@ -515,8 +586,12 @@ function drawUtcScatter(el, ctx, {
   });
 }
 
-// One dot per interval between two readings; filled only if the interval is at most 12 h without silence,
-// since a slope measured over a longer gap or across a silence is less reliable.
+/**
+ * Draws the reading-interval slopes scatter plot. Points are filled only when the interval is at most 12 h without
+ * silence, as longer or silent intervals yield less reliable slopes.
+ * @param {Element} el chart container
+ * @param {object} ctx page context
+ */
 export function drawSlopes(el, ctx) {
   const slopesTable = ctx.table('pentes');
   el.replaceChildren();

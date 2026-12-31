@@ -3,8 +3,10 @@
 import { state } from './context.js';
 import { hasData } from './antigravity.js';
 
-// { enabled, locked }, reported by the local server; null (demo, static hosting): no toggle.
-// `enabled: null`: config.local.json is unreadable, so its setting is unknown.
+/**
+ * `{ enabled, locked }` reported by the local server, or `null` when no toggle is shown (demo, static hosting).
+ * `enabled: null` means `config.local.json` is unreadable so the setting is unknown.
+ */
 let reading = null;
 let confirming = false;
 let running = false;
@@ -15,8 +17,11 @@ function readMeta() {
   return { enabled: { on: true, off: false }[text.split(' ')[0]] ?? null, locked: text.endsWith('locked') };
 }
 
-// Turning off the only tool with data would empty the page, and refresh would fail with no logs. If neither
-// has data, "No" stays enabled: otherwise turning it on to check would be irreversible. Same if a table errored.
+/**
+ * Returns whether Antigravity is the only tool with data. Turning it off would empty the page and make refresh fail
+ * with no logs; if neither tool has data (or a table errored), "No" stays enabled so turning it on is reversible.
+ * @returns {boolean} true if Antigravity is enabled and is the sole source with data
+ */
 const onlyTool = () => (
   reading.enabled && state.raw?.jours_antigravity?.data?.length > 0 && !hasData('claude', state.raw)
 );
@@ -47,15 +52,22 @@ export function syncAntigravityToggle() {
   block.querySelector('[data-lecture-arreter]').setAttribute('aria-disabled', String(running));
 }
 
-// During any update, even one started from Refresh: clicks would be silently ignored. When finished,
-// `actual` is the state returned by the server, undefined if it did not reply.
+/**
+ * Locks or unlocks the toggle during any update (including one started from Refresh) so clicks are not silently
+ * ignored, and optionally updates the stored reading state when the update finishes.
+ * @param {boolean} busy true while an update is running
+ * @param {{ enabled: boolean | null, locked: boolean } | null | undefined} [actual] state returned by the server
+ */
 export function lockAntigravityToggle(busy, actual) {
   running = busy;
   if (actual !== undefined) reading = actual;
   syncAntigravityToggle();
 }
 
-// `run`: the Refresh button runner (update.js)
+/**
+ * Binds click handlers and initializes the "Read Antigravity" toggle from page metadata.
+ * @param {(choice?: object) => Promise<void>} run Refresh button runner from `update.js`
+ */
 export function bindAntigravityToggle(run) {
   reading = readMeta();
   confirming = running = false;

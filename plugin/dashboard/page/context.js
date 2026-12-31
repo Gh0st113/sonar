@@ -83,8 +83,11 @@ const savedHoursGrain = readStorage('cc-grain-heures');
 if (savedHoursGrain && GRAINS.includes(savedHoursGrain)) state.hoursGrain = savedHoursGrain;
 if (readStorage('cc-anonyme') === '1') state.anonymous = true;
 
-// Antigravity numbers continue after Claude Code's: a shared folder keeps the same number, and Claude Code's
-// numbers never depend on the other source.
+/**
+ * Computes deterministic anonymous folder ranks: Antigravity numbers continue after Claude Code's so a shared folder
+ * keeps the same number, and Claude Code's numbers never depend on the other source.
+ * @returns {Map<string, number>} folder name to 1-based rank
+ */
 function folderRanks() {
   if (state.source !== 'antigravity') return buildFolderAnonymity(state.tables);
   const ranks = buildFolderAnonymity(claudeTables(state.raw));
@@ -126,7 +129,11 @@ labels.formats = LANGUAGES[state.lang];
 // even when called back later (resize, tooltip).
 const isAntigravity = () => state.source === 'antigravity';
 
-// Below $10, show cents: rounding to whole dollars would display 0 for a small known cost.
+/**
+ * Formats sub-$10 values with cents so rounding to whole dollars never displays 0 for a small known cost.
+ * @param {number} v USD amount below 10
+ * @returns {string} formatted currency string
+ */
 function usdFine(v) {
   const format = cachedFormatter(`usdFin:${state.lang}`, () => new Intl.NumberFormat(LANGUAGES[state.lang].locale, {
     style: 'currency',

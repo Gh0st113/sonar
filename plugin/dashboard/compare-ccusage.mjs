@@ -13,9 +13,9 @@ import { DATA_DIR, TIMEZONE } from './lib/config.mjs';
 import { parisDay } from './lib/time.mjs';
 import { mismatchedTimeZone } from './export.mjs';
 
-// Pinned version: a new version of ccusage never runs without review
+/** Pinned ccusage version so a new release never runs without review. */
 const CCUSAGE = 'ccusage@20.0.51';
-// On-disk donnees.json keys -> ccusage JSON fields -> display labels
+/** Mapping of on-disk `donnees.json` keys to ccusage JSON fields and display labels. */
 const FIELDS = [
   ['entree', 'inputTokens', 'input'],
   ['sortie', 'outputTokens', 'output'],
@@ -23,8 +23,15 @@ const FIELDS = [
   ['lectureCache', 'cacheReadTokens', 'cache read'],
 ];
 
-// Pure: ccusage days (daily) compared against parJour from donnees.json; days >= cutoffDay are skipped (logs still
-// being written after aggregate.mjs ran). A day absent from ccusage is skipped (deleted logs kept in archive).
+/**
+ * Compares ccusage daily totals against `parJour` from `donnees.json`.
+ * Days on or after `cutoffDay` (logs still being written) and days absent from ccusage (archived deleted logs) are
+ * skipped.
+ * @param {Object} byDay per-day totals (`parJour`) from `donnees.json`
+ * @param {Object[]} daily daily entries returned by ccusage
+ * @param {string} cutoffDay YYYY-MM-DD cutoff day (exclusive)
+ * @returns {{ compared: number, mismatches: Object[] }} count of compared days and list of mismatches
+ */
 export function compareDays(byDay, daily, cutoffDay) {
   const mismatches = [];
   let compared = 0;

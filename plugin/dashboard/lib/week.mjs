@@ -5,7 +5,11 @@
 export { DEFAULT_CYCLE, parseCycle } from './settings.mjs';
 import { DAY_MS, MINUTE_MS, WEEK_MS } from './time.mjs';
 
-// Cycle helpers (cycle = result of parseCycle)
+/**
+ * Builds plan-week date helpers for a normalized weekly reset cycle.
+ * @param {{ day: string, dayNum: number, hourUTC: string }} cycle normalized cycle from `parseCycle`
+ * @returns {{ weekStart: (ts: number | string) => string, startInstant: (day: string) => number }} cycle helpers
+ */
 export function createCycle(cycle) {
   const { dayNum, hourUTC } = cycle;
   const [h, min] = hourUTC.split(':').map(Number);

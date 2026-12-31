@@ -32,16 +32,19 @@ const pick = weights => {
 };
 const hex = n => Array.from({ length: n }, () => Math.floor(rand() * 16).toString(16)).join('');
 
-// $/million: input, output, cache read (cache write = 1.25x input)
+/** Simulated prices in $/million tokens: [input, output, cache read] (cache write = 1.25x input). */
 const PRICES = {
   'claude-opus-5-5': [4, 20, 0.2], 'claude-sonnet-5-5': [2, 10, 0.1], 'claude-haiku-5-5': [0.1, 0.5, 0.01],
   'claude-fable-5-2': [8, 40, 0.2], 'claude-mythos-5-2': [8, 40, 0.2], 'claude-opus-4-6': [5, 25, 0.5],
 };
-// Keep simulated folder names unchanged: fingerprints.test.mjs hashes the generated output byte-for-byte
+/** Weighted simulated folder names (kept unchanged: fingerprints.test.mjs hashes the output byte-for-byte). */
 const FOLDERS = [['site-vitrine', 4], ['api-commandes', 3], ['outils-cli', 2], ['blog', 1], ['app-mobile', 2]];
-const CAP = 180;            // price of 100% of the weekly limit, in $
-const CAP_5H = 45;          // price of 100% of the 5h window, in $
-const CAP_FABLE = 120;      // price of 100% of the weekly Fable limit, in $: higher than the heaviest Fable week
+/** Price of 100% of the weekly limit, in $. */
+const CAP = 180;
+/** Price of 100% of the 5h window, in $. */
+const CAP_5H = 45;
+/** Price of 100% of the weekly Fable limit, in $ (higher than the heaviest Fable week). */
+const CAP_FABLE = 120;
 const WEEKS = 8;
 
 const reset = t => {
@@ -51,14 +54,20 @@ const reset = t => {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - back, 10);
 };
 const now = Date.now(), start = reset(now) - (WEEKS - 1) * 7 * DAY_MS;
-// Full reset used during a busy week, near 90% of the limit as typically done: Friday at
-// 13:00 UTC of week 5. If changing the seed or model weights, review this day and CAP_FABLE.
+/**
+ * Full reset used during a busy week, near 90% of the limit: Friday 13:00 UTC of week 5.
+ * Review this instant and `CAP_FABLE` if the PRNG seed or model weights change.
+ */
 const USED_RESET = start + 33 * DAY_MS + 3 * HOUR_MS;
 
 const logs = {}, sonar = [];
 let prevT = 0, week = null, weekCost = 0, outsideWeek = 0, fableCost = 0;
 let window5h = 0, cost5h = 0, lastKey = null, blocked = false;
-const record = t => { // sonar reading whenever a whole percentage changes
+/**
+ * Records a simulated sonar quota reading whenever a whole percentage changes.
+ * @param {number} t timestamp in ms
+ */
+const record = t => {
   const r = {
     ts: iso(t),
     five_hour: { pct: Math.min(100, Math.floor(cost5h / CAP_5H * 100)), resets_at: iso(window5h + 5 * HOUR_MS) },
@@ -153,7 +162,7 @@ mkdirSync(join(dest, '.claude', 'sonar'), { recursive: true });
 writeFileSync(join(dest, '.claude', 'sonar', 'quota-log.jsonl'), sonar.map(r => JSON.stringify(r)).join('\n') + '\n');
 const conversations = await writeAntigravityDemo(dest, { start, now });
 mkdirSync(join(dest, '.conso-tokens'));
-// Without this declared reset, checks would rightly flag an unexplained % drop
+/** Demo config enabling Antigravity and declaring the simulated reset so checks do not flag a % drop. */
 const config = {
   antigravity: { enabled: true },
   resets: [{ when: `${iso(USED_RESET).slice(0, 16)}Z`, type: 'all', note: 'demo' }],

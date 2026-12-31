@@ -11,18 +11,32 @@ export const BUILTIN_PRICES = {
   'Sonnet 5.6': [2, 10, 0.10], 'Sonnet 5.5': [2, 10, 0.10], 'Sonnet 5': [2, 10, 0.20],
   'Haiku 5.5': [0.10, 0.50, 0.01], 'Haiku 4.5': [1, 5, 0.10],
 };
-// Long context pricing: prompt (input + cache write + cache read) above threshold -> ENTIRE request at
-// the high tier rate, including cache reads (each request is priced independently).
+/**
+ * Long-context pricing: prompt (input + cache write + cache read) above threshold moves the entire request to the
+ * high-tier rate, including cache reads (each request is priced independently).
+ */
 export const BUILTIN_TIERS = { 'Haiku 5.5': { seuil: 100000, tarif: [0.50, 2.50, 0.05] } };
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
-// Valid price entry = 3 finite numbers >= 0
+/**
+ * Checks whether a price entry is 3 finite numbers >= 0.
+ * @param {*} t value to validate
+ * @returns {boolean} true when `t` is a valid `[input, output, cacheRead]` triple
+ */
 export const isValidPrice = t => Array.isArray(t) && t.length === 3 && t.every(v => Number.isFinite(v) && v >= 0);
-// Valid tier = finite threshold > 0 and valid price (on-disk tarifs.json keys: seuil, tarif)
+/**
+ * Checks whether a tier entry has a finite threshold > 0 and a valid price (on-disk tarifs.json keys: seuil, tarif).
+ * @param {*} p value to validate
+ * @returns {boolean} true when `p` is a valid tier entry
+ */
 export const isValidTier = p => isObject(p) && Number.isFinite(p.seuil) && p.seuil > 0 && isValidPrice(p.tarif);
 
-// First readable file from the list, merged with built-in prices. Invalid entries are skipped (built-in
-// price stays) and reported.
+/**
+ * Loads the first readable price file from the list and merges it with built-in prices. Invalid entries are skipped
+ * (the built-in price stays) and reported.
+ * @param {string[]} files candidate tarifs.json file paths in priority order
+ * @returns {{ prices: Object, tiers: Object }} merged price and long-context tier maps
+ */
 export function loadPrices(files) {
   let file = {};
   for (const f of [...new Set(files)]) {
@@ -67,8 +81,14 @@ export function loadPrices(files) {
   return { prices, tiers };
 }
 
-// Cost of a reply ($), per token type and total. Unpriced model: $0.
-// Input and output field names match the on-disk archive / donnees.json schema.
+/**
+ * Computes the cost of a reply ($) per token type and in total. Unpriced models cost $0. Input and output field names
+ * match the on-disk archive and donnees.json schema.
+ * @param {Object} call reply counters with `modele` and token counts
+ * @param {{ prices: Object, tiers: Object }} pricing price and tier tables from `loadPrices`
+ * @returns {{ cout: number, coutEntree: number, coutEcriture: number, coutLecture: number, coutSortie: number }}
+ *   total and per-type costs in USD
+ */
 export function computeCosts(call, { prices, tiers }) {
   const tier = tiers[call.modele];
   const high = tier && call.entree + call.ecritureCache + call.lectureCache > tier.seuil;

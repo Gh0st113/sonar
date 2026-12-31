@@ -8,7 +8,12 @@ export const costText = (v, ctx) => ifKnown(v, ctx.usd, tr('valeur.inconnue'));
 export const tokensText = (v, ctx) => ifKnown(v, ctx.compact, tr('valeur.nonFournie'));
 export const outputText = (v, ctx) => `${ctx.compact(v)} ${labels.PHRASES[ctx.lang].outputTokens(v)}`;
 export const valueText = (v, ctx) => (ctx.inTokens() ? tokensText(v, ctx) : costText(v, ctx));
-// Second unit in tooltips, beneath the unit selected by the dollars / tokens toggle
+/**
+ * Builds the secondary unit tooltip row, beneath the unit selected by the dollars / tokens toggle.
+ * @param {number | null} v value in the secondary unit
+ * @param {Object} ctx page context
+ * @returns {[null, string, string]} tooltip row tuple
+ */
 export const otherUnitRow = (v, ctx) => (ctx.inTokens()
   ? [null, tr('tip.cout'), costText(v, ctx)] : [null, tr('tip.jetons'), tokensText(v, ctx)]);
 export const viewPhrases = ctx => labels.PHRASES[ctx.lang].view;
@@ -22,7 +27,12 @@ export function el(tag, className = '', ...children) {
 
 export const prepareZone = node => { node.replaceChildren(); node.classList.remove('dash-skeleton'); };
 
-// Element tile: decorative, the model name is always printed next to it
+/**
+ * Creates a decorative model element tile (the model name is always printed next to it).
+ * @param {string} model model identifier
+ * @param {string} className CSS class name
+ * @returns {HTMLSpanElement} decorative badge element
+ */
 export function elementTile(model, className) {
   const { symbol, version, color } = modelElement(model);
   const node = el('span', className, ...(version ? [el('sup', '', version)] : []), symbol);
@@ -31,7 +41,12 @@ export function elementTile(model, className) {
   return node;
 }
 
-// Proportion track and bar; at least a hairline so a tiny share never looks like zero
+/**
+ * Creates a proportion track and bar, using at least a hairline so a tiny share never looks like zero.
+ * @param {number} share ratio in `[0, 1]`
+ * @param {string} [className=''] optional CSS class for the inner bar
+ * @returns {HTMLElement} track element containing the proportion bar
+ */
 export function proportionBar(share, className = '') {
   const bar = el('i', className);
   bar.style.width = `${share > 0 ? Math.max(0.4, Math.min(1, share) * 100) : 0}%`;

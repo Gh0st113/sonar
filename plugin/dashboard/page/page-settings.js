@@ -7,7 +7,11 @@ import { tr } from './glossary.js';
 
 const THEMES = ['light', 'dark'];
 
-// Read from the page rather than storage: if storage is blocked, the pressed button still matches the active theme
+/**
+ * Returns the active theme read from the document root rather than storage, so the pressed button still matches
+ * when storage is blocked.
+ * @returns {string} `'light'`, `'dark'`, or `'auto'`
+ */
 export const chosenTheme = () => {
   const { theme } = document.documentElement.dataset;
   return THEMES.includes(theme) ? theme : 'auto';
@@ -20,7 +24,11 @@ export function syncTheme() {
   });
 }
 
-// "auto" is not a saved theme but the absence of choice: theme-init.js and theme.css then follow the system
+/**
+ * Applies and saves the chosen theme; `'auto'` clears the stored choice so `theme-init.js` and `theme.css` follow
+ * the system preference.
+ * @param {string} choice `'light'`, `'dark'`, or `'auto'`
+ */
 export function chooseTheme(choice) {
   if (THEMES.includes(choice)) {
     document.documentElement.dataset.theme = choice;
@@ -39,8 +47,14 @@ function createEl(tag, attrs, ...content) {
   return node;
 }
 
-// One element per tool, in order. Recreating or moving the focused one would drop focus: keep it in place
-// and move the others around it.
+/**
+ * Reconciles one element per tool ID in order. Keeps the focused element in place and moves siblings around it so
+ * keyboard focus is never dropped.
+ * @param {Element} container parent container element
+ * @param {string[]} ids ordered tool identifiers
+ * @param {(id: string) => Element} build factory for missing elements
+ * @returns {Element[]} reconciled elements in `ids` order
+ */
 function reorder(container, ids, build) {
   const existing = [...container.children];
   const nodes = ids.map(id => existing.find(n => n.dataset.outil === id) ?? build(id));
@@ -54,7 +68,12 @@ function reorder(container, ids, build) {
   return nodes;
 }
 
-// Listeners re-read `state`: one row lasts for the lifetime of the page
+/**
+ * Builds a list item row for a tool; listeners re-read `state` because each row lasts for the lifetime of the page.
+ * @param {string} id tool identifier
+ * @param {(tools: Array<{ id: string, checked: boolean }>) => void} selectTools handler applying updated tool settings
+ * @returns {HTMLLIElement} the created row element
+ */
 function createToolRow(id, selectTools) {
   const checkbox = createEl('input', { type: 'checkbox', 'data-outil-coche': '' });
   checkbox.addEventListener('change', () => {
@@ -85,7 +104,13 @@ function syncToolRow(row, index, { shown, present }) {
   });
 }
 
-// Selector and "Tools shown" block: hidden when there is nothing to choose
+/**
+ * Synchronizes the source selector, "Tools shown" list, and opening-tool controls; hides blocks when nothing can be
+ * chosen.
+ * @param {object} handlers selection callbacks
+ * @param {(id: string) => void} handlers.selectSource activates the chosen source
+ * @param {(tools: Array<{ id: string, checked: boolean }>) => void} handlers.selectTools updates tool visibility/order
+ */
 export function syncTools({ selectSource, selectTools }) {
   const present = presentSources(state.raw), shown = visibleTools(state.tools, present);
   document.querySelectorAll('[data-sources]').forEach(el => {
@@ -110,7 +135,10 @@ export function syncTools({ selectSource, selectTools }) {
   });
 }
 
-// Tag injected by the local server; absent on static hosting, where the line stays hidden
+/**
+ * Displays the version from the `conso-version` meta tag injected by the local server, or hides the line on static
+ * hosting.
+ */
 function showVersion() {
   const version = document.head?.querySelector('meta[name="conso-version"]')?.getAttribute('content');
   document.querySelectorAll('[data-version]').forEach(el => {
@@ -119,10 +147,13 @@ function showVersion() {
   });
 }
 
-// Tab follows DOM order, not visual order. The Settings block sits in the header on mobile, and below the menu
-// links on wide screens: move it in the DOM at the same breakpoint as theme.css.
+/** Breakpoint matching `theme.css` where the Settings block moves between header and sidebar. */
 const COLLAPSE = '(max-width: 960px)';
 
+/**
+ * Moves the Settings block in the DOM at the collapse breakpoint so Tab order matches visual order (header on mobile,
+ * below menu links on wide screens).
+ */
 function followVisualOrder() {
   const [header, block, footer] = ['.cc-sidebar-entete', '.cc-prefs', '.cc-sidebar-pied']
     .map(s => document.querySelector(s));
@@ -139,7 +170,8 @@ function followVisualOrder() {
   narrow.addEventListener('change', move);
 }
 
-const GAP = 6, EDGE = 8; // px between button and panel, and between panel and viewport edges
+/** Pixel gap between button and panel, and margin between panel and viewport edges. */
+const GAP = 6, EDGE = 8;
 
 export function bindSettings() {
   showVersion();

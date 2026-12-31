@@ -7,10 +7,20 @@ import { inPeriod, weeksInPeriod, sessionsInPeriod } from './data.js';
 export const DAY_MS = 86_400_000;
 export const WEEK_MS = 7 * DAY_MS;
 
-// Keeps null as-is: Number(null) would be 0 and draw a cap at zero.
+/**
+ * Converts a value to a number while keeping `null`/`undefined` as `null` (`Number(null)` would draw a cap at 0).
+ * @param {unknown} v raw numeric value
+ * @returns {number | null} numeric value or null
+ */
 export const numberOrNull = v => (v == null ? null : Number(v));
 
-// Sum where null means "unknown": stays null until at least one value is known, rather than turning into a false 0.
+/**
+ * Adds a value to a running sum where `null` means "unknown": stays `null` until at least one value is known,
+ * rather than turning into a false 0.
+ * @param {number | null} sum current sum
+ * @param {number | string | null | undefined} value value to add
+ * @returns {number | null} updated sum
+ */
 export const addKnown = (sum, value) => (value == null ? sum : (sum ?? 0) + Number(value));
 
 export const isSilent = r => r.silence === true || r.silence === 'true';
@@ -26,11 +36,23 @@ export function offPcText(r, ctx) {
   return `≈ ${ctx.dec(r.horsEstime)} ${tr('tip.pts')} ${tr('tip.sur')} ${r.pctFin} %`;
 }
 
-// Counters of a week: one per part when split by a reset, otherwise the week itself (also for exports predating parts).
+/**
+ * Returns the counters of a week: one per part when split by a reset, otherwise the week itself
+ * (also for exports predating parts).
+ * @param {Object} r weekly cap row
+ * @returns {Object[]} part counters
+ */
 export const countersOf = r => (r.parties?.length ? r.parties : [r]);
 
-// Name of a part from the resets bounding it. Shows time from three parts onward: two resets can fall on the
-// same day. Shows the year if the week spans two calendar years.
+/**
+ * Builds the label of a reset-split week part from its bounding resets. Shows time from three parts onward
+ * (two resets can fall on the same day) and includes the year if the week spans two calendar years.
+ * @param {Object[]} parts week parts
+ * @param {number} i index of the part
+ * @param {Object} ctx page context
+ * @param {boolean} multi whether the displayed table spans multiple years
+ * @returns {string} localized part description
+ */
 export function partName(parts, i, ctx, multi) {
   const startOf = p => new Date(`${p.debutPartie}:00Z`);
   // Year in the page time zone, matching the formatted date: Dec 31 at 23:30 UTC is already Jan 1 in Paris.
@@ -44,7 +66,11 @@ export function partName(parts, i, ctx, multi) {
   return labels.part(i ? format(parts[i]) : null, format(parts[i + 1]), parts[i].enCours);
 }
 
-// Splits the cap curve into solid runs (same plan, case-insensitive) and dashed bridges on plan changes.
+/**
+ * Splits the cap curve into solid runs (same plan, case-insensitive) and dashed bridges on plan changes.
+ * @param {Object[]} rows weekly cap rows
+ * @returns {{ runs: Array<{ plan: string, points: Object[] }>, bridges: Array<[Object, Object]> }} curve segments
+ */
 export function capRunsAndBridges(rows) {
   const planKey = f => String(f ?? '').toLowerCase();
   const runs = [];
@@ -74,8 +100,13 @@ export function capRunsAndBridges(rows) {
   return { runs, bridges };
 }
 
-// Rescales a scatter plot Y axis when values cluster far above zero (> 45 % empty space below the minimum)
-// so points do not flatten into a line; signals `broken: true` to draw the "//" axis break.
+/**
+ * Rescales a scatter plot Y axis when values cluster far above zero (> 45 % empty space below the minimum)
+ * so points do not flatten into a line; signals `broken: true` to draw the "//" axis break.
+ * @param {number[]} values plotted Y values
+ * @param {number} [topMargin=1.08] headroom multiplier above the maximum
+ * @returns {{ domain: [number, number], broken: boolean }} Y domain and axis-break flag
+ */
 export function scatterYDomain(values, topMargin = 1.08) {
   // Keep 0 so a zero point prevents an axis break instead of falling outside the frame.
   const vals = values.filter(v => Number.isFinite(v) && v >= 0);
@@ -124,8 +155,13 @@ function boundsAndMedian(values) {
   return { min, max, median: sortedMedian(values) };
 }
 
-// Groups same-day projections into a whisker (min-max + median) when the scatter plot is dense or narrow,
-// while keeping every reached cap (`filled`) and every isolated day (1 point) as an individual dot.
+/**
+ * Groups same-day projections into a whisker (min-max + median) when the scatter plot is dense or narrow,
+ * while keeping every reached cap (`filled`) and every isolated day (1 point) as an individual dot.
+ * @param {Object[]} rows scatter points
+ * @param {{ isFilled: (r: Object) => boolean, dayOf: (r: Object) => string, active: boolean }} opts grouping options
+ * @returns {{ filled: Object[], singleHollow: Object[], whiskers: Object[] }} partitioned dots and daily whiskers
+ */
 export function groupScatterByDay(rows, { isFilled, dayOf, active }) {
   const filled = [];
   const hollow = [];
@@ -185,7 +221,11 @@ export function groupScatterByDay(rows, { isFilled, dayOf, active }) {
   return { filled, singleHollow, whiskers };
 }
 
-// Sum of cache rebuilds per thread and per cause over the selected period.
+/**
+ * Sums cache rebuilds per thread and per cause over the selected period.
+ * @param {Object} ctx page context
+ * @returns {Map<string, Map<string, { cout: number, jetons: number, count: number }>> | null} nested totals, or null
+ */
 export function computeRebuildsSum(ctx) {
   const rebuildsTable = ctx.table('reconstructions');
   if (rebuildsTable.status !== 'ok') return null;
@@ -240,8 +280,12 @@ function tableRows(tables, name) {
   return [];
 }
 
-// Deterministic pseudonymization across the full dataset (`projets`, falling back to `sessions` for any folder
-// absent from `projets`) so "Folder 1" always refers to the same folder when changing periods.
+/**
+ * Builds deterministic pseudonymization across the full dataset (`projets`, falling back to `sessions` for any folder
+ * absent from `projets`) so "Folder 1" always refers to the same folder when changing periods.
+ * @param {Object} tables dataset tables
+ * @returns {Map<string, number>} folder name to 1-based anonymous rank
+ */
 export function buildFolderAnonymity(tables) {
   const totals = new Map();
   const add = (rawName, cout, jetons) => {
@@ -270,11 +314,38 @@ export function buildFolderAnonymity(tables) {
 
 const NUMERIC_FIELDS = ['appels', 'sousAgents', 'ctxMax', 'cout', 'jetons', 'partSousAgents', 'totalJetons'];
 
-// Formatted dates contain non-breaking spaces, which nobody types.
+/**
+ * Normalizes a value for case-insensitive search (formatted dates contain non-breaking spaces, which nobody types).
+ * @param {unknown} v field value
+ * @returns {string} lowercased string with standard spaces
+ */
 const forSearch = v => String(v ?? '').toLowerCase().replace(/\s/g, ' ');
 
-// Filters by period then text/folder/model BEFORE cutting to the top 30 largest sessions,
-// then applies the current sort (on full `matching` for CSV, and on top 30 for the table).
+/**
+ * Filters sessions by period then text, folder and model before cutting to the top 30 largest sessions,
+ * then applies the current sort (on full `matching` for CSV, and on top 30 for the table).
+ * @param {Object[]} rows session rows
+ * @param {{
+ *   period?: string,
+ *   lastDay?: string,
+ *   filter?: { text?: string, project?: string, model?: string },
+ *   sort?: { field: string, dir: number },
+ *   keep?: string,
+ *   locale?: string,
+ *   folderName?: (v: unknown) => string,
+ *   modelName?: (v: unknown) => string,
+ *   displayedDate?: (r: Object) => string,
+ * }} [opts={}] filtering and sorting options
+ * @returns {{
+ *   displayed: Object[],
+ *   matching: Object[],
+ *   filteredTotal: number,
+ *   periodTotal: number,
+ *   projects: string[],
+ *   models: string[],
+ *   filterActive: boolean,
+ * }} filtered table slice, full matching list and filter metadata
+ */
 export function filterSessions(rows, {
   period,
   lastDay,
@@ -360,8 +431,12 @@ export function formatSessionsCount({ displayed, filteredTotal, periodTotal, fil
 
 const CSV_FORMULA_RE = /^[\s\u00A0]*[=+\-@\t\r]/;
 
-// Neutralizes spreadsheet formula injection (Excel / LibreOffice / Sheets) on any string,
-// while keeping real finite numbers (including negative ones) usable in a spreadsheet.
+/**
+ * Neutralizes spreadsheet formula injection (Excel / LibreOffice / Sheets) on any string,
+ * while keeping real finite numbers (including negative ones) usable in a spreadsheet.
+ * @param {unknown} text cell value
+ * @returns {string} formula-safe string
+ */
 export function neutralizeCsvFormula(text) {
   if (text == null) return '';
   if (typeof text === 'number') return Number.isFinite(text) ? String(text) : '';

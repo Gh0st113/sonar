@@ -43,12 +43,14 @@ export const LANGUAGES = {
   },
 };
 
-// Fallback language when the browser matches no entry in LANGUAGES.
+/** Fallback language when the browser matches no entry in LANGUAGES. */
 export const DEFAULT_LANGUAGE = 'en';
 
-// One entry per key:
-// - HTML aria-label (data-t-aria): { en } only, French lives in the HTML;
-// - JS text read via tr('...'): { fr, en }, every tr() call must pass a literal key.
+/**
+ * UI translation table, one entry per key:
+ * - HTML aria-label (`data-t-aria`): `{ en }` only, French lives in the HTML;
+ * - JS text read via `tr(key)`: `{ fr, en }`, every `tr()` call must pass a literal key.
+ */
 export const GLOSSARY = {
   'nav.aria': { en: 'Dashboard sections' },
   'langue.aria': { en: 'Display language' },
@@ -271,10 +273,20 @@ export const GLOSSARY = {
   'csv.col.cout': { fr: 'Coût ($)', en: 'Cost ($)' },
 };
 
-// tr() only receives hardcoded keys: labels tests verify every call and every key.
+/**
+ * Translates a hardcoded glossary key into the active or requested language.
+ * Only receives literal keys: labels tests verify every call and every key.
+ * @param {string} key glossary key in `GLOSSARY`
+ * @param {string} [lang] target language code (defaults to `labels.lang`)
+ * @returns {string} localized string
+ */
 export const tr = (key, lang = labels.lang) => GLOSSARY[key][lang] ?? GLOSSARY[key].fr;
 
-// True as soon as the displayed dates ("YYYY-...") span at least 2 distinct calendar years.
+/**
+ * Returns true as soon as the displayed dates ("YYYY-...") span at least 2 distinct calendar years.
+ * @param {Array<string | null | undefined>} dates date strings to inspect
+ * @returns {boolean} true when at least two calendar years appear
+ */
 export function multiYear(dates) {
   const years = new Set();
   for (const d of dates) {
@@ -294,31 +306,60 @@ const dateFormatter = (name, code, withYear, build, timeZone = 'UTC') => cachedF
   },
 );
 
-// Short X-axis day ("15 nov." / "Nov 15", or "15 nov. 2026" / "Nov 15, 2026" across multiple years).
+/**
+ * Formats a short X-axis day ("15 nov." / "Nov 15", or "15 nov. 2026" / "Nov 15, 2026" across multiple years).
+ * @param {string} s ISO calendar day (`YYYY-MM-DD`)
+ * @param {string} code language code
+ * @param {boolean} [withYear=false] include the calendar year
+ * @returns {string} formatted short day
+ */
 export const shortDay = (s, code, withYear = false) => dateFormatter(
   'shortDay', code, withYear,
   () => ({ day: 'numeric', month: 'short', ...yearOpt(withYear), timeZone: 'UTC' }),
 ).format(new Date(s + 'T12:00:00Z'));
 
-// Full day ("dimanche 15 novembre" / "Sunday, November 15", with year if requested).
+/**
+ * Formats a full day ("dimanche 15 novembre" / "Sunday, November 15", with year if requested).
+ * @param {string} s ISO calendar day (`YYYY-MM-DD`)
+ * @param {string} code language code
+ * @param {boolean} [withYear=false] include the calendar year
+ * @returns {string} formatted full day
+ */
 export const longDay = (s, code, withYear = false) => dateFormatter(
   'longDay', code, withYear,
   () => ({ weekday: 'long', day: 'numeric', month: 'long', ...yearOpt(withYear), timeZone: 'UTC' }),
 ).format(new Date(s + 'T12:00:00Z'));
 
-// Weekday with short date (cycle start, noon UTC) in the target language: "dim. 15 nov." / "Sun, Nov 15".
+/**
+ * Formats a weekday with short date (cycle start, noon UTC): "dim. 15 nov." / "Sun, Nov 15".
+ * @param {string} s ISO calendar day (`YYYY-MM-DD`)
+ * @param {string} code language code
+ * @param {boolean} [withYear=false] include the calendar year
+ * @returns {string} formatted weekday and short date
+ */
 export const weekday = (s, code, withYear = false) => dateFormatter(
   'weekday', code, withYear,
   () => ({ weekday: 'short', day: 'numeric', month: 'short', ...yearOpt(withYear), timeZone: 'UTC' }),
 ).format(new Date(s + 'T12:00:00Z'));
 
-// Short X-axis month ("nov." / "Nov", or "nov. 2026" / "Nov 2026" across multiple years).
+/**
+ * Formats a short X-axis month ("nov." / "Nov", or "nov. 2026" / "Nov 2026" across multiple years).
+ * @param {string} m ISO calendar month (`YYYY-MM`)
+ * @param {string} code language code
+ * @param {boolean} [withYear=false] include the calendar year
+ * @returns {string} formatted short month
+ */
 export const shortMonth = (m, code, withYear = false) => dateFormatter(
   'shortMonth', code, withYear,
   () => ({ month: 'short', ...yearOpt(withYear), timeZone: 'UTC' }),
 ).format(new Date(m + '-15T12:00:00Z'));
 
-// Full tooltip month ("Novembre 2026" / "November 2026").
+/**
+ * Formats a full tooltip month ("Novembre 2026" / "November 2026").
+ * @param {string} m ISO calendar month (`YYYY-MM`)
+ * @param {string} code language code
+ * @returns {string} capitalized month and year
+ */
 export function longMonth(m, code) {
   const raw = dateFormatter(
     'longMonth', code, true,
@@ -327,12 +368,26 @@ export function longMonth(m, code) {
   return raw.replace(/^./, c => c.toUpperCase());
 }
 
-// Short continuous time-axis date (UTC) and tooltip timestamp in the configured time zone.
+/**
+ * Formats a short continuous time-axis date in UTC.
+ * @param {Date} d instant to format
+ * @param {string} code language code
+ * @param {boolean} [withYear=false] include the calendar year
+ * @returns {string} formatted short UTC date
+ */
 export const shortDateUTC = (d, code, withYear = false) => dateFormatter(
   'shortDay', code, withYear,
   () => ({ day: 'numeric', month: 'short', ...yearOpt(withYear), timeZone: 'UTC' }),
 ).format(d);
 
+/**
+ * Formats a tooltip timestamp in the configured time zone.
+ * @param {Date} d instant to format
+ * @param {string} code language code
+ * @param {boolean} [withYear=false] include the calendar year
+ * @param {string} [timeZone='Europe/Paris'] IANA time zone
+ * @returns {string} formatted local date and time
+ */
 export const parisDateTime = (d, code, withYear = false, timeZone = 'Europe/Paris') => dateFormatter(
   'dateTime', code, withYear,
   () => ({
@@ -346,20 +401,40 @@ export const parisDateTime = (d, code, withYear = false, timeZone = 'Europe/Pari
   timeZone,
 ).format(d);
 
-// Full day and month without abbreviation ("15 novembre" / "November 15") to avoid "nov.." before a period.
+/**
+ * Formats a full day and month without abbreviation ("15 novembre" / "November 15") to avoid "nov.." before a period.
+ * @param {string} s ISO calendar day (`YYYY-MM-DD`)
+ * @param {string} code language code
+ * @param {boolean} [withYear=false] include the calendar year
+ * @returns {string} formatted day and full month
+ */
 const longDayMonth = (s, code, withYear = false) => dateFormatter(
   'longDayMonth', code, withYear,
   () => ({ day: 'numeric', month: 'long', ...yearOpt(withYear), timeZone: 'UTC' }),
 ).format(new Date(s + 'T12:00:00Z'));
 
-// Short range for the button and #synthese tiles ("10 nov. → 18 nov." / "Nov 10 → Nov 18").
+/**
+ * Formats a short date range for the button and `#synthese` tiles ("10 nov. → 18 nov." / "Nov 10 → Nov 18").
+ * @param {string} start start ISO day (`YYYY-MM-DD`)
+ * @param {string} end end ISO day (`YYYY-MM-DD`)
+ * @param {string} code language code
+ * @param {string} [anchorYear] reference year/date used to decide whether to show years
+ * @returns {string} formatted short range
+ */
 export function formatShortRange(start, end, code, anchorYear) {
   const withYear = multiYear([start, end, anchorYear].filter(Boolean));
   const s = shortDay(start, code, withYear);
   return start === end ? s : `${s} → ${shortDay(end, code, withYear)}`;
 }
 
-// Spelled-out range without trailing abbreviation dot for card subtitles ("du 10 novembre au 18 novembre").
+/**
+ * Formats a spelled-out range without trailing abbreviation dot for card subtitles ("du 10 novembre au 18 novembre").
+ * @param {string} start start ISO day (`YYYY-MM-DD`)
+ * @param {string} end end ISO day (`YYYY-MM-DD`)
+ * @param {string} code language code
+ * @param {string} [anchorYear] reference year/date used to decide whether to show years
+ * @returns {string} localized range phrase
+ */
 export function formatPhraseRange(start, end, code, anchorYear) {
   const withYear = multiYear([start, end, anchorYear].filter(Boolean));
   const s = longDayMonth(start, code, withYear);

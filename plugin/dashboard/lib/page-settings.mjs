@@ -14,8 +14,12 @@ function decodePageSettings(raw) {
   return antigravity;
 }
 
-// Raw value of the `antigravity` key, or undefined if nothing was chosen. A corrupt file throws: treating it as "off"
-// would silently stop collection.
+/**
+ * Reads the raw `antigravity` choice from `page-settings.json`, or returns undefined if the file is absent.
+ * Throws on a corrupt file because treating it as "off" would silently stop collection.
+ * @param {string} dir data directory path
+ * @returns {{ enabled: boolean } | undefined} stored Antigravity choice, or undefined
+ */
 export function readPageSettings(dir) {
   try {
     return decodePageSettings(readFileSync(join(dir, PAGE_SETTINGS_FILE), 'utf8'));
@@ -32,8 +36,12 @@ export function writePageSettings(dir, enabled) {
   writeAtomic(join(dir, PAGE_SETTINGS_FILE), `${JSON.stringify({ antigravity: { enabled } }, null, 1)}\n`);
 }
 
-// Captures the state of page-settings.json before a switch toggle and returns a function that restores it if the
-// update fails before export. A missing or corrupt file is removed on rollback (never restored corrupt).
+/**
+ * Snapshots `page-settings.json` before a toggle and returns a rollback callback if the update fails before export.
+ * A missing or corrupt file is removed on rollback rather than restored corrupt.
+ * @param {string} dir data directory path
+ * @returns {() => void} rollback function restoring the prior state
+ */
 export function capturePageSettings(dir) {
   const filePath = join(dir, PAGE_SETTINGS_FILE);
   let raw;

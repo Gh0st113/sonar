@@ -5,15 +5,22 @@ import { join } from 'node:path';
 
 const DAY_MS = 864e5;
 const HOUR_MS = 36e5;
-// [model, weight]. "tiered" has an assumed price: the page must flag it
+/** Weighted simulated models ([name, weight]); the "tiered" model has an assumed price so the page flags it. */
 const MODELS = [
   ['gemini-4-carbon-high', 5], ['gemini-4-neon-medium', 3], ['gemini-helium-high', 4], ['claude-opus-5-5-high', 2],
   ['gemini-4-hydrogen-tiered-high', 1],
 ];
-// null: conversation without a folder. Two names match Claude Code demo folders (kept unchanged for fingerprints)
+/**
+ * Weighted simulated folders (`null` = no folder). Two names match Claude Code demo folders (kept unchanged for
+ * fingerprints).
+ */
 const FOLDERS = [['site-vitrine', 4], ['app-mobile', 3], ['maquettes', 2], [null, 1.5]];
 
-// mulberry32, same as generate-demo.mjs
+/**
+ * Creates a deterministic mulberry32 PRNG (same algorithm as `generate-demo.mjs`).
+ * @param {number} seed initial 32-bit integer seed
+ * @returns {() => number} generator returning floats in [0, 1)
+ */
 function rng(seed) {
   let state = seed | 0;
   return () => {
@@ -24,8 +31,12 @@ function rng(seed) {
   };
 }
 
-// The link between a subagent and its parent conversation only exists in Antigravity's database. Without node:sqlite
-// (older Node.js), the demo skips it: subagents become ordinary conversations.
+/**
+ * Writes the simulated Antigravity SQLite database linking subagents to parent conversations.
+ * Skipped when `node:sqlite` is unavailable (subagents then appear as ordinary conversations).
+ * @param {string} file output SQLite database path
+ * @param {Object[]} conversations simulated conversations with `{ id, parent }`
+ */
 async function writeDb(file, conversations) {
   let DatabaseSync;
   try {
@@ -45,8 +56,12 @@ async function writeDb(file, conversations) {
   }
 }
 
-// Sonar plugin readings over the last ten days: two quotas, each with its own weekly reset. Steady rise without PRNG
-// draws so conversations stay untouched.
+/**
+ * Builds ten days of synthetic sonar quota readings for two pools with separate weekly resets.
+ * Uses a deterministic ramp with no PRNG draws so simulated conversations stay untouched.
+ * @param {number} now reference timestamp in ms
+ * @returns {Object[]} quota log entries
+ */
 function quotaReadings(now) {
   const second = t => `${new Date(t).toISOString().slice(0, 19)}Z`;
   const quotas = [
@@ -69,7 +84,12 @@ function quotaReadings(now) {
   return readings;
 }
 
-// Writes conversations in [start, now] and returns their count
+/**
+ * Generates simulated Antigravity transcripts, sonar logs and conversation database in `[start, now]`.
+ * @param {string} dest simulated home directory
+ * @param {{ start: number, now: number }} range simulation time bounds in ms
+ * @returns {Promise<number>} number of generated conversations
+ */
 export async function writeAntigravityDemo(dest, { start, now }) {
   const rand = rng(20260130);
   const between = (a, b) => a + rand() * (b - a);

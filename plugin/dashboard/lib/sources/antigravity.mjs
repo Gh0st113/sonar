@@ -8,35 +8,52 @@ import { join } from 'node:path';
 import { recordEntry, sameObject } from './scan.mjs';
 
 export const APPS = ['antigravity', 'antigravity-cli', 'antigravity-ide'];
-// In the same folder, transcript_full.jsonl and chunks/ repeat the same answers: reading them would double-count
+/**
+ * Relative transcript path; `transcript_full.jsonl` and `chunks` in the same folder repeat the same answers and
+ * reading them would double-count.
+ */
 const TRANSCRIPT = ['.system_generated', 'logs', 'transcript.jsonl'];
 
-// Archive counter -> transcript field. input_tokens does not include cache read tokens (observed on 2026-12-22:
-// cache_read_tokens often exceeds it). The last two fields are optional, never seen to date: read if they ever appear.
+/**
+ * Archive counter to transcript field mapping. `input_tokens` does not include cache read tokens (observed on
+ * 2026-12-22: `cache_read_tokens` often exceeds it). The last two fields are optional and read if they ever appear.
+ */
 const FIELDS = {
   entree: 'input_tokens', lectureCache: 'cache_read_tokens', sortie: 'output_tokens',
   ecritureCache: 'cache_creation_tokens', reflexion: 'thinking_tokens',
 };
-// No equivalent in a transcript: always "not provided"
+/** Fields with no equivalent in a transcript: always "not provided". */
 const NO_FIELD = { ecriture5m: null, ecriture1h: null };
 const COUNTERS = [...Object.keys(FIELDS), ...Object.keys(NO_FIELD)];
 
-// Step type -> archive Map. CHECKPOINT (compaction) often carries tokens but no model, hence no reliable price:
-// stored separately so it can never enter answer totals.
+/**
+ * Step type to archive Map name. `CHECKPOINT` (compaction) often carries tokens without a model, hence no reliable
+ * price; stored separately so it never enters answer totals.
+ */
 const TABLES = new Map([['PLANNER_RESPONSE', 'reponses'], ['CHECKPOINT', 'compactages']]);
-// Pre-filter before JSON.parse: other lines (messages, tools) are never decoded. Inside quoted text, quotes are
-// escaped and do not match.
+/**
+ * Pre-filter before `JSON.parse`: other lines (messages, tools) are never decoded. Inside quoted text, quotes are
+ * escaped and do not match.
+ */
 const USEFUL_LINE = /"(?:PLANNER_RESPONSE|CHECKPOINT|\w+_tokens)"/;
 const TIMESTAMP_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/;
 const UNREADABLE = { unreadable: true };
 
 const isTimestamp = ts => typeof ts === 'string' && TIMESTAMP_RE.test(ts) && Number.isFinite(Date.parse(ts));
-// Missing or invalid counter: null ("not provided"), never 0, which would mean "zero tokens"
+/**
+ * Parses a non-negative integer token counter; missing or invalid values return null ("not provided"), never 0.
+ * @param {*} v raw counter value
+ * @returns {number | null} parsed count, or null if absent or invalid
+ */
 const parseCounter = v => (Number.isInteger(v) && v >= 0 ? v : null);
 
-// One transcript line -> { table, key, value }, { unreadable: true }, or null if it carries no counters.
-// Key: conversation, step index and timestamp. The index alone is not enough: Antigravity sometimes reuses it for
-// another answer at a different time.
+/**
+ * Parses one transcript line into `{ table, key, value }`, `{ unreadable: true }`, or null if it carries no counters.
+ * Key combines conversation, step index, and timestamp because Antigravity sometimes reuses an index at another time.
+ * @param {string} line raw JSONL transcript line
+ * @param {string} conversation conversation identifier
+ * @returns {{ table: string, key: string, value: Object } | { unreadable: true } | null} parsed step or marker
+ */
 export function stepFromLine(line, conversation) {
   if (!USEFUL_LINE.test(line)) return null;
   let obj;
@@ -62,14 +79,24 @@ export function stepFromLine(line, conversation) {
   };
 }
 
-// Two reads of the same key: larger output wins (a rewritten answer grows); on a tie, the newer read wins
+/**
+ * Resolves two reads of the same key: larger output wins (a rewritten answer grows); on a tie, the newer read wins.
+ * @param {Object} previous earlier read entry
+ * @param {Object} value newer read entry
+ * @returns {Object} winning entry, preserving any `ambigue` flag
+ */
 function pickLonger(previous, value) {
   const kept = (value.sortie ?? -1) >= (previous.sortie ?? -1) ? value : previous;
   return previous.ambigue || value.ambigue ? { ...kept, ambigue: true } : kept;
 }
 
-// Same step index, same second and different counters in one transcript: rewritten answer or two answers, impossible
-// to tell. Only one is counted, flagged "ambigue" so every run warns about it.
+/**
+ * Records a step inside a single transcript read. Same step index, same second, and different counters in one
+ * transcript may be a rewritten answer or two answers; only one is counted and flagged `ambigue` so every run warns.
+ * @param {Map} seen per-file step Map
+ * @param {string} key step key
+ * @param {Object} value parsed step counters
+ */
 function addRead(seen, key, value) {
   const previous = seen.get(key);
   if (!previous) {
@@ -80,7 +107,11 @@ function addRead(seen, key, value) {
   seen.set(key, pickLonger({ ...counters, ambigue: ambigue || !sameObject(counters, value) }, value));
 }
 
-// Transcripts present under ~/.gemini: [{ f, conversation }]. A missing app is not an error.
+/**
+ * Lists transcripts present under `~/.gemini`; a missing app is not an error.
+ * @param {string} home user home directory
+ * @returns {Array<{ f: string, conversation: string }>} discovered transcript files
+ */
 function listFiles(home) {
   const isPresent = f => {
     try {
@@ -105,8 +136,13 @@ function listFiles(home) {
   });
 }
 
-// Reads one transcript and merges into the archive's reponses and compactages Maps. The file is read completely in
-// isolation first: re-reading it unchanged yields the exact same archive entries.
+/**
+ * Reads one transcript in isolation and merges it into the archive's `reponses` and `compactages` Maps so re-reading
+ * an unchanged file yields the exact same archive entries.
+ * @param {{ f: string, conversation: string }} entry transcript file descriptor
+ * @param {{ reponses: Map, compactages: Map }} tables archive Maps updated in place
+ * @returns {Promise<{ lines: number, unreadable: number, modified: boolean }>} file read counts and change flag
+ */
 async function readFile({ f, conversation }, tables) {
   const read = { reponses: new Map(), compactages: new Map() };
   let lines = 0;
@@ -128,9 +164,13 @@ async function readFile({ f, conversation }, tables) {
   return { lines, unreadable, modified };
 }
 
-// Counters carried by no answer: shown as "not provided", never 0. Derived from the answers rather than hard-coded so
-// the list stays accurate if Antigravity starts providing one.
+/**
+ * Lists counters carried by no answer (shown as "not provided", never 0), derived dynamically from answers so the list
+ * stays accurate if Antigravity starts providing a field.
+ * @param {Object[]} responses archived Antigravity replies
+ * @returns {string[]} counter field names that are null on every reply
+ */
 const missingFields = responses => COUNTERS.filter(name => responses.every(r => r[name] === null));
 
-// Source contract (#130). costKind "equivalent": API-price cost of usage included in a subscription.
+/** Source contract (#130); `costKind: 'equivalent'` marks API-price cost of usage included in a subscription. */
 export const antigravity = { id: 'antigravity', costKind: 'equivalent', missingFields, listFiles, readFile };

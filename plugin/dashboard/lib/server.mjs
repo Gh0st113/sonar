@@ -19,14 +19,16 @@ const BODY_LIMIT = 1024;
 const OUTPUT_LIMIT = 1024 * 1024;
 const UPDATE_TIMEOUT_MS = UPDATE_TIMEOUT_DEFAULT * 1000;
 const EXPORT_NAME = /^(_tables|[a-zA-Z0-9_-]+)\.json$/;
-// No 'unsafe-inline' on script-src or style-src; style-src-attr allows D3 .style() without opening <style>.
-// default-src 'self' and connect-src 'self' guarantee 100% offline operation.
+/**
+ * Strict HTML CSP: no `'unsafe-inline'` on `script-src` or `style-src`; `style-src-attr` allows D3 `.style()` without
+ * opening `<style>`. `default-src 'self'` and `connect-src 'self'` guarantee 100% offline operation.
+ */
 const CSP_HTML = "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; "
   + "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
   + "form-action 'none'; frame-ancestors 'none'";
 const JS_UTF8 = 'text/javascript; charset=utf-8';
 
-// Explicit allowlist: page/package.json and page/vendor/d3.LICENSE must never be served
+/** Explicit allowlist: `page/package.json` and `page/vendor/d3.LICENSE` must never be served. */
 export const STATIC_ASSETS = new Map([
   ['/theme.css', { file: 'theme.css', type: 'text/css; charset=utf-8' }],
   ['/theme-init.js', { file: 'theme-init.js', type: JS_UTF8 }],
@@ -84,25 +86,39 @@ export function validateUpdateRequest(req, port) {
   return null;
 }
 
-// Package version, for the Settings menu; '' if package.json is unreadable so the page omits that line
+/**
+ * Reads the package version for the Settings menu; returns `''` if `package.json` is unreadable so the page omits it.
+ * @param {string | URL} [file] path or URL to `package.json`
+ * @returns {string} version string, or `''`
+ */
 export function readVersion(file = new URL('../package.json', import.meta.url)) {
   try { return String(JSON.parse(readFileSync(file, 'utf8')).version ?? ''); }
   catch { return ''; }
 }
 
-// Written verbatim into HTML: only a real version string is accepted
+/** Written verbatim into HTML, so only a real version string is accepted. */
 const VERSION_RE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
-// "on", "off" or "unknown" (config.local.json unreadable), followed by "locked" when the page cannot change it;
-// no meta tag without a toggle
+/**
+ * Builds the `conso-antigravity` meta tag (`"on"`, `"off"`, or `"unknown"` when `config.local.json` is unreadable,
+ * followed by `"locked"` when the page cannot change it); returns `''` without a toggle.
+ * @param {{ enabled: boolean | null, locked?: boolean } | null | undefined} state Antigravity toggle state
+ * @returns {string} `<meta>` tag line, or `''`
+ */
 function antigravityMeta(state) {
   if (!state) return '';
   const enabled = { true: 'on', false: 'off' }[state.enabled] ?? 'unknown';
   return `  <meta name="conso-antigravity" content="${enabled}${state.locked ? ' locked' : ''}">\n`;
 }
 
-// Tags absent on disk: only the local server injects them to enable the Refresh button, report its version,
-// and show the state of the "Read Antigravity" toggle
+/**
+ * Injects local-server meta tags (absent on disk) into `page/index.html` to enable the Refresh button, report the
+ * server version, and expose the "Read Antigravity" toggle state.
+ * @param {string} html raw HTML of `page/index.html`
+ * @param {string} [version=''] package version string
+ * @param {{ enabled: boolean | null, locked?: boolean } | null} [antigravity=null] toggle state
+ * @returns {string} HTML with injected `<meta>` tags
+ */
 export function injectLocalApi(html, version = '', antigravity = null) {
   const text = String(html ?? '');
   const match = /<\/head\s*>/i.exec(text);
@@ -174,8 +190,10 @@ export function parseServerOptions(argv) {
   return { port, noOpen: noOpen || sansOuvrir, help, updateTimeoutS, demo };
 }
 
-// Wait briefly if sonar is running a background refresh at the same time (about 2 s). At most half of the step
-// timeout: the rest goes to computation, and the response is "busy" rather than "timed out".
+/**
+ * Maximum wait when sonar is running a background refresh at the same time (~2 s). Capped at half the step timeout so
+ * the rest goes to computation and contention reports "busy" instead of "timed out".
+ */
 const LOCK_WAIT_MS = 4000;
 
 function runScript(scriptPath, { timeoutMs = UPDATE_TIMEOUT_MS, signal, env, args = [] } = {}) {
@@ -213,12 +231,17 @@ function runScript(scriptPath, { timeoutMs = UPDATE_TIMEOUT_MS, signal, env, arg
   });
 }
 
-// An uncaught exception ends with the stack trace then "Node.js vXX": the last line says nothing (seen on 08/12:
-// "aggregate failed: Node.js v26.12.1"). So pick the message of the last "...Error: ..." line, otherwise the last
-// line that is neither an "at ..." stack frame nor the Node version.
-// Internal Node errors carry a code ("Error [ERR_MODULE_NOT_FOUND]: ...") followed by a property block ending in "}":
-// without the optional code group, that "}" would be shown instead.
+/**
+ * Matches an error prefix including optional internal Node error codes (e.g. `Error [ERR_MODULE_NOT_FOUND]: `) so a
+ * trailing property block ending in `}` is not selected instead of the real message.
+ */
 const ERROR_PREFIX = /^[A-Za-z]*Error(?: \[[A-Z0-9_]+\])?: /;
+/**
+ * Extracts a concise error message from script stderr/stdout. Uncaught exceptions end with a stack trace then
+ * `"Node.js vXX"`, so this picks the last `...Error: ...` line, or the last non-stack, non-Node-version line.
+ * @param {string} text captured script output
+ * @returns {string} extracted message, or `''`
+ */
 export function errorMessage(text) {
   const lines = String(text ?? '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const errLine = lines.findLast(l => ERROR_PREFIX.test(l));
@@ -251,7 +274,12 @@ export async function runDefaultUpdate(codeDir, { timeoutMs = UPDATE_TIMEOUT_MS,
   return { ok: true, checks: summary ?? 'unknown', checksDetails: details };
 }
 
-// Prepares an isolated simulated dataset in a temp directory: no access to real logs or config.local.json.
+/**
+ * Prepares an isolated simulated dataset in a temp directory with no access to real logs or `config.local.json`.
+ * @param {string} codeDir dashboard package root directory
+ * @param {{ timeoutMs?: number, signal?: AbortSignal }} [options] timeout and abort signal
+ * @returns {Promise<{ root: string, dataDir: string, env: Object, cleanup: () => void }>} temp demo environment
+ */
 export async function prepareDemo(codeDir, { timeoutMs = UPDATE_TIMEOUT_MS, signal } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'conso-tokens-demo-'));
   let cleaned = false;
@@ -362,7 +390,19 @@ function sendJson(res, status, value, extra = {}) {
   res.end(JSON.stringify(value));
 }
 
-// `settings`: { read, write, capture? } for the "Read Antigravity" toggle, absent in demo mode
+/**
+ * Creates the local HTTP dashboard server bound to `127.0.0.1` with static asset serving, export reads, and locked
+ * `POST /api/update` handling.
+ * @param {Object} options server configuration
+ * @param {string} options.pageDir path to the `page/` directory
+ * @param {string} options.dataDir data directory containing `export/`
+ * @param {(opts: { signal: AbortSignal }) => Promise<Object>} options.runUpdate update runner callback
+ * @param {{ read: () => Object, write: (enabled: boolean) => void, capture?: () => () => void } | null}
+ *   [options.settings=null] hooks for the "Read Antigravity" toggle (absent in demo mode)
+ * @param {number} [options.port=DEFAULT_PORT] TCP port to bind
+ * @returns {{ server: import('node:http').Server, start: () => Promise<{ host: string, port: number, url: string }>,
+ *   stop: () => Promise<void> }} server instance and lifecycle controls
+ */
 export function createServer({ pageDir, dataDir, runUpdate, settings = null, port = DEFAULT_PORT }) {
   const pageRoot = resolve(pageDir);
   const exportDir = resolve(dataDir, 'export');

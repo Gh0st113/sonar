@@ -13,7 +13,7 @@ import { DAY_MS, MINUTE_MS } from './lib/time.mjs';
 
 const script = name => fileURLToPath(new URL(`./${name}`, import.meta.url));
 const SCRIPTS = { aggregate: 'aggregate.mjs', export: 'export.mjs', prices: 'update-prices.mjs', serve: 'serve.mjs' };
-// Legacy French subcommand names remain accepted alongside English names
+/** Legacy French subcommand names accepted alongside English names. */
 const ALIASES = {
   maj: 'update', agreger: 'aggregate', exporter: 'export', tarifs: 'prices', servir: 'serve',
   aide: 'help', '--help': 'help', '-h': 'help',
@@ -67,13 +67,17 @@ const TRACKER_FILE = 'sonar-refresh.json';
 const MAX_OPEN_AGE_MS = 7 * DAY_MS;
 const AUTO_GAP_MS = 3 * MINUTE_MS;
 const CLICK_WAIT_MS = MINUTE_MS;
-// Exit code for --auto when it should retry later (last run too recent, or lock busy): matches lock exit code
+/** Exit code for --auto when it should retry later (last run too recent, or lock busy); matches lock exit code. */
 const LATER = 3;
 
 const textOrNull = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const sameDir = (a, b) => (process.platform === 'win32' && a && b ? a.toLowerCase() === b.toLowerCase() : a === b);
 
-// --claude-dir is only for --sonar (forwarded by Claude Desktop): extracted before parseAggregateOptions
+/**
+ * Extracts `--claude-dir` from `options` before `parseAggregateOptions` (only valid with `--sonar`).
+ * @param {string[]} options mutable CLI argument list
+ * @returns {string | null} trimmed directory value, or null if absent
+ */
 function extractClaudeDir(options) {
   let dir = null;
   for (let i = 0; i < options.length; i++) {
@@ -88,7 +92,11 @@ function extractClaudeDir(options) {
   return dir;
 }
 
-// A missing or corrupt tracker acts as an empty tracker: the next open rebuilds it
+/**
+ * Reads the sonar refresh tracker; a missing or corrupt file acts as an empty tracker rebuilt on next open.
+ * @param {string} file path to the tracker JSON file
+ * @returns {{ openedAt: number, lastRunAt: number, claude: Object, antigravity: Object }} normalized tracker state
+ */
 function readTracker(file) {
   let parsed;
   try { parsed = JSON.parse(readFileSync(file, 'utf8')); } catch { /* missing or corrupt */ }
@@ -106,10 +114,23 @@ function readTracker(file) {
   };
 }
 
-// A timestamp in the future (clock moved back) is not considered recent: it would block updates until then
+/**
+ * Returns true if `ts` is within `durationMs` before `now` (future timestamps are rejected so clock skew cannot block
+ * updates).
+ * @param {number} ts timestamp in ms
+ * @param {number} durationMs recency window in ms
+ * @param {number} now reference timestamp in ms
+ * @returns {boolean} true if recent
+ */
 const isRecent = (ts, durationMs, now) => ts <= now && now - ts < durationMs;
 
-// Exit code for --auto when there is nothing to compute, otherwise null
+/**
+ * Decides whether a `--sonar --auto` run should be skipped before acquiring the lock.
+ * @param {{ openedAt: number, lastRunAt: number, claude: Object }} tracker sonar refresh tracker state
+ * @param {number} now reference timestamp in ms
+ * @param {string | null} resolvedClaudeDir resolved `--claude-dir`, if provided
+ * @returns {number | null} exit code when nothing should run, or null to proceed
+ */
 function skipAuto(tracker, now, resolvedClaudeDir) {
   // --auto does not count as an open: otherwise the 7-day window would extend forever
   if (!isRecent(tracker.openedAt, MAX_OPEN_AGE_MS, now)) return 0;
@@ -119,7 +140,14 @@ function skipAuto(tracker, now, resolvedClaudeDir) {
   return isRecent(tracker.lastRunAt, AUTO_GAP_MS, now) ? LATER : null;
 }
 
-// Prepares an update triggered by sonar. Returns { code } if nothing should run, else { options, env } to pass along.
+/**
+ * Prepares an update triggered by sonar, updating the refresh tracker under the data-directory lock.
+ * @param {boolean} auto true for a background `--auto` refresh
+ * @param {string[]} options remaining aggregate CLI arguments
+ * @param {{ logDirs: string[], quotaLog: string | null }} parsed parsed aggregate options
+ * @param {string | null} claudeDirOpt value of `--claude-dir`, if given
+ * @returns {Promise<{ code: number } | { options: string[], env: Object }>} early exit code or child process args
+ */
 async function prepareSonar(auto, options, { logDirs, quotaLog }, claudeDirOpt) {
   process.env.CONSO_TOKENS_SONAR = '1';
   if (auto) {

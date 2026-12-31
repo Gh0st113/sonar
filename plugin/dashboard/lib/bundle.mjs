@@ -6,7 +6,11 @@ import { join } from 'node:path';
 const VERSION_RE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 const escapeScript = code => String(code).replace(/<\/script/gi, m => `<\\/${m.slice(2)}`);
 const escapeStyle = css => String(css).replace(/<\/style/gi, m => `<\\/${m.slice(2)}`);
-// Escaping "<" in JSON prevents any value (folder name, note...) from closing the <script> tag.
+/**
+ * Serializes a value to JSON while escaping `<` so no value (folder name, note, etc.) can close the `<script>` tag.
+ * @param {*} value value to serialize
+ * @returns {string} script-safe JSON text
+ */
 const serializeJson = value => JSON.stringify(value).replace(/</g, '\\u003c');
 
 function parseBindings(list) {

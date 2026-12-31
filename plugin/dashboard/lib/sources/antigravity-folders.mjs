@@ -12,7 +12,7 @@ import { recordEntry } from './scan.mjs';
 const QUERY = 'SELECT conversation_id, parent_conversation_id, workspace_uris FROM conversation_summaries';
 const UNKNOWN = { dossiers: [], parent: null };
 
-// Stands in as folder key. Never null, which means "Cowork" in aggregates.
+/** Stands in as folder key; never null, which means "Cowork" in aggregates. */
 export const NO_FOLDER = 'Antigravity (sans dossier)';
 
 const WINDOWS_DRIVE = /^[a-z]:[\\/]/i;
@@ -21,14 +21,23 @@ const WINDOWS_URI = /^file:\/\/(?:\/[a-z](?::|%3A)(?:\/|$)|[^/])/i;
 
 const nonEmptyText = v => (typeof v === 'string' && v ? v : null);
 
-// Single spelling per folder: Antigravity writes the same drive as "c%3A" or "C:" depending on the app
+/**
+ * Normalizes a folder path to a single spelling: Antigravity writes the same drive as `c%3A` or `C:` depending on the
+ * app.
+ * @param {string} filePath raw folder path
+ * @returns {string} normalized path
+ */
 function normalizePath(filePath) {
   const clean = WINDOWS_DRIVE.test(filePath) ? win32.normalize(filePath) : filePath;
   return clean.replace(/(?<=[^\\/:])[\\/]+$/, '').replace(/^[a-z]:/, drive => drive.toUpperCase());
 }
 
-// file: URI -> path, or null. Windows vs POSIX is decided from the URI, not the host OS: fileURLToPath would
-// otherwise produce "/c:/..." on Linux.
+/**
+ * Converts a `file:` URI to a normalized path, or null. Windows vs POSIX is decided from the URI rather than the host
+ * OS so `fileURLToPath` does not produce `/c:/...` on Linux.
+ * @param {string} uri candidate `file:` URI
+ * @returns {string | null} normalized folder path, or null if invalid
+ */
 export function folderFromUri(uri) {
   if (!nonEmptyText(uri) || !/^file:/i.test(uri)) return null;
   try {
@@ -39,7 +48,11 @@ export function folderFromUri(uri) {
   }
 }
 
-// workspace_uris column: JSON array of URIs, or empty text when no folder -> { folders, unreadable }
+/**
+ * Parses a `workspace_uris` database column (JSON array of URIs, or empty text when no folder).
+ * @param {string | null} raw raw `workspace_uris` value
+ * @returns {{ folders: string[], unreadable: number }} unique parsed folder paths and count of unreadable entries
+ */
 export function foldersFromUris(raw) {
   if (raw === null || raw === '') return { folders: [], unreadable: 0 };
   let uris;
@@ -54,12 +67,16 @@ export function foldersFromUris(raw) {
   return { folders: [...new Set(parsed)], unreadable: paths.length - parsed.length };
 }
 
-// Open parameters that neither create nor modify any file next to the database, or null if no safe mode exists
-// (tested on 2026-12-22):
-// - both -wal and -shm present (app open, or crashed): read-only, otherwise recent conversations are missing. Without
-//   readonly_shm, SQLite would write to -shm even in read-only mode;
-// - neither present (app closed): immutable, otherwise SQLite creates them;
-// - only one present: no mode can read everything without creating the other.
+/**
+ * Picks SQLite open parameters that neither create nor modify any file next to the database, or null if no safe mode
+ * exists (tested on 2026-12-22):
+ * - both `-wal` and `-shm` present (app open or crashed): read-only with `readonly_shm=1`, otherwise recent
+ *   conversations are missing or SQLite writes to `-shm`;
+ * - neither present (app closed): `immutable=1`, otherwise SQLite creates them;
+ * - only one present: no mode can read everything without creating the other.
+ * @param {string} dbPath path to `conversation_summaries.db`
+ * @returns {string | null} query string for SQLite URI open mode, or null if unsafe
+ */
 function openMode(dbPath) {
   const wal = existsSync(`${dbPath}-wal`);
   if (wal !== existsSync(`${dbPath}-shm`)) return null;
@@ -77,8 +94,13 @@ function readRows(dbPath, DatabaseSync) {
   }
 }
 
-// Databases of the three apps -> { read: Map<id, { dossiers, parent }>, databases: count read }. Desktop comes first:
-// it also knows CLI conversations. An unreadable database is reported and skipped.
+/**
+ * Reads `conversation_summaries.db` across the three Antigravity apps (desktop first, as it also knows CLI
+ * conversations). Unreadable databases are reported and skipped.
+ * @param {string} home user home directory
+ * @returns {Promise<{ read: Map<string, { dossiers: string[], parent: string | null }>, databases: number }>}
+ *   discovered conversation metadata and count of readable databases
+ */
 async function readDatabases(home) {
   const read = new Map();
   const present = APPS.map(app => join(home, '.gemini', app, 'conversation_summaries.db')).filter(existsSync);
@@ -118,7 +140,11 @@ async function readDatabases(home) {
   return { read, databases };
 }
 
-// Sonar plugin index (one line per folder change) -> Map<conversation, last recorded folder>. Missing: empty.
+/**
+ * Reads the sonar plugin sessions index (one line per folder change); returns an empty Map if missing.
+ * @param {string} home user home directory
+ * @returns {Map<string, string>} conversation id to last recorded folder path
+ */
 function readSonarIndex(home) {
   const file = join(sonarDir(home), 'sessions-index.jsonl');
   const index = new Map();
@@ -150,16 +176,27 @@ function readSonarIndex(home) {
   return index;
 }
 
-// An already-known folder beats the index: it usually came from the database, which is more reliable, and a run where
-// the database is unreadable must not overwrite it.
+/**
+ * Picks folder list with precedence: database > already-known archive > sonar index, so a run where the database is
+ * unreadable never overwrites a previously known database folder.
+ * @param {string[]} fromDb folders from the database
+ * @param {string | undefined} fromIndex folder from the sonar index
+ * @param {string[]} known folders already stored in the archive
+ * @returns {string[]} chosen folder paths
+ */
 function chooseFolders(fromDb, fromIndex, known) {
   if (fromDb.length) return fromDb;
   if (known.length) return known;
   return fromIndex ? [fromIndex] : [];
 }
 
-// Updates the archive's conversations Map: conversation -> { dossiers, parent }. A known folder or parent is never
-// erased, only replaced by the database's value. Returns { modified, databases }.
+/**
+ * Updates the archive's `conversations` Map (`conversation -> { dossiers, parent }`). A known folder or parent is
+ * never erased, only replaced by the database's value.
+ * @param {Map} conversations archive conversations Map updated in place
+ * @param {string} home user home directory
+ * @returns {Promise<{ modified: boolean, databases: number }>} whether the Map changed and how many DBs were read
+ */
 export async function refreshConversations(conversations, home) {
   const { read, databases } = await readDatabases(home);
   const index = readSonarIndex(home);
@@ -176,11 +213,20 @@ export async function refreshConversations(conversations, home) {
   return { modified, databases };
 }
 
-// Same key as Claude Code uses for its log folders ("C--Users-me-project"): the same folder gets the same name in
-// both tools, so renameProjects and projectPattern apply without extra configuration.
+/**
+ * Converts a folder path to the same key format Claude Code uses for its log folders (`C--Users-me-project`), so
+ * `renameProjects` and `projectPattern` apply without extra configuration.
+ * @param {string} folder normalized folder path
+ * @returns {string} folder key
+ */
 const folderKey = folder => folder.replace(/[^A-Za-z0-9]/g, '-');
 
-// Root conversation by walking parent links; a cycle in the database is traversed only once
+/**
+ * Walks parent links to find the root conversation; a cycle in the database is traversed only once.
+ * @param {string} id starting conversation identifier
+ * @param {Map} conversations archive conversations Map
+ * @returns {string} root conversation identifier
+ */
 function rootConversation(id, conversations) {
   const seen = new Set([id]);
   let current = id;
@@ -192,9 +238,15 @@ function rootConversation(id, conversations) {
   }
 }
 
-// Archive responses -> copies with session, sousAgent, agent, cleProjet and projet (same fields as Claude Code).
-// Recomputed on every run and never archived: the folder may arrive after a transcript that won't be re-read, and
-// naming rules stay retroactive. Multiple folders: the first one wins so the answer is never double-counted.
+/**
+ * Enriches archived responses with `session`, `sousAgent`, `agent`, `cleProjet`, and `projet` (same fields as Claude
+ * Code). Recomputed on every run and never archived so late-arriving folders and naming rules stay retroactive. When a
+ * conversation has multiple folders, the first wins so answers are never double-counted.
+ * @param {Iterable<Object>} responses archived Antigravity responses
+ * @param {Map} conversations archive conversations Map
+ * @param {(key: string) => string} projectName maps a folder key to a display project name
+ * @returns {Object[]} enriched response copies
+ */
 export function attachConversations(responses, conversations, projectName) {
   return [...responses].map(response => {
     const id = response.conversation;

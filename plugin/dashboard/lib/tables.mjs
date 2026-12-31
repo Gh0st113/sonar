@@ -7,7 +7,11 @@ import { actualCap, windowPromo } from './promotions.mjs';
 import { HOUR_MS, DAY_MS, WEEK_MS, iso, parisDay, utcDay, noon } from './time.mjs';
 
 const r2 = n => Math.round(n * 100) / 100;
-// To the millionth in per-model tables: the page divides sub-cent per-reply costs from them
+/**
+ * Rounds to the millionth of a dollar in per-model tables so the page can divide sub-cent per-reply costs accurately.
+ * @param {number} n cost in USD
+ * @returns {number} cost rounded to 6 decimal places
+ */
 const r6 = n => Math.round(n * 1e6) / 1e6;
 function compare(a, b) {
   if (a < b) return -1;
@@ -15,9 +19,11 @@ function compare(a, b) {
   return 0;
 }
 
-// Chart series for each known model. Any model absent here (e.g. "Opus 4.6") gets its own series with automatic key
-// "m_opus_4-6", displayed as "Opus 4.6" by the page with no page changes. Fable and Mythos stay out on purpose:
-// one series per version.
+/**
+ * Chart series for each known model. Any model absent here (e.g. `"Opus 4.6"`) gets its own series with automatic key
+ * `"m_opus_4-6"`, displayed by the page with no page changes. Fable and Mythos stay out on purpose (one series per
+ * version).
+ */
 export const GROUPS = {
   'Opus 5.6': 'opus56', 'Opus 5.5': 'opus55', 'Opus 4.8': 'opus48',
   'Sonnet 5.6': 'sonnet', 'Sonnet 5.5': 'sonnet', 'Sonnet 5': 'sonnet',
@@ -29,7 +35,11 @@ export const autoKey = model => 'm_' + model.toLowerCase()
   .replace(/^_|_$/g, '');
 const EMPTY_WEEK = { cout: 0, appels: 0, entree: 0, ecritureCache: 0, lectureCache: 0, sortie: 0, modeles: {} };
 
-// donnees.json from an older version of aggregate: one of the newer fields is missing
+/**
+ * Checks whether `donnees.json` comes from an older version of `aggregate` missing one of the newer required fields.
+ * @param {Object} data parsed `donnees.json`
+ * @returns {boolean} true if any required newer field is absent
+ */
 export const isLegacyFormat = data => !data.jourProjet || !data.jourModeleTotal || !data.jourTailles
   || Object.values(data.jourProjet).some(day => Object.values(day).some(v => v.appelsSansTarif === undefined))
   || data.sessions.some(s => !s.jour || !s.jourFin)
@@ -37,9 +47,21 @@ export const isLegacyFormat = data => !data.jourProjet || !data.jourModeleTotal 
   || !data.details || !data.heures
   || [...data.projections, ...data.plafonds].some(p => !p.debutSegment);
 
-// Settings: cycle (weeklyReset), resets / exactResets (resets key, two forms), plans, gaps,
-// contextGoal (contextGoal key, default { maxShare: 0.5 }) (config.mjs).
-// Returns the tables, the series keys (same columns in every row), and models outside GROUPS.
+/**
+ * Builds all Claude Code dashboard export tables from `donnees.json` and active config settings.
+ * @param {Object} data contents of `donnees.json`
+ * @param {Object} options export settings from `config.mjs`
+ * @param {Object} options.cycle weekly reset cycle (`weeklyReset`)
+ * @param {Object} options.resets legacy whole-week resets (`resets` key)
+ * @param {Object[]} options.exactResets exact timestamp resets (`resets` key)
+ * @param {Object[]} options.plans declared plans (`plans` key)
+ * @param {Array<[string, string, string]>} options.gaps declared log gaps (`gaps` key)
+ * @param {number} options.now reference timestamp in ms
+ * @param {{ maxShare: number }} [options.contextGoal] context-size target (default `{ maxShare: 0.5 }`)
+ * @param {string} [options.timeZone='Europe/Paris'] calendar day time zone
+ * @returns {{ tables: Object, series: string[], unknown: string[] }} export tables, all series keys (same columns in
+ *   every row), and models outside `GROUPS`
+ */
 export function buildTables(data, {
   cycle, resets, exactResets, plans, gaps, now,
   contextGoal = { maxShare: 0.5 }, timeZone = 'Europe/Paris',

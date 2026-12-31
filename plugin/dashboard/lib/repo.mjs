@@ -3,7 +3,11 @@
 // the given folder (the dashboard, not the rest of the sonar repo), nor a data folder placed elsewhere.
 import { execFileSync } from 'node:child_process';
 
-// "REPO: ..." lines to display for files inside `dir` (empty if everything is clean)
+/**
+ * Checks git working-tree cleanliness inside `dir` and returns `REPO: ...` warning lines (empty if clean).
+ * @param {string} dir directory inside a git repository
+ * @returns {string[]} warning lines to print verbatim, or an empty array
+ */
 export function repoStatus(dir) {
   const git = (...args) => execFileSync('git', ['-C', dir, ...args],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 2 ** 20 });

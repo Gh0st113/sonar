@@ -10,7 +10,12 @@ const parseTime = v => {
   return Number.isFinite(t) ? t : null;
 };
 
-// One line -> { quota, t, pct, resetAt } for the weekly window, or null if missing or from another source
+/**
+ * Extracts a weekly Antigravity quota reading from a parsed sonar log line.
+ * @param {Object} o parsed JSONL log entry
+ * @returns {{ quota: string, t: number, pct: number, resetAt: number | null } | null} reading, or null if missing or
+ *   from another source
+ */
 export function readingFromLine(o) {
   const t = parseTime(o?.ts), pct = o?.seven_day?.pct;
   if (o?.source !== 'antigravity' || typeof o.pool !== 'string' || !o.pool || t === null) return null;
@@ -18,25 +23,39 @@ export function readingFromLine(o) {
   return { quota: o.pool, t, pct, resetAt: parseTime(o.seven_day.resets_at) };
 }
 
-// Sonar plugin folder: same rules as its getDataDir (plugin/antigravity/lib/store.mjs), which this standalone npm
-// package cannot import. A relative path or an app's plugin_data directory is ignored.
+/**
+ * Resolves the sonar plugin data folder using the same rules as `getDataDir` in `plugin/antigravity/lib/store.mjs`
+ * (which this standalone npm package cannot import). Relative paths and `plugin_data` directories are ignored.
+ * @param {string} home user home directory
+ * @param {Object} [env=process.env] environment variables
+ * @returns {string} sonar data directory path
+ */
 export function sonarDir(home, env = process.env) {
   const chosen = env.SONAR_DATA_DIR;
   if (chosen && isAbsolute(chosen) && !/[\\/]plugin_data([\\/]|$)/.test(chosen)) return chosen;
   return join(home, '.gemini', 'sonar');
 }
 
-// Same rules as isSafeLogPath in the sonar plugin (plugin/antigravity/lib/settings.mjs), except empty text: sonar
-// only writes to a .jsonl at an absolute or ~/ path, never on a network share. A test compares both.
+/**
+ * Validates a quota log path using the same rules as `isSafeLogPath` in `plugin/antigravity/lib/settings.mjs` (except
+ * empty text): sonar only writes to a `.jsonl` file at an absolute or `~/` path, never on a network share.
+ * @param {string} value candidate log path
+ * @param {string} [platform=process.platform] target OS platform
+ * @returns {boolean} true when the path is allowed
+ */
 export function isAllowedLogPath(value, platform = process.platform) {
   const text = value.trim();
   if (/^[\\/]{2}/.test(text) || text.includes('\0') || !/\.jsonl$/i.test(text)) return false;
   return platform === 'win32' ? /^(~|[a-z]:)[\\/][^:]*$/i.test(text) : /^(~[\\/]|\/)/.test(text);
 }
 
-// Quota log: SONAR_AGY_QUOTA_LOG (set by sonar when launching the dashboard), else the plugin's quotaLogPath setting,
-// else its default location. Without reading the setting, an update started elsewhere (Claude, npm) would drop quotas
-// from a relocated log. Missing, broken or rejected settings: default location.
+/**
+ * Resolves the Antigravity quota log path: `SONAR_AGY_QUOTA_LOG` (set by sonar when launching the dashboard), else the
+ * plugin's `quotaLogPath` setting (so updates started elsewhere keep relocated logs), else its default location.
+ * @param {string} home user home directory
+ * @param {Object} [env=process.env] environment variables
+ * @returns {string} quota log file path
+ */
 export function quotasFile(home, env = process.env) {
   const override = env.SONAR_AGY_QUOTA_LOG?.trim();
   if (override) return override;
@@ -52,7 +71,12 @@ export function quotasFile(home, env = process.env) {
   return text.startsWith('~') ? join(home, text.slice(2)) : text;
 }
 
-// Missing log (sonar plugin not installed): no readings, not an error
+/**
+ * Reads all Antigravity weekly quota readings from the sonar quota log. A missing log (sonar plugin not installed)
+ * returns `[]` without error.
+ * @param {string} home user home directory
+ * @returns {Array<{ quota: string, t: number, pct: number, resetAt: number | null }>} parsed readings
+ */
 export function readQuotas(home) {
   const file = quotasFile(home);
   let content;

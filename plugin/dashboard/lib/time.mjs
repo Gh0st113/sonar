@@ -40,19 +40,44 @@ function localAsUtc(ms, full) {
 }
 
 export const iso = ms => new Date(ms).toISOString();
-// UTC day (YYYY-MM-DD) of an instant
+/**
+ * Formats the UTC calendar day (`YYYY-MM-DD`) of an instant.
+ * @param {number} ms timestamp in ms
+ * @returns {string} UTC date string
+ */
 export const utcDay = ms => iso(ms).slice(0, 10);
-// UTC noon of a YYYY-MM-DD day: stepping by 24 h from noon never changes the date
+/**
+ * Returns UTC noon of a `YYYY-MM-DD` day so stepping by 24 h never skips a date.
+ * @param {string} day calendar date (`YYYY-MM-DD`)
+ * @returns {number} timestamp in ms
+ */
 export const noon = day => Date.parse(day + 'T12:00:00Z');
-// Calendar day (YYYY-MM-DD) of an instant (milliseconds, ISO string or Date) in the given time zone
+/**
+ * Formats the calendar day (`YYYY-MM-DD`) of an instant in the given time zone.
+ * @param {number | string | Date} t instant to format
+ * @param {string} [timeZone] IANA time zone (defaults to `DEFAULT_TIMEZONE`)
+ * @returns {string} local date string
+ */
 export const parisDay = (t, timeZone = DEFAULT_TIMEZONE) => formattersFor(timeZone).day.format(new Date(t));
-// Clock hour (0 to 23) of the same instant: during fall-back DST, two instants one hour apart share the same hour
+/**
+ * Returns the local clock hour (0-23) of an instant (during fall-back DST, two instants share the same hour).
+ * @param {number | string | Date} t instant to inspect
+ * @param {string} [timeZone] IANA time zone (defaults to `DEFAULT_TIMEZONE`)
+ * @returns {number} local hour (0-23)
+ */
 export const parisHour = (t, timeZone = DEFAULT_TIMEZONE) =>
   localParts(new Date(t), formattersFor(timeZone).hourMinute).hour;
 
-// Next instant (ms) strictly after `base` when the local clock in `timeZone` reads `h:min`, scanned minute by minute
-// over one local day (up to 25 elapsed hours for fall-back DST, without exceeding 24 local clock hours past 24 elapsed
-// hours so a skipped spring-forward hour stays null); null otherwise.
+/**
+ * Finds the next UTC instant strictly after `base` when the local clock in `timeZone` reads `h:min`.
+ * Scans minute by minute over one local day (up to 25 elapsed hours for fall-back DST, without exceeding 24 local
+ * clock hours past 24 elapsed hours so a skipped spring-forward hour stays null).
+ * @param {number} base starting timestamp in ms
+ * @param {number} h target local hour (0-23)
+ * @param {number} min target local minute (0-59)
+ * @param {string} [timeZone] IANA time zone (defaults to `DEFAULT_TIMEZONE`)
+ * @returns {number | null} matching UTC timestamp in ms, or null if skipped or invalid
+ */
 export function parisToUtc(base, h, min, timeZone = DEFAULT_TIMEZONE) {
   if (!Number.isFinite(base) || !Number.isInteger(h) || !Number.isInteger(min)
     || h < 0 || h > 23 || min < 0 || min > 59) return null;
@@ -71,10 +96,18 @@ export function parisToUtc(base, h, min, timeZone = DEFAULT_TIMEZONE) {
   return null;
 }
 
-// UTC instant (> base, within 14 days) when local date and time in `timeZone` equal (month 1..12, day 1..31, h:min).
-// First estimates the UTC offset in 2 passes (covers UTC-12 to UTC+14, including half- and quarter-hour zones), then
-// scans +/-180 min chronologically for DST transitions (skipped hour -> null, repeated hour -> 1st occurrence > base)
-// and year rollover; null if the date is invalid.
+/**
+ * Finds the UTC instant strictly after `base` (within 14 days) matching a local month, day and clock time.
+ * Estimates the UTC offset in two passes (UTC-12 to UTC+14, including sub-hour offsets), then scans +/-180 min
+ * chronologically for DST transitions (skipped hour -> null, repeated hour -> first occurrence) and year rollover.
+ * @param {number} base starting timestamp in ms
+ * @param {number} month target local month (1-12)
+ * @param {number} day target local day of month (1-31)
+ * @param {number} h target local hour (0-23)
+ * @param {number} min target local minute (0-59)
+ * @param {string} [timeZone] IANA time zone (defaults to `DEFAULT_TIMEZONE`)
+ * @returns {number | null} matching UTC timestamp in ms, or null if invalid or out of range
+ */
 export function parisDateTimeToUtc(base, month, day, h, min, timeZone = DEFAULT_TIMEZONE) {
   if (!Number.isFinite(base) || !Number.isInteger(month) || !Number.isInteger(day)
     || !Number.isInteger(h) || !Number.isInteger(min)

@@ -40,7 +40,11 @@ export const HELP = 'Usage: conso-tokens aggregate [--output <file>] [--logs <di
   --full                 re-reads all logs even if unchanged and rewrites the archive
   --help, -h             prints this help`;
 
-// Strict parsing of process.argv.slice(2): no disk reads or writes.
+/**
+ * Strictly parses CLI arguments for `aggregate` without reading or writing the disk.
+ * @param {string[]} argv argument list (e.g. `process.argv.slice(2)`)
+ * @returns {Object} parsed options ({ output, quotaLog, logDirs, full, help, enableAntigravity? })
+ */
 export function parseAggregateOptions(argv) {
   let output = null;
   let outputOpt = null;
@@ -119,7 +123,11 @@ function validateLogDirs(logDirs, root, optName) {
 
 const EXPECTED_FIELDS = ['modele', 'entree', 'lectureCache', 'sortie'];
 
-// Antigravity reply attachment summary: counts only, never a folder name
+/**
+ * Prints the Antigravity reply attachment summary (counts only, never folder names).
+ * @param {Object[]} responses attached Antigravity replies
+ * @param {number} databasesRead number of Antigravity conversation databases read
+ */
 function printFolders(responses, databasesRead) {
   const noFolder = responses.filter(r => r.cleProjet === NO_FOLDER).length;
   const folders = new Set(responses.filter(r => r.cleProjet !== NO_FOLDER).map(r => r.projet));
@@ -132,7 +140,11 @@ function printFolders(responses, databasesRead) {
   }
 }
 
-// Antigravity reply cost and anything that makes it uncertain
+/**
+ * Prints the Antigravity cost summary and any warnings that make the cost uncertain.
+ * @param {Object} summary priced Antigravity aggregate result
+ * @param {string} output destination file path
+ */
 function printCost({ total, sansTarif, supposes, modeles = [], ecrituresSansTarif = 0 }, output) {
   const summary = total.cout === null
     ? 'unknown cost'
@@ -153,7 +165,13 @@ function printCost({ total, sansTarif, supposes, modeles = [], ecrituresSansTari
   }
 }
 
-// Reads Antigravity transcripts, updates its archive and prints a summary. Returns attached replies.
+/**
+ * Reads Antigravity transcripts, updates its archive and prints a summary.
+ * @param {Object} archive loaded Antigravity archive state
+ * @param {string} archiveFile path to `archive-antigravity.json`
+ * @param {{ full: boolean, projectName: (key: string) => string }} opts scan and naming options
+ * @returns {Promise<{ responses: Object[], missingFields: string[] }>} attached replies and missing counter names
+ */
 async function archiveAntigravity(archive, archiveFile, { full, projectName }) {
   const alreadyArchived = archive.reponses.size;
   const files = antigravity.listFiles(homedir());
@@ -189,8 +207,11 @@ async function archiveAntigravity(archive, archiveFile, { full, projectName }) {
   return { responses: attached, missingFields: missing };
 }
 
-// First archive: another installation's archive is never picked up automatically. tarifs.json should only be copied
-// outside the code folder: inside a clone it is tracked by git and copying an old one would restore stale prices.
+/**
+ * Prints migration hints when creating a brand-new counter archive; never picks up another installation's archive
+ * automatically (and omits `tarifs.json` inside a clone where git tracks it).
+ * @param {{ DATA_DIR: string, BASE: string, BASE_FORCED: boolean, HERE: string }} dirs resolved directory paths
+ */
 function announceNewArchive({ DATA_DIR, BASE, BASE_FORCED, HERE }) {
   const pricesNote = BASE === HERE ? '' : ' and its tarifs.json if updated,';
   console.log(`Info: new counter archive created in ${DATA_DIR}. If you had a clone of `

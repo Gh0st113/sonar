@@ -6,25 +6,38 @@ import { priceReply, GEMINI_SOURCE } from './prices-antigravity.mjs';
 import { parisHour, parisDay } from './time.mjs';
 
 const TOKENS = ['entree', 'ecritureCache', 'lectureCache', 'sortie'];
-// reflexion kept separate: nothing confirms whether sortie already includes it
+/** Counter fields; `reflexion` is kept separate because nothing confirms whether `sortie` already includes it. */
 export const COUNTERS = [...TOKENS, 'reflexion'];
 export const TYPE_COSTS = ['coutEntree', 'coutEcriture', 'coutLecture', 'coutSortie'];
 const COSTS = ['cout', ...TYPE_COSTS];
-// Replies by sent context size, as for Claude Code; sansContexte = unknown size
+/** Replies by sent context size, as for Claude Code; `sansContexte` = unknown size. */
 export const SIZES = [...BUCKETS, 'sansContexte'];
-// Required reply fields: missing any of these underestimates cost
+/** Required reply fields: missing any of these underestimates cost. */
 const REQUIRED = ['entree', 'lectureCache', 'sortie'];
 const CONTEXT_FIELDS = ['entree', 'ecritureCache', 'lectureCache'];
-// Priced reply whose cache write count is provided but has no known price (e.g. Helium from 2027-01-12)
+/**
+ * Checks whether a priced reply has a cache-write count without a known price (e.g. Helium from 2027-01-12).
+ * @param {Object} r priced reply
+ * @returns {boolean} true if the reply has an unpriced cache write
+ */
 const unpricedWrite = r => r.unpriced === false && r.ecritureCache != null && r.coutEcriture === null;
 
-// Sum where null means "not provided": stays null until at least one value is known (null + 5 = 5, but
-// null + null = null rather than 0, which would mean "zero tokens")
+/**
+ * Adds a nullable counter where null means "not provided": stays null until at least one value is known (`null + 5`
+ * is 5, while `null + null` stays null rather than 0, which would mean "zero tokens").
+ * @param {number | null} sum running sum
+ * @param {number | null | undefined} value value to add
+ * @returns {number | null} updated sum
+ */
 const addNullable = (sum, value) => (value == null ? sum : (sum ?? 0) + value);
 export const tokensOf = (v, fields = TOKENS) => fields.reduce((sum, field) => addNullable(sum, v[field]), null);
 
-// Sent context size, or null: without either counter, summing the rest would underestimate size.
-// Cache write (never provided) never disqualifies a reply.
+/**
+ * Computes sent context size, or null when either `entree` or `lectureCache` is missing (summing the rest would
+ * underestimate size). Missing cache writes never disqualify a reply.
+ * @param {Object} reply reply counters
+ * @returns {number | null} sent context tokens, or null if unknown
+ */
 const contextOf = reply => (
   reply.entree == null || reply.lectureCache == null ? null : tokensOf(reply, CONTEXT_FIELDS)
 );
@@ -56,7 +69,15 @@ const sortKey = r => JSON.stringify([r.conversation, r.modele, ...COUNTERS.map(f
 const sortSteps = steps => [...steps]
   .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts) || compare(sortKey(a), sortKey(b)));
 
-// Map rather than plain object: a folder can be named "constructor"
+/**
+ * Accumulates a reply into a keyed group inside a Map (Map rather than plain object because a folder can be named
+ * `"constructor"`).
+ * @param {Map} groups destination group Map
+ * @param {string} key group key
+ * @param {Object} identity key fields copied when creating a new group
+ * @param {Object} reply reply counters to add
+ * @returns {Object} updated group record
+ */
 function accumulate(groups, key, identity, reply) {
   let group = groups.get(key);
   if (!group) groups.set(key, group = { ...identity, ...empty() });
@@ -64,7 +85,13 @@ function accumulate(groups, key, identity, reply) {
   return group;
 }
 
-// Session = main conversation and its subagents. Its folder is that of its first main reply.
+/**
+ * Groups replies into sessions (main conversation and its subagents); each session takes the folder of its first main
+ * reply.
+ * @param {Object[]} replies sorted priced replies
+ * @param {string} timeZone calendar day time zone
+ * @returns {Object[]} per-session aggregates
+ */
 function groupSessions(replies, timeZone) {
   const sessions = new Map();
   for (const r of replies) {
@@ -92,9 +119,18 @@ function groupSessions(replies, timeZone) {
   }));
 }
 
-// responses: outputs of attach() (session, sousAgent, projet). compactions: CHECKPOINT steps, no model so unpriced,
-// excluded from all totals. quotas: output of weeklyQuotas(), as-is. Returns donnees-antigravity.json content with
-// unrounded costs.
+/**
+ * Aggregates Antigravity replies, compactions, and weekly quotas into `donnees-antigravity.json` content with
+ * unrounded costs.
+ * @param {Object} params aggregation inputs and settings
+ * @param {Object[]} params.responses outputs of `attachConversations()` (`session`, `sousAgent`, `projet`)
+ * @param {Object[]} [params.compactions=[]] `CHECKPOINT` steps (unpriced, excluded from all totals)
+ * @param {Object[]} [params.quotas=[]] output of `weeklyQuotas()`, kept as-is
+ * @param {Object} params.prices Claude Code price map from `loadPrices`
+ * @param {Object} params.tiers Claude Code tier map from `loadPrices`
+ * @param {string} [params.timeZone='Europe/Paris'] calendar day time zone
+ * @returns {Object} aggregated dataset for `donnees-antigravity.json`
+ */
 export function aggregateAntigravity({
   responses, compactions = [], quotas = [], prices, tiers, timeZone = 'Europe/Paris',
 }) {
@@ -130,8 +166,12 @@ export function aggregateAntigravity({
 }
 
 export const SUFFIX = '_antigravity';
-// Millionth of a dollar rather than cents: a reply often costs less than a cent, and row sums still match the total
-// without guessing a rounding margin
+/**
+ * Rounds to the millionth of a dollar (preserving null) rather than cents: a reply often costs less than a cent, and
+ * row sums still match the total without guessing a rounding margin.
+ * @param {number | null} n cost in USD, or null
+ * @returns {number | null} rounded cost, or null
+ */
 const r6 = n => (n === null ? null : Math.round(n * 1e6) / 1e6);
 const counters = v => Object.fromEntries(COUNTERS.map(field => [field, v[field]]));
 const columns = v => ({
@@ -139,13 +179,22 @@ const columns = v => ({
   coutSuppose: r6(v.coutSuppose), appelsSansTarif: v.appelsSansTarif, appelsIncomplets: v.appelsIncomplets,
 });
 
-// Cost by token type and context sizes: per day and model, so they follow the page's period and model filter
+/**
+ * Extracts per-token-type costs and context sizes per day and model so they follow the page's period and model filter.
+ * @param {Object} v day-model aggregate
+ * @returns {Object} type cost and context bucket columns
+ */
 const detail = v => ({
   ...Object.fromEntries(TYPE_COSTS.map(field => [field, r6(v[field])])),
   ...Object.fromEntries(SIZES.map(size => [size, v[size]])),
 });
 
-// donnees-antigravity.json -> "..._antigravity" tables: codes and numbers only, null = not provided or unknown
+/**
+ * Builds the `..._antigravity` export tables from `donnees-antigravity.json`: codes and numbers only, with null for
+ * not-provided or unknown values.
+ * @param {Object} data contents of `donnees-antigravity.json`
+ * @returns {Object} map of table name (with `_antigravity` suffix) to row arrays
+ */
 export function buildAntigravityTables(data) {
   const tables = {
     jours: data.jours.map(v => ({ jour: v.jour, ...columns(v) })),

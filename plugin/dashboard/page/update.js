@@ -7,16 +7,24 @@ export const onLocalServer = () => (
   Boolean(globalThis.document?.head?.querySelector('meta[name="conso-local-api"][content="1"]'))
 );
 
-// Single-file page (dashboard.html, with its tables embedded in the document), opened from disk.
-// If copied to a web host, caching could keep the old page and loop reloads.
+/**
+ * Returns whether this is a single-file `dashboard.html` opened directly from disk (with embedded tables).
+ * Restricted to `file:` because HTTP caching on a web host could keep an old page and loop reloads.
+ * @returns {boolean} true if running as a standalone local HTML file
+ */
 const onStandalonePage = () => (
   globalThis.location?.protocol === 'file:' && Boolean(document.getElementById?.('conso-data'))
 );
 
-// dashboard.html open in a tab: sonar rebuilds the file in the background. On return to the page, the date written
-// next to it (dashboard-date.js) tells whether it is newer. Via a <script> tag: over file://, fetch is blocked.
-// location.reload() keeps the section and scroll position; a link to the same URL would lose the section.
-// hasUnsaved: true if reloading would discard unsaved state (filter, sort...). The link always reloads.
+/**
+ * Wires the Reload link and automatic reload checks for a standalone `dashboard.html` rebuilt in the background.
+ * Reads the companion `dashboard-date.js` via a `<script>` tag (since `fetch` is blocked on `file://`) and calls
+ * `location.reload()` to preserve the current section and scroll position.
+ * @param {object} opts reload configuration
+ * @param {object} opts.state shared page state
+ * @param {() => boolean} opts.hasUnsaved true when reloading would discard unsaved state (link always reloads)
+ * @param {() => void} [opts.reload] reload callback (defaults to `location.reload`)
+ */
 export function bindReload({ state, hasUnsaved, reload = () => globalThis.location.reload() }) {
   if (!onStandalonePage()) return;
   for (const link of document.querySelectorAll('[data-recharger]')) {

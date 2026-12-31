@@ -10,8 +10,12 @@ import { createInterface } from 'node:readline';
 import { recordEntry, scanFiles } from './scan.mjs';
 import { DAY_MS } from '../time.mjs';
 
-// Cowork (local Claude Desktop sessions on Windows): same log format as Claude Code. It no longer writes there since
-// late October 2026 (its usage moved off-PC): the folder is only read for history.
+/**
+ * Finds Cowork local Claude Desktop session folders on Windows (same log format as Claude Code). Cowork stopped
+ * writing locally in late October 2026 (usage moved off-PC), so these folders are only read for history.
+ * @param {string} home user home directory
+ * @returns {string[]} existing `local-agent-mode-sessions` directories
+ */
 export function coworkRoots(home) {
   const base = join(home, 'AppData', 'Local', 'Claude-Data');
   const isDir = p => {
@@ -32,8 +36,13 @@ export function coworkRoots(home) {
   }
 }
 
-// claude-opus-4-6, claude-opus-4-1-20250805 -> "Opus 4.6", "Opus 4.1"; old order claude-3-7-sonnet-20250219 ->
-// "Sonnet 3.7"; suffix "[1m]" or ":..." ignored. Other forms: raw name (will be reported as unpriced).
+/**
+ * Normalizes a Claude model ID to its family label (e.g. `claude-opus-4-6` -> `"Opus 4.6"`, legacy
+ * `claude-3-7-sonnet-20250219` -> `"Sonnet 3.7"`; suffixes `[1m]` or `:...` ignored). Unknown forms return the raw
+ * name so they are reported as unpriced.
+ * @param {string} model raw model identifier
+ * @returns {string} normalized family name or raw identifier
+ */
 export function modelFamily(model) {
   const id = model.replace(/\[.*\]$|:.*$/, '');
   const FAM = 'opus|sonnet|haiku|fable|mythos', VER = '\\d+(?:-\\d)?', DATE = '(?:-\\d{8})?$';
@@ -44,9 +53,13 @@ export function modelFamily(model) {
   return fam[0].toUpperCase() + fam.slice(1) + ' ' + ver.replaceAll('-', '.');
 }
 
-// 5 min / 1 h cache write breakdown. A reply with an advisor runs multiple "message" iterations: the top-level
-// breakdown covers only the first, whereas the top-level total covers them all. Sum iterations when every one has a
-// breakdown, otherwise fall back to the top-level breakdown (same rule as ccusage).
+/**
+ * Extracts the 5 min / 1 h cache-write breakdown. A reply with an advisor runs multiple `message` iterations: the
+ * top-level breakdown covers only the first, whereas the top-level total covers them all. Sums iterations when every
+ * one has a breakdown, otherwise falls back to the top-level breakdown (same rule as ccusage).
+ * @param {Object} u usage object
+ * @returns {{ fiveMin: number, oneHour: number } | null} summed breakdown, or null to fall back to top-level
+ */
 function writeBreakdown(u) {
   const steps = (Array.isArray(u.iterations) ? u.iterations : []).filter(e => e?.type === 'message');
   const isObject = v => v && typeof v === 'object';
@@ -59,9 +72,14 @@ function writeBreakdown(u) {
   return { fiveMin, oneHour };
 }
 
-// Counters from a usage object (top-level, or an advisor iteration). With no 5 min / 1 h breakdown, all cache writes
-// are counted as 5 min; with a breakdown, a missing key is 0 (like ccusage). Missing total: sum of breakdown so
-// tokens and cost stay aligned. Persisted archive field names are kept as-is.
+/**
+ * Extracts token counters from a usage object (top-level or advisor iteration). With no 5 min / 1 h breakdown, all
+ * cache writes are counted as 5 min; with a breakdown, a missing key is 0 (like ccusage). A missing total uses the
+ * breakdown sum so tokens and cost stay aligned. Persisted archive field names are kept as-is.
+ * @param {Object} v usage object
+ * @param {{ fiveMin: number, oneHour: number } | null} breakdown pre-summed breakdown, or null
+ * @returns {Object} archive token counters
+ */
 function counters(v, breakdown) {
   const c = v.cache_creation && typeof v.cache_creation === 'object' ? v.cache_creation : null;
   const total = v.cache_creation_input_tokens;
@@ -80,10 +98,16 @@ function counters(v, breakdown) {
 
 const identifier = v => (typeof v === 'string' && v.trim() && v.trim() !== 'undefined' ? v : null);
 
-// Replies from an "assistant" line: the main model's (top-level usage counters), then one per advisor iteration
-// (usage.iterations, type advisor_message), with its own model and ccusage's "<id>:advisor:<n>" key. "message"
-// iterations are already in top-level counters: never added twice. Without a non-empty string identifier
-// (message.id, requestId or uuid), returns [] so an undefined key is never created.
+/**
+ * Builds archive reply entries from an `assistant` log line: the main model's top-level counters, then one per advisor
+ * iteration (`usage.iterations`, type `advisor_message`) with its own model and ccusage's `<id>:advisor:<n>` key.
+ * `message` iterations are already in top-level counters and never added twice. Without a non-empty string identifier
+ * (`message.id`, `requestId` or `uuid`), returns `[]` so an undefined key is never created.
+ * @param {Object} o parsed JSONL log line
+ * @param {{ project: string, projectKey?: string | null, session: string, subAgent: boolean,
+ *   agent?: string | null }} ctx path-derived session metadata
+ * @returns {Array<[string, Object]>} `[id, call]` pairs to merge into the archive
+ */
 export function callsFromLine(o, { project, projectKey, session, subAgent, agent = null }) {
   const m = o?.message, u = m?.usage;
   if (!m || !u) return [];
@@ -112,11 +136,16 @@ const attachment = previous => ({
   ...(previous.agent !== undefined ? { agent: previous.agent } : {}),
 });
 
-// An archive from before #69 lacks `cleProjet`: fill it in when the re-read log belongs to the same session, but drop
-// one from another folder (#14, session resumed elsewhere) so we do not hijack the original attachment.
-// Same rule for `agent` (archive from before 24/11): a resumed session must not overwrite the sub-agent thread.
-// Identity is by session, not project name: the archived name depends on the rules active then (renameProjects,
-// projectPattern), whereas a session resumed elsewhere always carries a different session id.
+/**
+ * Keeps the original attachment (`ts`, `projet`, `session`, `sousAgent`, and optionally `cleProjet` / `agent`) when
+ * updating counters. An archive from before #69 lacks `cleProjet`: fills it in when the re-read log belongs to the
+ * same session, but drops one from another folder (#14, session resumed elsewhere). Same rule for `agent` (archive
+ * from before 24/11). Identity is by session, not project name, because a session resumed elsewhere always carries a
+ * different session id.
+ * @param {Object} call newly parsed reply
+ * @param {Object} previous archived reply
+ * @returns {Object} merged reply preserving original attachment
+ */
 function attach(call, previous) {
   const copy = { ...call, ...attachment(previous) };
   if (previous.cleProjet === undefined && !(previous.session === call.session && call.cleProjet)) {
@@ -128,8 +157,14 @@ function attach(call, previous) {
   return copy;
 }
 
-// A reply split across multiple lines grows in output tokens; on equal output, a log still on disk corrects the
-// archived counters (#14) without moving the original attachment (a resumed session copies lines)
+/**
+ * Merges a reply into the archive Map: a multi-line reply grows in output tokens; on equal output, a log still on disk
+ * corrects archived counters (#14) without moving the original attachment (a resumed session copies lines).
+ * @param {Map} calls archive replies Map
+ * @param {string} id reply identifier
+ * @param {Object} call newly parsed reply
+ * @returns {boolean} true if the archive Map changed
+ */
 function keep(calls, id, call) {
   const previous = calls.get(id);
   if (!previous || call.sortie > previous.sortie) return recordEntry(calls, id, call);
@@ -137,9 +172,16 @@ function keep(calls, id, call) {
   return false;
 }
 
-// Compaction line (type system, subtype compact_boundary) -> { ts, session, agent, declencheur, avant, apres }, or
-// null. Only time, trigger (manual / auto) and pre/post sizes are kept. agent: sub-agent filename (sub-agents also
-// compact, observed on 24/11), null for the main conversation.
+/**
+ * Extracts compaction metadata from a `system` / `compact_boundary` line. Only time, trigger (`manual` / `auto`), and
+ * pre/post token counts are kept.
+ * @param {Object} o parsed JSONL log line
+ * @param {string} session session identifier
+ * @param {string | null} [agent=null] sub-agent filename (sub-agents also compact, observed on 24/11), or null for
+ *   the main conversation
+ * @returns {{ ts: string, session: string, agent: string | null, declencheur: string, avant: number | null,
+ *   apres: number | null } | null} compaction record, or null if not a valid compaction line
+ */
 export function compactionFromLine(o, session, agent = null) {
   if (o?.type !== 'system' || o.subtype !== 'compact_boundary' || !hasValidTimestamp(o)) return null;
   const m = o.compactMetadata && typeof o.compactMetadata === 'object' ? o.compactMetadata : {};
@@ -151,10 +193,15 @@ export function compactionFromLine(o, session, agent = null) {
   };
 }
 
-// api-request-shape line (shape of the sent request: instructions and tools, written by Claude Code since 20/10)
-// -> { ts, session, agent, empreinte }, or null. Only time and shapeHash are read from the start of the line:
-// the shape body (instruction text) is never read.
 const SHAPE_PREFIX = '{"type":"api-request-shape"';
+/**
+ * Extracts timestamp and `shapeHash` from the start of an `api-request-shape` line (sent instructions and tools,
+ * written by Claude Code since 20/10). The shape body (instruction text) is never read.
+ * @param {string} line raw JSONL line
+ * @param {string} session session identifier
+ * @param {string | null} [agent=null] sub-agent filename, or null for the main conversation
+ * @returns {{ ts: string, session: string, agent: string | null, empreinte: string } | null} shape record, or null
+ */
 export function shapeFromLine(line, session, agent = null) {
   if (!line.startsWith(SHAPE_PREFIX)) return null;
   const head = line.slice(0, 400);
@@ -196,13 +243,19 @@ export function limitFromText(text, ts) {
 }
 const hasValidTimestamp = o => Number.isFinite(Date.parse(o.timestamp));
 
-// Reads one log file and updates the archive Maps:
-// - calls: key = message id (a multi-block reply keeps the last one, with the largest output counter;
-//   the advisor iteration follows its main reply's attachment);
-// - limits: rate-limit banners, key = timestamp + type (avoids duplicates when resuming a session);
-// - readings: % written by the app (rate_limit_event), key = uuid;
-// - compactions: compact_boundary lines, main conversation and sub-agents, key = uuid;
-// - shapes: api-request-shape lines (time + hash), key = session / agent / time.
+/**
+ * Reads one log file and updates the archive Maps:
+ * - `calls`: key = message id (a multi-block reply keeps the last one with the largest output counter; advisor
+ *   iterations follow their main reply's attachment);
+ * - `limits`: rate-limit banners, key = timestamp + type (avoids duplicates when resuming a session);
+ * - `readings`: percentages written by the app (`rate_limit_event`), key = uuid;
+ * - `compactions`: `compact_boundary` lines (main conversation and sub-agents), key = uuid;
+ * - `shapes`: `api-request-shape` lines (time + hash), key = session / agent / time.
+ * @param {{ f: string, root: string, cowork: boolean }} entry log file descriptor
+ * @param {Object} state archive Maps (`calls`, `limits`, `readings`, `compactions`, `shapes`)
+ * @param {(key: string) => string} projectName maps a folder key to a display project name
+ * @returns {Promise<{ lines: number, unreadable: number, modified: boolean }>} file read counts and change flag
+ */
 async function readLogFile({ f, root, cowork }, state, projectName) {
   const { calls, limits, readings, compactions, shapes } = state;
   // Claude Code: <folder key>/<session>.jsonl (or <session>/subagents/...); Cowork: <account>/<org>/<session>/...
@@ -293,11 +346,21 @@ async function readLogFile({ f, root, cowork }, state, projectName) {
   return { lines, unreadable, modified };
 }
 
-// Signals a possible log format drift: matching exact text at the start of a line (`api-request-shape` and
-// `compact_boundary`) protects privacy, but would go silent if Claude Code changed key order. Minimum threshold
-// avoids noisy warnings on tiny test fixtures.
 const DRIFT_REPLY_THRESHOLD = 50;
 const DRIFT_DAYS = 14;
+/**
+ * Signals a possible log format drift: matching exact text at the start of a line (`api-request-shape` and
+ * `compact_boundary`) protects privacy, but would go silent if Claude Code changed key order. Minimum threshold
+ * avoids noisy warnings on tiny test fixtures.
+ * @param {Object} params archived collections and check window
+ * @param {Map | Iterable<Object>} params.calls archived replies
+ * @param {Map | Iterable<Object>} [params.compactions=[]] archived compactions
+ * @param {Map | Iterable<Object>} [params.shapes=[]] archived request shapes
+ * @param {number} [params.days=DRIFT_DAYS] lookback window in days
+ * @param {number} [params.threshold=DRIFT_REPLY_THRESHOLD] minimum recent replies required to trigger a warning
+ * @param {number} [params.now=Date.now()] reference timestamp in ms
+ * @returns {string | null} warning message if format drift is suspected, else null
+ */
 export function detectFormatDrift({
   calls, compactions = [], shapes = [], days = DRIFT_DAYS, threshold = DRIFT_REPLY_THRESHOLD,
   now = Date.now(),
@@ -342,7 +405,15 @@ function purgeUndefinedKeys(calls) {
   return purged;
 }
 
-// Reads new or modified logs [{ f, root, cowork }] (via scanFiles) and updates the archive Maps (tables)
+/**
+ * Reads new or modified logs via `scanFiles` and updates the archive Maps (`tables`).
+ * @param {Array<{ f: string, root: string, cowork: boolean }>} files log entries to scan
+ * @param {Object} tables archive Maps (`calls`, `limits`, `readings`, optional `compactions`, `shapes`, `files`)
+ * @param {(key: string) => string} projectName maps a folder key to a display project name
+ * @param {{ full?: boolean, now?: number }} [options] scan options
+ * @returns {Promise<{ lines: number, unreadable: number, failedFiles: number, modified: boolean,
+ *   rereadFiles: number }>} aggregate scan summary
+ */
 export async function readLogs(files, tables, projectName, { full = false, now = Date.now() } = {}) {
   const state = {
     calls: tables.calls,

@@ -13,14 +13,18 @@ function prepareRow(r) {
   return { ...r, ...costs, coutSuppose: 0, appelsSansTarif: unpriced ? r.appels : 0, appelsIncomplets: 0 };
 }
 
-// A session mixes several models: with unpriced replies its cost is partial, or unknown if $0.
-// Older export (up to 0.14): only the main model is known.
+/**
+ * Normalizes a Claude session row: a session mixes several models, so with unpriced replies its cost is partial,
+ * or unknown if $0. Older exports (up to 0.14) only know the main model.
+ * @param {Object} r raw session row
+ * @returns {Object} session row with normalized `cout` and `appelsSansTarif`
+ */
 function prepareSession(r) {
   const unpricedCalls = r.appelsSansTarif ?? (isUnpriced(r) ? r.appels : 0);
   return { ...r, cout: unpricedCalls > 0 && !r.cout ? null : r.cout, appelsSansTarif: unpricedCalls };
 }
 
-// Counters absent from exports before 0.10: not provided, never 0
+/** Counters absent from exports before 0.10: not provided, never 0. */
 const NO_DETAIL = {
   semaine: null, entree: null, ecritureCache: null, lectureCache: null, sortie: null,
 };
@@ -44,7 +48,12 @@ export function claudeView(raw) {
   return result;
 }
 
-// Table (before 0.10) or columns (up to 0.14) absent from an old export. An empty table has no columns.
+/**
+ * Detects a table (before 0.10) or columns (up to 0.14) absent from an old Claude export.
+ * An empty table has no columns.
+ * @param {Object | null | undefined} raw loaded raw tables
+ * @returns {boolean} true if the export lacks detail tables or columns
+ */
 export function missingDetail(raw) {
   const session = raw?.sessions?.data?.[0], folder = raw?.projets?.data?.[0];
   return Object.hasOwn(raw ?? {}, 'modeles') && !Object.hasOwn(raw, 'details')

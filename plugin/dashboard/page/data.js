@@ -13,14 +13,22 @@ const PERIOD_DAYS = { '7': 7, '30': 30, '90': 90, '365': 365 };
 export const FIXED_PERIODS = Object.freeze(['7', '30', '90', '365', 'tout']);
 export const DEFAULT_PERIOD = '90';
 
-// Checks ISO format and calendar round-trip (rejects e.g. 2026-02-30).
+/**
+ * Checks ISO calendar day format and calendar round-trip (rejects e.g. 2026-02-30).
+ * @param {unknown} s candidate date string
+ * @returns {boolean} true if `s` is a valid `YYYY-MM-DD` day
+ */
 export function isValidIsoDay(s) {
   if (typeof s !== 'string' || !DAY_RE.test(s)) return false;
   const t = Date.parse(s + 'T12:00:00Z');
   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === s;
 }
 
-// Decodes a custom range "YYYY-MM-DD..YYYY-MM-DD" (valid, ordered bounds) or returns null.
+/**
+ * Decodes a custom range "YYYY-MM-DD..YYYY-MM-DD" (valid, ordered bounds) or returns null.
+ * @param {unknown} period period string to parse
+ * @returns {[string, string] | null} inclusive `[start, end]` bounds, or null if invalid
+ */
 export function parseDateRange(period) {
   if (typeof period !== 'string') return null;
   const parts = period.split('..');
@@ -36,7 +44,7 @@ export const isValidPeriod = p => (
   || parseDateRange(p) !== null
 );
 
-// Fallback list if export/_tables.json is missing (19 tables, including resets, plans and promotions).
+/** Fallback list if `export/_tables.json` is missing (19 tables, including resets, plans and promotions). */
 export const DEFAULT_TABLES = Object.freeze([
   'contexte', 'details', 'forfaits', 'heures', 'jours', 'modeles', 'mois', 'pentes', 'plafonds5h', 'plafondsFable',
   'plafondsHebdo', 'projets', 'promotions', 'reconstructions', 'reglages', 'resets', 'semaines', 'sessions', 'types',
@@ -142,13 +150,22 @@ function dayFormatter(timeZone) {
   return fmt;
 }
 
-// Calendar time zone of the dataset (read from reglages[0].timeZone, falling back to Europe/Paris if absent/invalid).
+/**
+ * Calendar time zone of the dataset (read from `reglages[0].timeZone`, falling back to `Europe/Paris`).
+ * @param {Object} raw loaded table map
+ * @returns {string} validated IANA time zone name
+ */
 export function dataTimeZone(raw) {
   const settings = readTable(raw, 'reglages').data[0];
   return normalizeTimeZone(settings?.timeZone);
 }
 
-// Converts an exported UTC instant ("YYYY-MM-DDTHH:MM" without Z, or full ISO) to a calendar day in the given zone.
+/**
+ * Converts an exported UTC instant ("YYYY-MM-DDTHH:MM" without Z, or full ISO) to a calendar day in the given zone.
+ * @param {string | null | undefined} moment exported timestamp
+ * @param {string} [timeZone='Europe/Paris'] target IANA time zone
+ * @returns {string} calendar day (`YYYY-MM-DD`), or empty string if invalid
+ */
 export function parisDayOfMoment(moment, timeZone = DEFAULT_TIME_ZONE) {
   const raw = String(moment ?? '');
   if (!raw) return '';
@@ -169,8 +186,13 @@ function readTable(raw, name) {
 
 const DAY_TABLES = ['jours', 'types', 'contexte', 'projets', 'modeles', 'reconstructions'];
 
-// All calendar days present in the dataset: single anchor for period filters and available-year detection,
-// without ever silently widening a sparse table.
+/**
+ * Collects all calendar days present in the dataset: single anchor for period filters and available-year detection,
+ * without ever silently widening a sparse table.
+ * @param {Object} raw loaded table map
+ * @param {string} [timeZone] calendar time zone (defaults to `dataTimeZone(raw)`)
+ * @returns {string[]} ISO calendar day strings found across tables
+ */
 function collectCalendarDays(raw, timeZone = dataTimeZone(raw)) {
   const days = [];
   const record = d => {
@@ -204,7 +226,12 @@ function lastDayOfMonth(month) {
   return new Date(Date.UTC(year, m, 0)).toISOString().slice(0, 10);
 }
 
-// First calendar day in the dataset (falls back to months or weeks if only those tables are provided).
+/**
+ * First calendar day in the dataset (falls back to months or weeks if only those tables are provided).
+ * @param {Object} raw loaded table map
+ * @param {string} [timeZone] calendar time zone (defaults to `dataTimeZone(raw)`)
+ * @returns {string} earliest `YYYY-MM-DD` day, or empty string
+ */
 export function firstDataDay(raw, timeZone = dataTimeZone(raw)) {
   let min = '';
   for (const d of collectCalendarDays(raw, timeZone)) {
@@ -230,7 +257,12 @@ export function firstDataDay(raw, timeZone = dataTimeZone(raw)) {
   return min;
 }
 
-// Last calendar day in the dataset (falls back to months or weeks if only those tables are provided).
+/**
+ * Last calendar day in the dataset (falls back to months or weeks if only those tables are provided).
+ * @param {Object} raw loaded table map
+ * @param {string} [timeZone] calendar time zone (defaults to `dataTimeZone(raw)`)
+ * @returns {string} latest `YYYY-MM-DD` day, or empty string
+ */
 export function lastDataDay(raw, timeZone = dataTimeZone(raw)) {
   let max = '';
   for (const d of collectCalendarDays(raw, timeZone)) {
@@ -257,7 +289,12 @@ export function lastDataDay(raw, timeZone = dataTimeZone(raw)) {
   return max;
 }
 
-// Distinct calendar years ("YYYY") covered by the dataset's days/months, sorted.
+/**
+ * Distinct calendar years ("YYYY") covered by the dataset's days or months, sorted ascending.
+ * @param {Object} raw loaded table map
+ * @param {string} [timeZone] calendar time zone (defaults to `dataTimeZone(raw)`)
+ * @returns {string[]} sorted four-digit year strings
+ */
 export function dataYears(raw, timeZone = dataTimeZone(raw)) {
   const years = new Set(collectCalendarDays(raw, timeZone).map(d => d.slice(0, 4)));
   for (const r of readTable(raw, 'mois').data) {
@@ -275,7 +312,12 @@ export function dataYears(raw, timeZone = dataTimeZone(raw)) {
   return [...years].sort();
 }
 
-// Inclusive bounds [startBound, endBound] ("YYYY-MM-DD" calendar day) for the period, or null for "tout".
+/**
+ * Inclusive bounds `[startBound, endBound]` (`YYYY-MM-DD` calendar day) for the period, or null for `"tout"`.
+ * @param {string} period period identifier (`"7"`, `"30"`, `"90"`, `"365"`, `"tout"`, year, or range)
+ * @param {string} [lastDay] anchor end day for rolling day windows
+ * @returns {[string, string] | null} inclusive date bounds, or null if unbounded/invalid
+ */
 export function periodBounds(period, lastDay) {
   if (period === 'tout') return null;
   const range = parseDateRange(period);
@@ -288,8 +330,15 @@ export function periodBounds(period, lastDay) {
   return start ? [start, lastDay] : null;
 }
 
-// Daily tables (`ref = 'jour'`): keeps rows in [startBound, endBound]. Sessions use sessionsInPeriod.
-// If `lastDay` is omitted, the anchor is the maximum of `ref` in `rows`.
+/**
+ * Filters daily tables (`ref = 'jour'`) to rows in `[startBound, endBound]`. Sessions use `sessionsInPeriod`.
+ * If `lastDay` is omitted, the anchor is the maximum of `ref` in `rows`.
+ * @param {Object[]} rows table rows
+ * @param {string} period period identifier
+ * @param {string} [ref='jour'] date field name on each row
+ * @param {string} [lastDay] anchor end day
+ * @returns {Object[]} rows falling within the period
+ */
 export function inPeriod(rows, period, ref = 'jour', lastDay) {
   if (period === 'tout' || !rows.length) return rows;
   const anchor = lastDay !== undefined
@@ -308,8 +357,14 @@ export function inPeriod(rows, period, ref = 'jour', lastDay) {
   });
 }
 
-// Sessions active during the period: from their first day (`jour`) to their last (`jourFin`), they overlap it.
-// Checking `jourFin` alone would drop a session that finished after midnight from the chosen day.
+/**
+ * Filters sessions active during the period: from their first day (`jour`) to their last (`jourFin`), they overlap it.
+ * Checking `jourFin` alone would drop a session that finished after midnight from the chosen day.
+ * @param {Object[]} rows session rows
+ * @param {string} period period identifier
+ * @param {string} [lastDay] anchor end day
+ * @returns {Object[]} sessions overlapping the period
+ */
 export function sessionsInPeriod(rows, period, lastDay) {
   const anchor = lastDay
     ?? rows.reduce((max, r) => (String(r.jourFin ?? '') > max ? String(r.jourFin) : max), '');
@@ -323,9 +378,16 @@ export function sessionsInPeriod(rows, period, lastDay) {
   });
 }
 
-// Weekly tables (`semaines` on `debut`, `plafondsHebdo` on `semaine`): keeps weeks whose range
-// [start, start + 6 d] (7 UTC days) overlaps [startBound, endBound]. Even though a 7 x 24 h window touches
-// 8 Paris calendar days, capping at +6 d prevents a week ending on Jan 1 morning from being pulled into the new year.
+/**
+ * Filters weekly tables (`semaines` on `debut`, `plafondsHebdo` on `semaine`), keeping weeks whose range
+ * `[start, start + 6 d]` (7 UTC days) overlaps `[startBound, endBound]`. Even though a 7 x 24 h window touches
+ * 8 Paris calendar days, capping at +6 d prevents a week ending on Jan 1 morning from being pulled into the new year.
+ * @param {Object[]} rows weekly table rows
+ * @param {string} period period identifier
+ * @param {string} [field='debut'] week-start field name
+ * @param {string} [lastDay] anchor end day
+ * @returns {Object[]} weeks overlapping the period
+ */
 export function weeksInPeriod(rows, period, field = 'debut', lastDay) {
   if (period === 'tout' || !rows.length) return rows;
   const anchor = lastDay !== undefined
@@ -345,7 +407,13 @@ export function weeksInPeriod(rows, period, field = 'debut', lastDay) {
   });
 }
 
-// Monthly table (`mois` = "YYYY-MM"): keeps months overlapping [startBound, endBound].
+/**
+ * Filters the monthly table (`mois` = "YYYY-MM"), keeping months overlapping `[startBound, endBound]`.
+ * @param {Object[]} rows monthly table rows
+ * @param {string} period period identifier
+ * @param {string} [lastDay] anchor end day
+ * @returns {Object[]} months overlapping the period
+ */
 export function monthsInPeriod(rows, period, lastDay) {
   if (period === 'tout' || !rows.length) return rows;
   const anchor = lastDay !== undefined
@@ -366,7 +434,15 @@ export function monthsInPeriod(rows, period, lastDay) {
   });
 }
 
-// Event tables (`pentes` on `fin`, `plafonds5h` on `moment`): filters on their calendar day.
+/**
+ * Filters event tables (`pentes` on `fin`, `plafonds5h` on `moment`) on their calendar day.
+ * @param {Object[]} rows event rows
+ * @param {string} period period identifier
+ * @param {string} field timestamp field name
+ * @param {string} [lastDay] anchor end day
+ * @param {string} [timeZone='Europe/Paris'] calendar time zone
+ * @returns {Object[]} events falling within the period
+ */
 export function momentsInPeriod(rows, period, field, lastDay, timeZone = DEFAULT_TIME_ZONE) {
   if (period === 'tout' || !rows.length) return rows;
   const anchor = lastDay !== undefined
@@ -385,7 +461,12 @@ export function momentsInPeriod(rows, period, field, lastDay, timeZone = DEFAULT
   });
 }
 
-// `choice`: setting to save before updating ("Read Antigravity" toggle).
+/**
+ * Triggers a local data refresh via `POST api/update`.
+ * @param {typeof fetch} [fetchFn=fetch] fetch implementation
+ * @param {Object} [choice={}] setting to save before updating ("Read Antigravity" toggle)
+ * @returns {Promise<{ ok: boolean, status: number, body: Object }>} response status and parsed JSON body
+ */
 export async function runUpdate(fetchFn = fetch, choice = {}) {
   const response = await fetchFn('api/update', {
     method: 'POST',

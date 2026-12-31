@@ -172,7 +172,11 @@ export async function updatePrices({
   return { output, prices, tiers, removed };
 }
 
-// Run directly (not imported by a test)
+/**
+ * Checks whether this module is being executed directly rather than imported.
+ * @param {string} url module `import.meta.url`
+ * @returns {boolean} true if run as the main script
+ */
 function isMainScript(url) {
   if (!process.argv[1]) return false;
   try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(url)); }

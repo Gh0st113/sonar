@@ -47,7 +47,7 @@ const JS_FILES = [
 ];
 const JS_SOURCES = Object.fromEntries(JS_FILES.map(name => [name, readPage(name)]));
 const ALL_JS = Object.values(JS_SOURCES).join('\n');
-const ALL_JS_CODE = ALL_JS.replace(/^\s*\/\/.*$/gm, '');
+const ALL_JS_CODE = ALL_JS.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 const OUTSIDE_LABELS = [
   html,
   ...JS_FILES.filter(n => n !== 'labels.js').map(n => JS_SOURCES[n]),

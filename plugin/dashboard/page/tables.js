@@ -23,19 +23,27 @@ export function syncCsvButton(target, active) {
   }
 }
 
-// Weeks whose detail row is expanded: preserved when the table redraws (unit, sort, width, language)
+/** Week keys whose detail row is expanded, preserved across table redraws (unit, sort, width, language). */
 const openWeeks = new Set();
 const NO_VALUE = '—';
 const DEFAULT_CAP_SORT = { field: 'semaine', dir: -1 };
 
-// Sorting by status sorts by % reached; "not measurable" and "no reading" have none
+/**
+ * Extracts a numeric completion percentage for status sorting (`null` for "not measurable" or "no reading").
+ * @param {object} r weekly cap row or counter part
+ * @returns {number | null} percentage in 0..100, or `null`
+ */
 function statusPct(r) {
   if (labels.isReached(r)) return 100;
   return r.etat === 'depasse' ? null : numberOrNull(r.pct);
 }
 const capUsed = (r, ctx) => numberOrNull(ctx.inTokens() ? r.consommeSortie : r.consomme);
 const capValue = (r, ctx) => numberOrNull(ctx.inTokens() ? r.sortie : r.plafond);
-// Week cut by a reset: highest value shown across its counter rows
+/**
+ * Wraps a counter metric reader to return the highest known value across all counters of a reset-split week.
+ * @param {(r: object, ctx: object) => number | null} read per-counter value extractor
+ * @returns {(r: object, ctx: object) => number | null} week-level max extractor
+ */
 const highest = read => (r, ctx) => {
   const known = countersOf(r).map(c => read(c, ctx)).filter(v => v !== null);
   return known.length ? Math.max(...known) : null;
@@ -45,7 +53,13 @@ const CAP_SORT_VALUES = {
   horsPC: highest(r => numberOrNull(r.horsEstime)),
 };
 
-// Unknown values stay at the bottom in both directions; ties break by newest week first
+/**
+ * Sorts weekly cap rows, keeping unknown values at the bottom in both directions and breaking ties by newest week.
+ * @param {object[]} rows weekly cap rows
+ * @param {{ field: string, dir: number }} sort sort field and direction (`1` ascending, `-1` descending)
+ * @param {object} ctx page context
+ * @returns {object[]} sorted copy of `rows`
+ */
 export function sortCaps(rows, { field, dir }, ctx) {
   const read = CAP_SORT_VALUES[field] ?? CAP_SORT_VALUES.semaine;
   const newest = (a, b) => (a.semaine < b.semaine ? 1 : -1);
@@ -63,8 +77,14 @@ const capRange = (r, write) => (labels.empty(r.fourchetteMin) ? '' : labels.rang
   write(Number(r.fourchetteMin)), labels.empty(r.fourchetteMax) ? null : write(Number(r.fourchetteMax)),
 ));
 
-// What the summary row omits: [name, value, scope], dropping empty fields. On a week cut by a reset,
-// week-level info and per-counter info (a part has `debutPartie`) are kept separate.
+/**
+ * Builds expanded detail entries `[name, value, scope]` omitted from the summary row, dropping empty fields and
+ * separating week-level from per-counter info on reset-split weeks.
+ * @param {object} r weekly row or counter part
+ * @param {object} ctx page context
+ * @param {boolean} multi whether displayed data spans multiple years
+ * @returns {Array<[string, string, string?]>} filtered detail entries
+ */
 function capDetails(r, ctx, multi) {
   const inTokens = ctx.inTokens(), output = numberOrNull(r.sortie), cap = numberOrNull(r.plafond);
   const bound = numberOrNull(inTokens ? r.borneBasseSortie : r.borneBasse);
@@ -99,7 +119,13 @@ function capDetails(r, ctx, multi) {
   return details.filter(([, value, scope]) => value && (!wanted || !scope || scope === wanted));
 }
 
-// Used (bar) and cap (tick), on the same scale across all displayed rows
+/**
+ * Builds an inline usage bar with optional cap tick on the shared scale across displayed rows.
+ * @param {number | null} used amount consumed
+ * @param {number | null} cap weekly cap value
+ * @param {number} max maximum scale value across all rows
+ * @returns {HTMLDivElement} track element containing the bar and optional tick
+ */
 function capBar(used, cap, max) {
   const share = v => `${Math.min(1, v / max) * 100}%`;
   const bar = el('i', 'cc-plafond-conso');
@@ -116,7 +142,14 @@ function capBar(used, cap, max) {
 const cell = (cls, ...children) => el('td', cls, ...children);
 const small = text => el('small', 'cc-plafond-note', text);
 
-// Status, gauge, used, cap and off-PC cells for one counter: a week, or one part of a reset-split week
+/**
+ * Builds the status, gauge, used, cap, and off-PC table cells for one counter (a whole week or one reset part).
+ * @param {object} r weekly row or counter part
+ * @param {object} ctx page context
+ * @param {number} max maximum scale value for the inline gauge
+ * @param {Node[]} [notes] optional sub-labels appended under the status badge
+ * @returns {HTMLTableCellElement[]} table cells
+ */
 function counterCells(r, ctx, max, notes = []) {
   const badge = labels.weeklyBadge(r), used = capUsed(r, ctx), cap = capValue(r, ctx);
   // Known in dollars only: in tokens, apply the same ratio as the cap, which comes from the same reading
@@ -135,8 +168,13 @@ function counterCells(r, ctx, max, notes = []) {
   ];
 }
 
-// Header row of a cut week: its total, without gauge or cap (those exist only per counter). Fable credits
-// appear here because individual counters do not include them.
+/**
+ * Builds header-row cells for a reset-split week (total spend and Fable credits, without gauge or cap since those
+ * exist only per counter).
+ * @param {object} r reset-split weekly row
+ * @param {object} ctx page context
+ * @returns {HTMLTableCellElement[]} table cells
+ */
 function totalCells(r, ctx) {
   const used = capUsed(r, ctx), credits = numberOrNull(ctx.inTokens() ? r.sortieCredits : r.coutCredits);
   return [
@@ -218,7 +256,14 @@ export function drawCapTable(tbody, ctx) {
   }
 }
 
-// Fable window cut by a reset: its total, then one row per counter, matching the weekly table format
+/**
+ * Builds rows for a Fable window split by a reset: total header row followed by one row per counter.
+ * @param {object} r Fable window row with `parties`
+ * @param {object} ctx page context
+ * @param {boolean} multi whether displayed data spans multiple years
+ * @param {(row: object) => Array<[string, string]>} amountsOf cell builder for numeric columns
+ * @returns {HTMLTableRowElement[]} header and part rows
+ */
 function cutWindowRows(r, ctx, multi, amountsOf) {
   const { parties: parts } = r;
   const head = el('tr', 'cc-plafond-groupe',
@@ -286,7 +331,11 @@ function fillFilterSelect(sel, allLabel, values, currentValue, {
   else delete sel.dataset.actif;
 }
 
-// Also called when the table is unreadable: "Hide folders" clears the search text, which could be a folder name
+/**
+ * Synchronizes session search inputs with the current filter; also called when the table is unreadable so "Hide
+ * folders" clears any folder name left in the box.
+ * @param {{ text?: string } | null | undefined} filter current sessions filter
+ */
 export function syncSearch(filter) {
   for (const input of globalThis.document?.querySelectorAll?.('[data-sessions-recherche]') ?? []) {
     const text = filter?.text ?? '';
@@ -294,7 +343,14 @@ export function syncSearch(filter) {
   }
 }
 
-// modelName: human-readable label, while the filter value stays the model code
+/**
+ * Synchronizes the sessions toolbar controls (project/model dropdowns, search box, count, and reset button).
+ * @param {object} res filtered sessions result
+ * @param {object} filter active sessions filter
+ * @param {object} ctx page context
+ * @param {(project: string) => string} folderName display formatter for folder names
+ * @param {(model: string) => string} [modelName] display formatter for model labels (filter value stays the code)
+ */
 export function syncSessionsTools(res, filter, ctx, folderName, modelName = m => m) {
   const doc = globalThis.document;
   if (!doc?.querySelectorAll) return;

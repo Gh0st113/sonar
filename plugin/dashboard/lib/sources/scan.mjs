@@ -3,7 +3,11 @@
 import { readdirSync, statSync, lstatSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-// All .jsonl files under dir, including subdirectories (symlinks ignored: avoids broken links and loops)
+/**
+ * Lists all `.jsonl` files under `dir`, including subdirectories (symlinks ignored to avoid broken links and loops).
+ * @param {string} dir root directory to scan
+ * @returns {string[]} discovered `.jsonl` file paths
+ */
 export function listFiles(dir) {
   const out = [];
   let entries;
@@ -41,7 +45,13 @@ export function sameObject(a, b) {
   return keysA.every(k => Object.hasOwn(b, k) && sameObject(a[k], b[k]));
 }
 
-// Store value under key; return true if the Map changed (otherwise the archive does not need to be rewritten)
+/**
+ * Stores `value` under `key` and reports whether the Map changed (otherwise the archive does not need rewriting).
+ * @param {Map} map target archive Map
+ * @param {string} key entry key
+ * @param {*} value entry value
+ * @returns {boolean} true if the entry was added or changed
+ */
 export function recordEntry(map, key, value) {
   const previous = map.get(key);
   if (previous !== undefined && sameObject(previous, value)) return false;
@@ -49,13 +59,23 @@ export function recordEntry(map, key, value) {
   return true;
 }
 
-// Race guard: a file modified within +/-2 s of now may still be being written, so we do not cache its fingerprint
-// (taille + mtimeMs) and re-read it on the next run.
+/**
+ * Race guard: a file modified within +/-2 s of `now` may still be being written, so its fingerprint
+ * (`taille` + `mtimeMs`) is not cached and the file is re-read on the next run.
+ */
 const HOT_MARGIN_MS = 2000;
 
-// Scan files: [{ f, ... }], skipping those whose taille and mtimeMs have not changed (unless full).
-// index: archive Map, path -> { taille, mtimeMs, lignes, illisibles }, maintained here.
-// readFile(entry) reads one log, records its counters, and returns { lines, unreadable, modified }.
+/**
+ * Scans log files, skipping those whose `taille` and `mtimeMs` have not changed (unless `full` is set), and maintains
+ * the archive `index` Map (`path -> { taille, mtimeMs, lignes, illisibles }`).
+ * @param {Array<{ f: string }>} files log entries to scan
+ * @param {Map} index archive file-metadata index updated in place
+ * @param {(entry: Object) => Promise<{ lines: number, unreadable: number, modified: boolean }>} readFile reads one
+ *   log and records its counters
+ * @param {{ full?: boolean, now?: number }} [options] scan options
+ * @returns {Promise<{ lines: number, unreadable: number, failedFiles: number, modified: boolean,
+ *   rereadFiles: number }>} aggregate scan counters
+ */
 export async function scanFiles(files, index, readFile, { full = false, now = Date.now() } = {}) {
   let lines = 0;
   let unreadable = 0;

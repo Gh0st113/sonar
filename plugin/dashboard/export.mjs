@@ -28,7 +28,12 @@ export function parseExportOptions(argv) {
   return { help };
 }
 
-// Returns the label of the cycle recorded in donnees.json if it differs from the current config, null otherwise.
+/**
+ * Returns the label of the reset cycle recorded in `donnees.json` if it differs from the current config.
+ * @param {Object} data parsed `donnees.json` payload
+ * @param {{ day: string, dayNum: number, hourUTC: string }} cycle configured reset cycle
+ * @returns {string | null} mismatched cycle label, or null if matching or absent
+ */
 export function mismatchedCycle(data, cycle) {
   const r = data?.reset;
   if (!r) return null;
@@ -42,8 +47,13 @@ export function mismatchedCycle(data, cycle) {
   return `${recorded.day} ${recorded.hourUTC} UTC`;
 }
 
-// Returns the time zone recorded in donnees.json if it differs from the current config, null otherwise.
-// An older donnees.json without a timeZone field was aggregated in Europe/Paris.
+/**
+ * Returns the time zone recorded in `donnees.json` if it differs from the current config.
+ * An older file without a `timeZone` field is treated as `Europe/Paris`.
+ * @param {Object} data parsed `donnees.json` payload
+ * @param {string} timeZone configured IANA time zone
+ * @returns {string | null} mismatched time zone, or null if matching
+ */
 export function mismatchedTimeZone(data, timeZone) {
   const raw = data?.timeZone;
   let recorded;
@@ -57,16 +67,32 @@ export function mismatchedTimeZone(data, timeZone) {
   return recorded;
 }
 
-// True if donnees.json was weighted with different promotions than config (absent before #134: none)
+/**
+ * Checks whether `donnees.json` was weighted with different promotions than the current config.
+ * @param {Object} data parsed `donnees.json` payload (absent before #134 means none)
+ * @param {Object[]} promotions configured promotion windows
+ * @returns {boolean} true if promotions differ
+ */
 export const mismatchedPromotions = (data, promotions) =>
   JSON.stringify(data?.promotions ?? []) !== JSON.stringify(promotions);
-// Same for Fable credit periods (absent without the fableCredits key)
+/**
+ * Checks whether `donnees.json` was aggregated with different Fable credit periods than the current config.
+ * @param {Object} data parsed `donnees.json` payload
+ * @param {Object[]} fableCredits configured Fable credit periods
+ * @returns {boolean} true if Fable credit periods differ
+ */
 export const mismatchedFableCredits = (data, fableCredits) =>
   JSON.stringify(data?.creditsFable ?? []) !== JSON.stringify(fableCredits);
 
 const exportError = msg => Object.assign(new Error(msg), { code: 'EEXPORT' });
 
-// Contents of donnees-antigravity.json, or null if the source is disabled
+/**
+ * Reads and validates `donnees-antigravity.json` when the Antigravity source is enabled.
+ * @param {string} dir data directory path
+ * @param {{ enabled: boolean }} antigravity Antigravity source state
+ * @param {string} timeZone configured IANA time zone
+ * @returns {Object | null} parsed Antigravity payload, or null when disabled
+ */
 function readAntigravity(dir, { enabled }, timeZone) {
   if (!enabled) return null;
   const file = join(dir, 'donnees-antigravity.json');

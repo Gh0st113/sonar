@@ -535,8 +535,8 @@ test('page/data.js: static loadBatch (0 retries), mixed X-Conso-Gen (1 retry), D
       const gen = calls === 1 ? '1-100' : '2-200';
       return { ok: true, headers: new Map([['X-Conso-Gen', gen]]), json: async () => ['semaines'] };
     }
-    const cout = calls === 2 ? 10 : 77;
-    return { ok: true, headers: new Map([['X-Conso-Gen', '2-200']]), json: async () => [{ cout }] };
+    const cost = calls === 2 ? 10 : 77;
+    return { ok: true, headers: new Map([['X-Conso-Gen', '2-200']]), json: async () => [{ cout: cost }] };
   });
   assert.equal(calls, 4);
   assert.deepEqual(retryBatch.semaines, { status: 'ok', data: [{ cout: 77 }] });
@@ -733,19 +733,19 @@ test('page/data.js (#98): timeZone configured in reglages on 2026-01-01T03:30Z (
   assert.equal(dataTimeZone({ reglages: [{ timeZone: 'america/new_york' }] }), 'America/New_York');
   assert.equal(dataTimeZone({ reglages: [{ timeZone: 'Mars/Olympus' }] }), 'Europe/Paris');
 
-  const pentes = [{ debut: '2026-01-01T01:00', fin: '2026-01-01T03:30', plafond: 180 }];
-  const rawNy = { reglages: [{ timeZone: 'America/New_York' }], pentes };
-  const rawParis = { reglages: [{ timeZone: 'Europe/Paris' }], pentes };
+  const slopes = [{ debut: '2026-01-01T01:00', fin: '2026-01-01T03:30', plafond: 180 }];
+  const rawNy = { reglages: [{ timeZone: 'America/New_York' }], pentes: slopes };
+  const rawParis = { reglages: [{ timeZone: 'Europe/Paris' }], pentes: slopes };
 
   assert.equal(lastDataDay(rawNy), '2025-12-31');
   assert.deepEqual(dataYears(rawNy), ['2025']);
   assert.equal(lastDataDay(rawParis), '2026-01-01');
   assert.deepEqual(dataYears(rawParis), ['2026']);
 
-  assert.equal(momentsInPeriod(pentes, '2025', 'fin', '2025-12-31', 'America/New_York').length, 1);
-  assert.equal(momentsInPeriod(pentes, '2026', 'fin', '2025-12-31', 'America/New_York').length, 0);
-  assert.equal(momentsInPeriod(pentes, '2025', 'fin', '2026-01-01', 'Europe/Paris').length, 0);
-  assert.equal(momentsInPeriod(pentes, '2026', 'fin', '2026-01-01', 'Europe/Paris').length, 1);
+  assert.equal(momentsInPeriod(slopes, '2025', 'fin', '2025-12-31', 'America/New_York').length, 1);
+  assert.equal(momentsInPeriod(slopes, '2026', 'fin', '2025-12-31', 'America/New_York').length, 0);
+  assert.equal(momentsInPeriod(slopes, '2025', 'fin', '2026-01-01', 'Europe/Paris').length, 0);
+  assert.equal(momentsInPeriod(slopes, '2026', 'fin', '2026-01-01', 'Europe/Paris').length, 1);
 });
 
 test('page/data.js (#104): custom range YYYY-MM-DD..YYYY-MM-DD, validation and filters', () => {

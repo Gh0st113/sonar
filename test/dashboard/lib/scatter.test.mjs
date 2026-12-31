@@ -442,12 +442,12 @@ test('drawSlopes: Y break "//", distinct silence style, and filled dots in front
   withSvgEnv(() => {
     const el = createNode('div');
     el.clientWidth = 400;
-    const pentes = [
+    const slopes = [
       { debut: '2026-11-10T08:00', fin: '2026-11-10T14:00', heures: 6, ecart: 10, plafond: 180, silence: false },
       { debut: '2026-11-11T08:00', fin: '2026-11-12T10:00', heures: 26, ecart: 15, plafond: 175, silence: false },
       { debut: '2026-11-13T08:00', fin: '2026-11-13T15:00', heures: 7, ecart: 12, plafond: 186, silence: true },
     ];
-    drawSlopes(el, createCtx({ tables: { pentes } }));
+    drawSlopes(el, createCtx({ tables: { pentes: slopes } }));
 
     const svg = el.querySelector('svg');
     assert.ok(svg);

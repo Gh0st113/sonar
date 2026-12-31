@@ -22,7 +22,12 @@ import {
   valueText,
 } from './view-utils.js';
 
-// To a tenth of a cent: a reply often costs less than one cent
+/**
+ * Formats a per-reply average, using tenths of a cent in dollars mode since a reply often costs under one cent.
+ * @param {number | null} v average value
+ * @param {object} ctx page context
+ * @returns {string} formatted average
+ */
 const average = (v, ctx) => (ctx.inTokens() ? tokensText(v, ctx) : ifKnown(v, ctx.usdMilli, tr('valeur.inconnue')));
 const isAntigravity = ctx => ctx.source === 'antigravity';
 
@@ -30,7 +35,11 @@ function badge([text, severe]) {
   return el('span', `cc-pastille ${severe ? 'cc-ko' : 'cc-info'} cc-sans-tarif`, text);
 }
 
-// Redrawing replaces the clicked button: restore focus onto its replacement so keyboard navigation continues
+/**
+ * Replaces a container's buttons while restoring focus to the matching replacement so keyboard navigation continues.
+ * @param {Element} node container element
+ * @param {HTMLButtonElement[]} buttons replacement buttons with `dataset.cle`
+ */
 function fillButtons(node, buttons) {
   const key = node.contains(document.activeElement) ? document.activeElement.dataset.cle : undefined;
   node.replaceChildren(...buttons);
@@ -54,7 +63,12 @@ function drawSummary(node, ctx) {
   node.replaceChildren(...chunks.map(([text, bold]) => (bold ? el('b', '', text) : text)));
 }
 
-// Data age: without it, a total frozen yesterday would pass for current
+/**
+ * Renders the displayed data's age so a stale total frozen yesterday does not pass for current.
+ * @param {Element} node target container
+ * @param {object} ctx page context
+ * @param {number} [now] current timestamp in ms
+ */
 export function drawAge(node, ctx, now = Date.now()) {
   const age = computeAge(ctx, now);
   node.hidden = !age;
@@ -74,7 +88,11 @@ export function drawAge(node, ctx, now = Date.now()) {
   node.replaceChildren(dot, text);
 }
 
-// Bottom of the hero tile: today, or the last active day when the data is older
+/**
+ * Builds the footer row of the hero key-figure tile: today's spend, or the last active day when data is older.
+ * @param {object} ctx page context
+ * @returns {HTMLElement[]} zero or one footer element
+ */
 function dayRow(ctx) {
   const now = Date.now(), d = computeDay(ctx, now);
   if (!d) return [];
@@ -83,7 +101,11 @@ function dayRow(ctx) {
   return [el('span', 'cc-vue-jour', text, el('b', '', valueText(d.value, ctx)))];
 }
 
-// Key figures: a single panel, with the first figure enlarged
+/**
+ * Renders the key-figures panel with the primary figure enlarged as the hero tile.
+ * @param {Element} node target container
+ * @param {object} ctx page context
+ */
 function drawKeyFigures(node, ctx) {
   const s = computeKeyFigures(ctx);
   node.classList.remove('dash-skeleton');
@@ -179,14 +201,22 @@ function drawShowAll(node, ctx) {
   node.hidden = !ctx.sessionsFilter.model && !ctx.sessionsFilter.project;
 }
 
-// Reminds the user of the selected model in the cards it filters, away from its tile
+/**
+ * Renders a chip reminding the user which model filter is active inside cards far from the model tiles.
+ * @param {Element} node target container
+ * @param {object} ctx page context
+ */
 function drawReminder(node, ctx) {
   const model = filterModel(ctx);
   node.hidden = !model;
   node.replaceChildren(...(model ? [elementTile(model, 'cc-vue-puce'), ctx.modelName(model)] : []));
 }
 
-// All versions combined: the tiles split them out
+/**
+ * Renders the combined share of all Opus versions (whereas the tiles split them by version).
+ * @param {Element} node target element
+ * @param {object} ctx page context
+ */
 function drawOpusShare(node, ctx) {
   const share = familyShare(ctx, 'Opus');
   node.textContent = share === null ? '' : viewPhrases(ctx).familyShare('Opus', ctx.pctFine(share), ctx.inTokens());
@@ -197,7 +227,12 @@ const dayAndTime = (instant, ctx) => (
   `${ctx.longDay(ctx.parisDay(instant))} ${tr('mot.a')} ${ctx.parisTime(instant)}`
 );
 
-// Pace badge forecast: [phrase, alert]
+/**
+ * Formats the pace-forecast badge text and alert state.
+ * @param {object} r pace metrics from `computePace` / `computeQuota`
+ * @param {object} ctx page context
+ * @returns {[string, boolean]} `[phrase, alert]` tuple
+ */
 function pacePhrase(r, ctx) {
   const p = viewPhrases(ctx).pace;
   if (r.exceeded) return [p.exceeded(onLocalServer()), true];
@@ -217,7 +252,14 @@ function pacePhrase(r, ctx) {
   return [p.cap(ctx.longDay(ctx.parisDay(instant)), ctx.parisTime(instant), p.duration(r.end - around)), true];
 }
 
-// Under the gauge: share of the week elapsed, remaining time, and forecast (skipped on the first day)
+/**
+ * Builds the row beneath a gauge showing elapsed week share, time remaining until reset, and pace forecast (omitted
+ * on the first day).
+ * @param {number} end reset timestamp in ms
+ * @param {object | null} r pace metrics
+ * @param {object} ctx page context
+ * @returns {HTMLDivElement} pace row element
+ */
 function paceRow(end, r, ctx) {
   const p = viewPhrases(ctx).pace;
   const text = el('p', 'cc-muted');
@@ -235,7 +277,13 @@ function paceRow(end, r, ctx) {
   return row;
 }
 
-// Bar made of [className, share 0..1] segments, elapsed-week marker, and total written out
+/**
+ * Builds a horizontal gauge bar from `[className, share]` segments, an optional elapsed-time marker, and total text.
+ * @param {Array<[string, number]>} segments segment class names and 0..1 shares
+ * @param {number | null} elapsed elapsed share in 0..1, or `null` to omit the marker
+ * @param {string} total formatted total displayed beside the bar
+ * @returns {HTMLDivElement} gauge row element
+ */
 function gaugeRow(segments, elapsed, total) {
   const bar = el('div', 'cc-forfait-barre', ...segments.map(([className, share]) => {
     const segment = el('i', className);
@@ -252,7 +300,11 @@ function gaugeRow(segments, elapsed, total) {
   return el('div', 'cc-forfait-ligne', track, el('strong', 'cc-vue-chiffre', total));
 }
 
-// No known week: the card keeps its title because it also carries the cycle details
+/**
+ * Renders the empty/error state of the plan card, keeping its heading because the card also carries cycle details.
+ * @param {Element} node target container
+ * @param {object} ctx page context
+ */
 function drawNoPlan(node, ctx) {
   const { status } = ctx.table('plafondsHebdo');
   if (status === 'loading') { node.replaceChildren(); return; }
@@ -260,8 +312,12 @@ function drawNoPlan(node, ctx) {
   node.replaceChildren(el('h2', '', viewPhrases(ctx).noPlanTitle), el('p', 'cc-muted', reason));
 }
 
-// Current plan week. Two tones: this PC, then what readings spotted off this PC. Their sum matches
-// the /usage percentage; this PC alone would look too low.
+/**
+ * Renders the current plan-week card with a two-tone gauge (this PC plus off-PC usage spotted in readings) whose sum
+ * matches the `/usage` percentage.
+ * @param {Element} node target container
+ * @param {object} ctx page context
+ */
 function drawPlan(node, ctx) {
   const f = computePlan(ctx), p = viewPhrases(ctx);
   node.classList.remove('dash-skeleton');
@@ -291,7 +347,14 @@ function drawPlan(node, ctx) {
   node.replaceChildren(...content);
 }
 
-// Antigravity weekly quota: same card as the plan week, but the % is the official reading as-is
+/**
+ * Builds the Antigravity weekly quota card content, matching the plan-week layout using the official reading as-is.
+ * @param {object} q quota state from `computeQuota`
+ * @param {string} name quota display name
+ * @param {'h2' | 'h3'} headingTag heading element tag
+ * @param {object} ctx page context
+ * @returns {HTMLElement[]} card content elements
+ */
 function quotaContent(q, name, headingTag, ctx) {
   const p = viewPhrases(ctx).quota;
   const day = q.start === null || q.ended ? null : ctx.longDay(ctx.parisDay(new Date(q.start)));
@@ -340,7 +403,8 @@ const dayNames = () => [
   tr('jour.dimanche'),
 ];
 
-const CELL_H = 20, GAP = 7; // height of a slot; gap between two periods of the day
+/** Heat-map slot height and vertical gap between periods of the day, in px. */
+const CELL_H = 20, GAP = 7;
 const slotTop = i => i * CELL_H + Math.floor(i / 3) * GAP;
 
 // Six discrete steps (0 + 5 calibrated levels to clearly separate lows, average load and peaks at every grain)
@@ -379,9 +443,21 @@ function fillHeatScale(node, ctx, max, unitText) {
   );
 }
 
-// Heat map: columns = [{ cells, title }], 12 slots top-to-bottom grouped by period of day.
-// The canvas spans the full panel width (no dead space on the right) while each cell is capped at maxCell
-// with a subtle rail on short periods (e.g. 5 months or 7 d).
+/**
+ * Renders a 12-slot hours heat map grouped by period of day, spanning the full panel width while capping each cell
+ * at `maxCell` (with background rails on sparse grids).
+ * @param {Element} node target container
+ * @param {object} ctx page context
+ * @param {object} opts grid configuration
+ * @param {Array<{ cells: object[], title: string }>} opts.columns column data
+ * @param {boolean} opts.withPeriods whether to render period names and hour ticks on the left
+ * @param {number} opts.minStep minimum column pitch before scrolling, in px
+ * @param {number} opts.maxCell maximum cell width, in px
+ * @param {(innerWidth: number) => Array<{ i: number, text: string, end?: boolean }>} opts.getLabels X-axis labels
+ * @param {boolean} [opts.decimals] whether to format reply counts with one decimal
+ * @param {{ day: number, row: number } | null} [opts.peak] optional peak cell to highlight
+ * @returns {object} rendered scroll container and grid metrics
+ */
 function drawGrid(node, ctx, { columns, withPeriods, minStep, maxCell, getLabels, decimals, peak }) {
   const d3 = globalThis.d3;
   const margins = { t: 0, r: 0, b: 22, l: withPeriods ? 116 : 0 };
@@ -462,8 +538,13 @@ function hoursColumnTitle(c, grain, ctx, multi) {
   return LANGUAGES[ctx.lang].rangePhrase(ctx.shortDay(c.start, multi), ctx.shortDay(c.end, multi));
 }
 
-// Even grid of thin bars (~5.5 px): aggregates long histories (600 d) and subdivides short ones (7 or 20 d)
-// to keep the same tight grain as ~120 days.
+/**
+ * Resamples column totals into evenly spaced ~5.5 px overview bars, aggregating long histories and subdividing
+ * short ones to keep a uniform visual density.
+ * @param {Array<{ cells: object[] }>} columns heat-map columns
+ * @param {number} trackWidth overview track width in px
+ * @returns {number[]} bucket totals
+ */
 function overviewBuckets(columns, trackWidth) {
   const n = columns.length, bucketCount = Math.max(24, Math.floor(trackWidth / 5.5));
   const totals = columns.map(c => c.cells.reduce((sum, x) => sum + (x.v ?? 0), 0));
@@ -611,14 +692,23 @@ function drawHoursGrain(node, ctx) {
   node.textContent = `${base} · ${viewPhrases(ctx).hoursColumnCount(grain, n, ctx.int(n))}`;
 }
 
-// Claude Code counts reasoning inside output; Antigravity would report it separately
+/**
+ * Returns the display label for a token type (Claude Code counts reasoning inside output; Antigravity separates it).
+ * @param {string} code token type code
+ * @param {object} ctx page context
+ * @returns {string} localized token type name
+ */
 const typeName = (code, ctx) => ({
   lectureCache: tr('vue.genre.relu'), entree: tr('vue.genre.entree'), ecritureCache: tr('vue.genre.ecriture'),
   sortie: isAntigravity(ctx) ? tr('vue.sortie') : labels.type('output'), reflexion: tr('vue.genre.reflexion'),
 }[code]);
 
-// Volume share and cost share stacked: cache reads weigh heavily in one and lightly in the other.
-// A type the source does not price only shows its tokens bar.
+/**
+ * Renders token types with stacked volume and cost share bars (cache reads weigh heavily in volume and lightly in
+ * cost); unpriced types show only their token bar.
+ * @param {Element} node target container
+ * @param {object} ctx page context
+ */
 function drawTypes(node, ctx) {
   prepareZone(node);
   const types = computeTypes(ctx);
@@ -648,7 +738,11 @@ function drawTypes(node, ctx) {
   if (unpriced) node.append(el('p', 'cc-muted', viewPhrases(ctx).unpricedTypes(unpriced, ctx.int(unpriced))));
 }
 
-// Buckets above 150k are darker: those are the ones the goal seeks to limit
+/**
+ * Renders sent-context size buckets, emphasizing buckets above 150k which the goal seeks to limit.
+ * @param {Element} node target container
+ * @param {object} ctx page context
+ */
 function drawContext(node, ctx) {
   prepareZone(node);
   const c = computeContext(ctx);
@@ -757,7 +851,13 @@ function drawSessions(tbody, ctx) {
   }));
 }
 
-// Antigravity currently provides neither: a single row as long as that holds
+/**
+ * Formats missing cache-write and reasoning facts for Antigravity, collapsing both into one row while both are null.
+ * @param {number | null} write cache-write tokens
+ * @param {number | null} reasoning reasoning tokens
+ * @param {object} ctx page context
+ * @returns {Array<[string, string]>} label/value pairs
+ */
 function missingFacts(write, reasoning, ctx) {
   if (write === null && reasoning === null) return [[tr('vue.q.absents'), tr('valeur.nonFournie')]];
   return [[tr('vue.genre.ecriture'), tokensText(write, ctx)], [tr('vue.genre.reflexion'), tokensText(reasoning, ctx)]];
@@ -803,7 +903,7 @@ function drawQuality(node, ctx) {
   )));
 }
 
-// Keyed by data-draw slot. Slots exclusive to Claude Code (caps, cache, cycle) live in app.js.
+/** Draw handlers keyed by `data-draw` slot; slots exclusive to Claude Code (caps, cache, cycle) live in `app.js`. */
 export const VIEW_DRAWS = {
   vueResume: drawSummary,
   vueAge: drawAge,
