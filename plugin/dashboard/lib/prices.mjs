@@ -90,9 +90,13 @@ export function loadPrices(files) {
  *   total and per-type costs in USD
  */
 export function computeCosts(call, { prices, tiers }) {
-  const tier = tiers[call.modele];
+  // A model named like an Object.prototype key ("constructor", "toString") must not read the prototype.
+  const tier = Object.hasOwn(tiers, call.modele) ? tiers[call.modele] : undefined;
   const high = tier && call.entree + call.ecritureCache + call.lectureCache > tier.seuil;
-  const [input, output, read] = high ? tier.tarif : prices[call.modele] ?? [0, 0, 0];
+  let price;
+  if (high) price = tier.tarif;
+  else if (Object.hasOwn(prices, call.modele)) price = prices[call.modele];
+  const [input, output, read] = price ?? [0, 0, 0];
   const inputCost = call.entree * input / 1e6;
   const writeCost = (call.ecriture5m * 1.25 + call.ecriture1h * 2) * input / 1e6;
   const readCost = call.lectureCache * read / 1e6;

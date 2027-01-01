@@ -16,6 +16,25 @@ const addCall = (total, call) => {
   for (const k of SUM_FIELDS) total[k] += call[k];
   total.appels++;
 };
+/**
+ * Accumulator keyed by strings coming from the logs (folder, model, session): a null prototype, so a key like
+ * "constructor" or "toString" never reads Object.prototype and corrupts the totals.
+ * @returns {Object} empty keyed map
+ */
+const keyedMap = () => Object.create(null);
+/**
+ * Rebuilds an accumulator tree as plain objects for the returned dataset, so no null prototype escapes
+ * (the JSON round-trip on disk does the same for readers).
+ * @param {*} v value to rebuild
+ * @returns {*} copy of `v` with plain objects and arrays
+ */
+const plainDeep = v => {
+  if (Array.isArray(v)) return v.map(plainDeep);
+  if (v !== null && typeof v === 'object') {
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plainDeep(x)]));
+  }
+  return v;
+};
 /** Context size thresholds for reply buckets: < 50k, 50-100k, 100-150k, 150-250k, > 250k. */
 const CONTEXT_THRESHOLDS = [50e3, 100e3, 150e3, 250e3];
 /** Export codes for context size buckets; display labels are built by `page/labels.js`. */
@@ -309,7 +328,7 @@ export function aggregate({
   const replies = [...calls]
     .map(a => ({ ...a, projet: projectOf(a), ...computeCosts(a, { prices, tiers }) }))
     .sort(compareCalls);
-  const sansTarif = [...new Set(replies.filter(a => !prices[a.modele]).map(a => a.modele))];
+  const sansTarif = [...new Set(replies.filter(a => !Object.hasOwn(prices, a.modele)).map(a => a.modele))];
 
   // Weighted cost (lib/promotions.mjs), written alongside actual cost. Without promotions it equals actual cost:
   // the field is omitted so donnees.json stays unchanged.
@@ -323,9 +342,9 @@ export function aggregate({
   };
 
   const total = empty();
-  const parSemaine = {}, parJour = {}, parModele = {}, bySession = {};
+  const parSemaine = keyedMap(), parJour = keyedMap(), parModele = keyedMap(), bySession = keyedMap();
   // Per calendar day (configured time zone): the page sums over the selected period
-  const jourProjet = {}, jourModeleTotal = {}, jourTailles = {};
+  const jourProjet = keyedMap(), jourModeleTotal = keyedMap(), jourTailles = keyedMap();
   // One row per day, plan week, and model: the reset day belongs to two weeks (#152)
   const details = new Map(), hours = new Map();
   const rowOf = (rows, identity, blank) => {
@@ -338,7 +357,7 @@ export function aggregate({
     const context = a.entree + a.ecritureCache + a.lectureCache;
     addCall(total, a);
     const start = weekStart(a.ts), model = a.modele;
-    const week = (parSemaine[start] ??= { ...empty(), modeles: {}, jetonsModeles: {} });
+    const week = (parSemaine[start] ??= { ...empty(), modeles: keyedMap(), jetonsModeles: keyedMap() });
     addCall(week, a);
     if (onCredits(a)) {
       week.coutCredits = (week.coutCredits ?? 0) + a.cout;
@@ -347,10 +366,11 @@ export function aggregate({
     week.modeles[a.modele] = (week.modeles[a.modele] || 0) + a.cout;
     week.jetonsModeles[a.modele] = (week.jetonsModeles[a.modele] || 0) + totalTokens(a);
     addCall(parJour[day] ??= empty(), a);
-    const folder = ((jourProjet[day] ??= {})[a.projet] ??= { ...empty(), appelsSansTarif: 0 });
+    const folder = ((jourProjet[day] ??= keyedMap())[a.projet] ??= { ...empty(), appelsSansTarif: 0 });
     addCall(folder, a);
-    if (!prices[a.modele]) folder.appelsSansTarif++; // counted at $0: the page needs to report it
-    addCall((jourModeleTotal[day] ??= {})[a.modele] ??= empty(), a);
+    // Counted at $0: the page needs to report it.
+    if (!Object.hasOwn(prices, a.modele)) folder.appelsSansTarif++;
+    addCall((jourModeleTotal[day] ??= keyedMap())[a.modele] ??= empty(), a);
     addCall(parModele[a.modele] ??= empty(), a);
     (jourTailles[day] ??= [0, 0, 0, 0, 0])[bucketOf(context)]++;
     const detail = rowOf(
@@ -360,7 +380,7 @@ export function aggregate({
     detail.tailles[bucketOf(context)]++;
     addCall(rowOf(hours, { jour: day, heure: parisHour(a.ts, timeZone), modele: model }, empty), a);
     const s = (bySession[a.session] ??=
-      { ...empty(), projet: a.projet, debut: a.ts, fin: a.ts, ctxMax: 0, sousAgents: 0, modeles: {} });
+      { ...empty(), projet: a.projet, debut: a.ts, fin: a.ts, ctxMax: 0, sousAgents: 0, modeles: keyedMap() });
     addCall(s, a);
     if (compareDates(a.ts, s.debut) < 0) s.debut = a.ts;
     if (compareDates(a.ts, s.fin) > 0) s.fin = a.ts;
@@ -506,7 +526,9 @@ export function aggregate({
     sansTarif, total, plafonds, projections, compteurHebdo, segmentsHebdo, segmentsFable, resetsDeclares, promotions,
     // Key omitted when absent so donnees.json stays identical
     ...(fableCredits.length ? { creditsFable: fableCredits } : {}),
-    parSemaine, parJour, jourProjet, jourModeleTotal, jourTailles, parModele, sessions,
+    parSemaine: plainDeep(parSemaine), parJour: plainDeep(parJour), jourProjet: plainDeep(jourProjet),
+    jourModeleTotal: plainDeep(jourModeleTotal), jourTailles: plainDeep(jourTailles), parModele: plainDeep(parModele),
+    sessions: plainDeep(sessions),
     details: [...details.values()], heures: [...hours.values()],
     jourReconstructions: computeRebuilds(replies, [...compactions], cache, [...shapes], timeZone),
   };
