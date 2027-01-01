@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -250,19 +251,24 @@ test('clock set back after a measurement: agy is asked again, and the new measur
 test('measureInBackground: one attempt at a time, also when agy fails, and none without the lock', async () => {
   await withTempDir((dir) => {
     let started = 0;
+    let lastChild;
     const start = (bin, args, opts) => {
       started++;
       assert.equal(bin, process.execPath);
       assert.ok(fs.existsSync(args[0]) && args[0].endsWith('refresh-usage.mjs'));
       assert.equal(args[1], `--data-dir=${dir}`);
       assert.deepEqual([opts.detached, opts.windowsHide, opts.stdio], [true, true, 'ignore']);
-      return { unref() {} };
+      lastChild = new EventEmitter();
+      lastChild.unref = () => {};
+      return lastChild;
     };
     const go = (ms, minAge) => { measureInBackground(dir, T0 + ms, minAge, start); return started; };
     fs.writeFileSync(path.join(dir, '.lock'), 'other');
     assert.equal(go(0), 0);
     fs.rmSync(path.join(dir, '.lock'));
     assert.equal(go(0), 1);
+    // A launch failure arrives as an async 'error' event, which try/catch cannot see: the host must not crash.
+    assert.doesNotThrow(() => lastChild.emit('error', Object.assign(new Error('EAGAIN'), { code: 'EAGAIN' })));
     // Nothing was measured (agy failed), yet the attempt counts.
     assert.equal(go(59_000), 1);
     assert.equal(go(14_000, 15_000), 1);
