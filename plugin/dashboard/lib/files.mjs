@@ -14,6 +14,8 @@ export const LOCK_MAX_AGE_MS = 2 * HOUR_MS;
 export const CORRUPT_LOCK_DELAY_MS = 5_000;
 const LOCK_MAX_ATTEMPTS = 5;
 const LOCK_RETRY_MS = 100;
+/** Errors another process holding the file causes briefly on Windows (a reader, Defender): retryable. */
+const isConcurrentAccessError = e => e.code === 'EBUSY' || e.code === 'EPERM' || e.code === 'EACCES';
 
 let tmpCounter = 0;
 
@@ -54,16 +56,42 @@ export function isMainScript(url) {
   catch { return resolve(process.argv[1]) === fileURLToPath(url); }
 }
 
+/** Transient rename failures are retried this many times, `RENAME_RETRY_MS` apart, before giving up. */
+const RENAME_MAX_ATTEMPTS = 4;
+const RENAME_RETRY_MS = 25;
+/** Synchronous pause between rename attempts: Atomics.wait blocks the thread without arming a timer. */
+const pauseSync = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Renames `tmp` over `filePath`, retrying transient concurrent-access errors: on Windows, renaming over a file a
+ * reader (browser, Defender) briefly holds open fails with EPERM/EACCES/EBUSY.
+ * @param {string} tmp temporary file path
+ * @param {string} filePath destination file path
+ * @param {function} [rename=renameSync] rename implementation, injectable for tests
+ */
+function renameWithRetry(tmp, filePath, rename = renameSync) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      rename(tmp, filePath);
+      return;
+    } catch (e) {
+      if (attempt >= RENAME_MAX_ATTEMPTS || !isConcurrentAccessError(e)) throw e;
+      pauseSync(RENAME_RETRY_MS);
+    }
+  }
+}
+
 /**
  * Atomically writes `content` to `filePath` via a unique temp file and rename so readers never see a truncated file.
  * @param {string} filePath destination file path
  * @param {string | Buffer} content file contents to write
+ * @param {function} [rename=renameSync] rename implementation, injectable for tests
  */
-export function writeAtomic(filePath, content) {
+export function writeAtomic(filePath, content, rename = renameSync) {
   const tmp = `${filePath}.${process.pid}.${tmpCounter++}.tmp`;
   try {
     writeFileSync(tmp, content);
-    renameSync(tmp, filePath);
+    renameWithRetry(tmp, filePath, rename);
   } catch (e) {
     try {
       unlinkSync(tmp);
@@ -101,8 +129,6 @@ function lockBusyError(dir, state) {
   err.code = 'LOCK_BUSY';
   return err;
 }
-
-const isConcurrentAccessError = e => e.code === 'EBUSY' || e.code === 'EPERM' || e.code === 'EACCES';
 
 /**
  * Checks whether `.agreger.lock` is still present or pending deletion (`DELETE_PENDING`) in `dir`. Returns `false` if
