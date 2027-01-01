@@ -278,6 +278,29 @@ test('update --sonar: each app keeps the other\'s paths, and --auto picks up bot
   }
 });
 
+test('update --sonar --auto: a passed --quota-log is used and keeps the tracker current', () => {
+  const m = sonarHome();
+  try {
+    const oldQuotas = join(m.base, 'old-quotas.jsonl'), quotas = join(m.base, 'quotas.jsonl');
+    writeFileSync(quotas, `${JSON.stringify({
+      ts: '2026-11-15T10:00:00.000Z', seven_day: { pct: 20, resets_at: '2026-11-22T10:00:00Z' },
+    })}\n`);
+    // Opened once with an old path, then the setting changed: the background refresh must follow the new one.
+    assert.equal(m.update(['--quota-log', oldQuotas]).status, 0);
+    assert.equal(m.readTracker().claude.quotaLog, oldQuotas);
+    m.patchTracker({ lastRunAt: 0 });
+    const auto = m.update(['--auto', '--quota-log', quotas]);
+    assert.equal(auto.status, 0, auto.stderr);
+    assert.match(auto.stdout, /1 sonar readings/);
+    assert.equal(m.readTracker().claude.quotaLog, quotas);
+    // A later run without the option (the other app, an older plugin) replays the new path, not the stale one.
+    m.patchTracker({ lastRunAt: 0 });
+    assert.match(m.update(['--auto']).stdout, /1 sonar readings/);
+  } finally {
+    rmSync(m.base, { recursive: true, force: true });
+  }
+});
+
 test('update --sonar: --claude-dir and claude.configDir isolate ~/.claude across all modes', () => {
   const m = sonarHome();
   try {

@@ -18,6 +18,8 @@ All notable changes to `conso-tokens` are listed here. The format follows
 - The sonar quota log keeps its history past rotation: the rotated `quota-log.<timestamp>.jsonl` archives beside the
   active file are read too (oldest first), so weekly cap projections and slopes no longer disappear when the log
   reaches 3 MiB.
+- A background refresh (`update --sonar --auto`) that carries `--quota-log` records it in `sonar-refresh.json`, so a
+  later run without the option (the other app, an older plugin) replays the current path instead of a stale one.
 
 ## [0.16.0] - 2026-12-30
 

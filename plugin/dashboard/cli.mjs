@@ -175,6 +175,9 @@ async function prepareSonar(auto, options, { logDirs, quotaLog }, claudeDirOpt) 
       if (resolvedClaudeDir !== null && tracker.claude.configDir === undefined) {
         tracker.claude.configDir = resolvedClaudeDir;
       }
+      // A background refresh that carries --quota-log keeps the tracker current: a later run without it (the
+      // other app, an older plugin) replays this path instead of a stale one.
+      if (quotaLog !== null) tracker.claude.quotaLog = resolve(quotaLog);
     } else {
       tracker.openedAt = now;
       if (isAntigravity) {
