@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
 
+# Job and matrix names below are required status checks in the protect-main ruleset: update both together.
 jobs:
   node:
     strategy:
