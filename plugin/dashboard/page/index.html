@@ -316,7 +316,6 @@
           <div class="cc-titre">
             <div class="cc-vue-titre-rappel"><h2 data-draw="vueTitreTendances"></h2><span
               class="cc-vue-rappel" data-draw="vueRappel" hidden></span></div>
-            <div class="cc-legend cc-vue-legende" data-draw="vueLegende"></div>
             <span class="cc-ctrl">
               <span class="cc-seg" role="group" data-t-aria="grain.aria" aria-label="Découpage temporel"><button
                 type="button" data-grain="jours"
@@ -331,7 +330,8 @@
             </span>
           </div>
           <p class="cc-muted" data-draw="vueSousTitreTendances"></p>
-          <div class="cc-legend" id="legJours" data-pour="claude">
+          <div class="cc-legend" data-draw="vueLegende" hidden></div>
+          <div class="cc-legend" id="legJours" data-pour="claude" hidden>
             <span class="cc-reset-cycle" hidden><i class="cc-rule"></i><span><span lang="fr">remise à zéro du
               forfait (</span><span lang="en">plan reset (</span><span data-draw="cycleJour">—</span> <span
               data-draw="heureReset">—</span>)</span></span>
