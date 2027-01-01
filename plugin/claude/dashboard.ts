@@ -291,6 +291,13 @@ export async function refreshDashboard($: EngineInterface, answered = false): Pr
   const args = [cliPath, 'update', '--sonar', '--auto']
   const claudeDir = (await orUndefined(() => $.env.get('CLAUDE_CONFIG_DIR')))?.trim().replace(/[\\/]+$/, '')
   if (claudeDir) args.push('--claude-dir', claudeDir)
+  // Same forwarding as a manual open: a quotaLogPath set or changed since the last open must reach the
+  // background refresh too, not wait for the next click.
+  const rawLog = (cfg.log ?? cfg.logPath).trim()
+  if (rawLog) {
+    const logPath = resolveLogPath(rawLog, needsHome(rawLog) ? home : undefined)
+    if (logPath) args.push('--quota-log', logPath)
+  }
   const res = await orUndefined(() => $.process.run([autoNode!, ...args], { timeoutMs: UPDATE_TIMEOUT_MS }))
   if (res?.exitCode !== AUTO_LATER) return
   const running = currentRun()
