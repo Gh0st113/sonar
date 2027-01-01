@@ -11,6 +11,9 @@ All notable changes to `conso-tokens` are listed here. The format follows
 - Trends card, both views: moved the model legend below the subtitle, right above the chart (matching the other chart
   cards), so switching between `Days`, `Weeks`, and `Months` when many models are active no longer wraps and shifts the
   controls across the card, and hid empty legend rows (Gh0st113/sonar#139).
+- The sonar quota log keeps its history past rotation: the rotated `quota-log.<timestamp>.jsonl` archives beside the
+  active file are read too (oldest first), so weekly cap projections and slopes no longer disappear when the log
+  reaches 3 MiB.
 
 ## [0.16.0] - 2026-12-30
 

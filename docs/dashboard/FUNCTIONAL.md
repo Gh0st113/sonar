@@ -346,6 +346,16 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
   `test/dashboard/fingerprints.test.mjs` (snapshot includes a manual reading).
 - **Code**: `plugin/dashboard/lib/reading.mjs`, `plugin/dashboard/lib/aggregates.mjs`.
 
+### Sonar quota log
+- **Need**: Feed official `%` readings from the sonar plugin's log when it is installed.
+- **Rule**: `--quota-log <file>` (default `~/.claude/sonar/quota-log.jsonl`) reads one JSON line per `%` or reset-time
+  change; lines from another source are skipped. Past 3 MiB the Claude mod moves the log to
+  `quota-log.<timestamp>.jsonl` beside it and starts over: the rotated archives are read too, oldest first, so a
+  rotation never erases past weeks of cap projections.
+- **How to check**: `test/dashboard/lib/reading.test.mjs` (archives read oldest first, look-alike files ignored,
+  active file missing).
+- **Code**: `plugin/dashboard/lib/reading.mjs` (`readSonar`).
+
 ## Ways to open it
 
 ### Sonar button or `/sonar dashboard`
