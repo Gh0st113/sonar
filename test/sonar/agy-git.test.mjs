@@ -32,6 +32,20 @@ test('getGitRepoInfo: outside a git repository the miss is cached, so git is not
   });
 });
 
+test('getGitRepoInfo: a save drops disk records that are no longer fresh', async () => {
+  await withTempDir(async (dir) => {
+    const a = path.join(dir, 'a'), b = path.join(dir, 'b');
+    for (const repo of [a, b]) {
+      fs.mkdirSync(repo);
+      assert.equal(spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: repo }).status, 0);
+    }
+    const opts = (now) => ({ useDiskCache: true, dataDir: dir, now });
+    await getGitRepoInfo(a, opts(T0));
+    await getGitRepoInfo(b, opts(T0 + 10_000)); // a's record is now older than the 5 s window
+    assert.deepEqual(Object.keys(loadState(dir, 'git-cache.json')), [path.resolve(b)]);
+  });
+});
+
 test('getGitRepoInfo: a cache dated in the future (clock set back since) is not used', async () => {
   await withTempDir(async (dir) => {
     const git = (...args) => assert.equal(spawnSync('git', args, { cwd: dir }).status, 0);
