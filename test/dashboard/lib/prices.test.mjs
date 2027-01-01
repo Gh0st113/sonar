@@ -74,6 +74,22 @@ test('Opus 5.6 and Sonnet 5.6 (#131): in tarifs.json and BUILTIN_PRICES, inherit
   }
 });
 
+test('computeCosts: a model named like an Object.prototype key costs $0 instead of crashing', () => {
+  const pricing = {
+    prices: { 'Opus 5.5': [4, 20, 0.2] },
+    tiers: { 'Haiku 5.5': { seuil: 100000, tarif: [0.5, 2.5, 0.05] } },
+  };
+  const call = modele => ({
+    modele, entree: 1e6, ecritureCache: 0, ecriture5m: 0, ecriture1h: 0, lectureCache: 0, sortie: 1e6,
+  });
+  for (const modele of ['constructor', 'toString', 'valueOf', 'hasOwnProperty']) {
+    const cost = computeCosts(call(modele), pricing);
+    assert.deepEqual([cost.cout, cost.coutEntree, cost.coutSortie], [0, 0, 0], modele);
+  }
+  // A real model still prices normally: 4 (input) + 20 (output) = $24.
+  assert.equal(computeCosts(call('Opus 5.5'), pricing).cout, 24);
+});
+
 test('isValidPrice and isValidTier: validate shape and numeric bounds', () => {
   assert.equal(isValidPrice([0, 0, 0]), true);
   assert.equal(isValidPrice([0.1, 0.5, 0.01]), true);
