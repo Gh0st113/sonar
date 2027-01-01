@@ -430,6 +430,21 @@ test('Claude Desktop record of another session: nothing', FR, async ($, on) => {
   expect(await footer($, 'desktop')).toBe('1,23 $')
 })
 
+test('Claude Desktop record: a first claude_* folder holding another session\'s record does not hide the next one', FR, async ($, on) => {
+  mockEngine(on, { git: 'no-repo' })
+  mock.env(on, APP_ENV)
+  // Two claude_* folders (channel switch, reinstall): the first one's record is for another session.
+  const stale = 'C:/Users/moi/AppData/Local/Claude-Data/claude_x0/claude-code-sessions/compte-1/org-1/local_abc.json'
+  projects(on, {
+    [`${PROJECTS}/C--autre/x.jsonl`]: '',
+    [stale]: record('autre-session', T0 - 10 * 60_000),
+    [RECORD_PATH]: record(SESSION, T0 - 10 * 60_000),
+  })
+  await startSession($)
+  await waitFor()
+  expect(await footer($, 'desktop')).toBe('❔ 1,23 $')
+})
+
 test('/sonar bandeau: quotas as gauges on desktop, one line on terminal, the footer keeps the rest; masquer then afficher, bandeau off', FR, async ($, on) => {
   mockEngine(on)
   await startSession($)

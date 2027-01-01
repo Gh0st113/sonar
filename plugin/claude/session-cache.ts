@@ -121,7 +121,12 @@ async function readRecord($: EngineInterface, id: string) {
     if (d.kind !== 'dir' || !d.name.startsWith('claude_')) continue
     const record = `${data}/${d.name}/claude-code-sessions/${parts.join('/')}.json`
     const s = await $.fs.stat(record).catch(() => undefined)
-    if (s?.kind === 'file' && s.size <= MAX_SESSION_SIZE) return recordResponse(String(await $.fs.read(record)), id, await $.clock.now())
+    if (s?.kind === 'file' && s.size <= MAX_SESSION_SIZE) {
+      // A record that does not match this session (stale folder, another account) must not hide the next
+      // claude_* folder: keep looking instead of returning undefined.
+      const r = recordResponse(String(await $.fs.read(record)), id, await $.clock.now())
+      if (r) return r
+    }
   }
   return undefined
 }
