@@ -86,7 +86,7 @@ export const TOOLS = [
         clock: { type: 'string', enum: ['auto', '24h', '12h'] },
         banner: { type: 'boolean' },
         hidden: { type: 'boolean' },
-        ttlForced: { type: ['string', 'null'], enum: ['auto', '5m', '1h'] },
+        ttlForced: { type: ['string', 'null'], enum: ['auto', '5m', '1h', null] },
         segments: { type: 'string' },
         otherPools: { type: 'boolean' },
         quotaHistory: { type: 'boolean' },
