@@ -154,6 +154,11 @@ test('lock: while another process holds it nothing is written, and a lock left b
     // Released after an error, and nested calls do not wait for themselves.
     assert.throws(() => withLock(dir, () => { throw new Error('x'); }), /x/);
     assert.equal(withLock(dir, () => withLock(dir, () => 'inner')), 'inner');
+    // A nested call on a DIFFERENT directory must take its own lock, not run unprotected.
+    await withTempDir(async (other) => {
+      assert.equal(withLock(dir, () => withLock(other, () => fs.existsSync(path.join(other, '.lock')))), true);
+      assert.equal(fs.existsSync(path.join(other, '.lock')), false);
+    });
     assert.equal(persistQuotaReadings(groups, T0, { quotaLog: true }, dir, dir).written, true);
   });
 });
