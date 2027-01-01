@@ -62,6 +62,26 @@ test('folders: unpriced replies counted per day and folder, including subagents'
   );
 });
 
+test('prototype keys: a folder, model or session named like an Object.prototype key cannot corrupt totals', () => {
+  const r = compute([
+    makeCall('2026-11-16T12:00:00Z', { projet: 'constructor', modele: 'toString', session: 'valueOf', sortie: 50000 }),
+    makeCall('2026-11-16T12:01:00Z', { projet: 'constructor', modele: 'toString', session: 'valueOf', sortie: 50000 }),
+    makeCall('2026-11-16T12:02:00Z', ONE_DOLLAR),
+  ]);
+  // The folder and the model are counted under their own keys, and the unpriced model is reported at $0.
+  assert.equal(r.jourProjet['2026-11-16']['constructor'].appels, 2);
+  assert.equal(r.parModele['toString'].appels, 2);
+  assert.equal(r.parSemaine['2026-11-15'].modeles['toString'], 0);
+  assert.equal(r.parSemaine['2026-11-15'].jetonsModeles['toString'], 100000);
+  assert.deepEqual(r.sansTarif, ['toString']);
+  assert.equal(r.sessions.length, 2);
+  assert.deepEqual(r.sessions.find(s => s.id === 'valueOf').modeles, { toString: 2 });
+  // Only the priced Opus reply costs money, and Object.prototype is untouched.
+  assert.equal(r.total.appels, 3);
+  near(r.total.cout, 1);
+  assert.equal({}.cout, undefined);
+});
+
 test('plan week in UTC, calendar day in Paris', () => {
   const r = compute([
     makeCall('2026-11-15T09:59:00Z', ONE_DOLLAR), // Sunday before 10:00 UTC: previous week

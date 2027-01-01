@@ -11,6 +11,8 @@ All notable changes to `conso-tokens` are listed here. The format follows
 - Trends card, both views: moved the model legend below the subtitle, right above the chart (matching the other chart
   cards), so switching between `Days`, `Weeks`, and `Months` when many models are active no longer wraps and shifts the
   controls across the card, and hid empty legend rows (Gh0st113/sonar#139).
+- A folder, model or session named like an `Object.prototype` key (`constructor`, `toString`…) no longer corrupts the
+  totals or crashes the aggregation: accumulators use null-prototype maps and price lookups check own keys.
 
 ## [0.16.0] - 2026-12-30
 
