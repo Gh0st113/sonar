@@ -85,7 +85,11 @@ export function appendSessionIndex(entry, dataDir, now = Date.now()) {
     const lines = text.split(/\r?\n/);
     // Same line, same time: an interrupted takeover starting again.
     if (lines.includes(JSON.stringify(line))) return false;
+    // Cheap pre-filter: a line that does not name this conversation cannot match it, and parsing every line
+    // of a growing index for each new conversation is the expensive part of the scan.
+    const idKey = JSON.stringify(line.conversationId);
     for (let i = lines.length - 1; i >= 0; i--) {
+      if (!lines[i].includes(idKey)) continue;
       let o;
       try {
         o = JSON.parse(lines[i]);
