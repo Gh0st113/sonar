@@ -4,7 +4,7 @@ Short map for coding agents (Claude Code, Codex, Gemini, others). User docs: `RE
 full behaviour, data sources and edge cases: `docs/details.md` / `docs/details.fr.md`;
 maintainer and release guide: `docs/maintaining.md` / `docs/maintaining.fr.md`.
 
-- **What it is**: two plugins, a Claude Desktop mod (Code tab) and an Antigravity plugin (Desktop and `agy` CLI), that show usage limits,
+- **What it is**: two plugins, a Claude plugin (Claude Desktop Code tab and Claude Code CLI) and an Antigravity plugin (Desktop and `agy` CLI), that show usage limits,
   cache state, session cost and git branch. During normal sessions they only read figures the host already has: no model call. The Antigravity
   plugin adds a short fixed text (tool sheet, skill header) to each request: keep it short, a test checks its length.
   `plugin/dashboard/` bundles the `conso-tokens` dashboard (own `package.json` for standalone npm releases and `AGENTS.md`; tests live in `test/dashboard/` and screenshots/architecture docs in `docs/dashboard/`, outside `plugin/`): `export.mjs` emits both `export/*.json` (for `conso-tokens serve`) and a single self-contained `dashboard.html` opened directly by `/sonar dashboard`

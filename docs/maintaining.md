@@ -106,6 +106,8 @@ rm -rf "$DEMO_HOME"
 | [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push to `main` touching the dashboard, its tests, the sonar files they depend on, `.gitattributes`, `.gitignore` or its workflows | Generates demo data in temp, runs `npm --prefix plugin/dashboard test` on Ubuntu + Windows (Node 22 / 24 / 26), checks git working tree stays clean |
 | [.github/workflows/publish-dashboard.yml](../.github/workflows/publish-dashboard.yml) | Push of tag `conso-tokens-v*` | Verifies tag matches `plugin/dashboard/package.json`, runs dashboard tests on demo data, publishes `conso-tokens` to npm via trusted publishing |
 
+The GitHub ruleset `protect-main` requires the four `tests.yml` status checks before merging; `dashboard.yml` is path-filtered so it is not listed in the ruleset, but must also be green whenever a PR triggers it.
+
 ## Branching and releasing
 
 One branch and one pull request per change; never force-push `main` or move a published tag.

@@ -1,12 +1,12 @@
 {
   "name": "sonar",
   "version": "0.19.1",
-  "description": "A quiet status line for the Claude Desktop Code tab: prompt cache and cost, branch, usage pace with gauges on demand; no tokens used",
+  "description": "Usage limits, prompt cache state, session cost, git branch, and local usage dashboard for Claude Desktop and Claude Code; no tokens used",
   "author": { "name": "Gh0st113" },
   "license": "MIT",
   "homepage": "https://github.com/Gh0st113/sonar",
   "repository": "https://github.com/Gh0st113/sonar",
-  "keywords": ["usage-limits", "quota", "prompt-cache", "cost", "git", "status-line"],
+  "keywords": ["usage-limits", "quota", "prompt-cache", "cost", "git", "status-line", "dashboard"],
   "hooks": "./claude/hooks.json",
   "types": "./claude/types.d.ts",
   "userConfig": {
