@@ -347,6 +347,11 @@ export function measureInBackground(dataDir, now, minAgeMs = USAGE_CACHE_MS, sta
     });
     if (!due) return;
     const script = fileURLToPath(new URL('../bin/refresh-usage.mjs', import.meta.url));
-    start(process.execPath, [script, `--data-dir=${dataDir}`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    const child = start(process.execPath, [script, `--data-dir=${dataDir}`], {
+      detached: true, stdio: 'ignore', windowsHide: true,
+    });
+    // A launch failure (EAGAIN, EMFILE…) arrives as an async 'error' event that try/catch cannot see: fail open.
+    child.on('error', () => {});
+    child.unref();
   } catch { /* never fail the host */ }
 }
