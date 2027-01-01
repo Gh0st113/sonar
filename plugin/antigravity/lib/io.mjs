@@ -57,7 +57,9 @@ export function setLockWait(ms) {
  * @returns {*} fn's result, undefined when the lock stays taken
  */
 export function withLock(dir, fn, waitMs) {
-  if (lockedDir !== undefined) return fn();
+  const resolved = path.resolve(dir);
+  // Re-enter only for the same directory: a nested call on another one must take that directory's lock.
+  if (lockedDir === resolved) return fn();
   const file = path.join(dir, '.lock');
   const token = `${process.pid} ${Math.random()}`;
   ensureDir(dir);
@@ -78,7 +80,7 @@ export function withLock(dir, fn, waitMs) {
       pause(5 + Math.random() * 15);
     }
   }
-  lockedDir = dir;
+  lockedDir = resolved;
   try {
     return fn();
   } finally {
