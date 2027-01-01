@@ -20,6 +20,34 @@ const memGitCache = new Map();
 const isFresh = (record, now) => record?.at <= now && now - record.at < GIT_CACHE_MS;
 
 /**
+ * Remembers a record in memory, dropping entries that are no longer fresh so the map does not keep every
+ * folder ever visited. The sweep runs on a miss, not on a read: on a git failure an older record remains
+ * the fallback (the caller captured it before any sweep).
+ * @param {string} key resolved workspace path
+ * @param {{ at: number, value: * }} record cache record
+ * @param {number} now current time, in ms
+ */
+function memSet(key, record, now) {
+  for (const [k, v] of memGitCache) if (!isFresh(v, now)) memGitCache.delete(k);
+  memGitCache.set(key, record);
+}
+
+/**
+ * Saves a record to the disk cache, dropping entries that are no longer fresh: the file must not grow with
+ * every folder ever visited, and each save would rewrite them all.
+ * @param {string} key resolved workspace path
+ * @param {{ at: number, value: * }} record cache record
+ * @param {number} now current time, in ms
+ * @param {string} dataDir sonar data directory
+ */
+function diskSet(key, record, now, dataDir) {
+  saveState((s) => {
+    const fresh = Object.fromEntries(Object.entries(s).filter(([, v]) => isFresh(v, now)));
+    return { ...fresh, [key]: record };
+  }, dataDir, GIT_FILE);
+}
+
+/**
  * Git status of a workspace (name, branch, detached, changed, root), from the memory cache, the disk cache
  * or three git calls; failures outside a repo are cached too.
  * @param {string | undefined} cwd working directory to inspect
@@ -62,17 +90,15 @@ export async function getGitRepoInfo(cwd, { useDiskCache = false, dataDir = getD
       root,
     };
     const record = { at: now, value };
-    memGitCache.set(key, record);
-    if (useDiskCache) {
-      saveState((s) => ({ ...s, [key]: record }), dataDir, GIT_FILE);
-    }
+    memSet(key, record, now);
+    if (useDiskCache) diskSet(key, record, now, dataDir);
     return value;
   } catch (err) {
     // Exit code 128: not a git repository. Remember it too, or every CLI prompt outside a repo spawns git again.
     if (err?.code === 128) {
       const record = { at: now, value: undefined };
-      memGitCache.set(key, record);
-      if (useDiskCache) saveState((s) => ({ ...s, [key]: record }), dataDir, GIT_FILE);
+      memSet(key, record, now);
+      if (useDiskCache) diskSet(key, record, now, dataDir);
       return undefined;
     }
     return mem && mem.at <= now ? mem.value : undefined;
