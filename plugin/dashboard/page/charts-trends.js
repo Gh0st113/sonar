@@ -20,8 +20,16 @@ export function drawTrendsSubtitle(node, ctx) {
   node.textContent = viewPhrases(ctx).trendsSubtitle(ctx.grain, hasPlan(ctx), ctx.timeZone());
 }
 
+/**
+ * Renders the model colour swatches for the trends chart and hides the container when no model is present.
+ * @param {HTMLElement} node legend container element
+ * @param {object} ctx page context
+ */
 export function drawTrendsLegend(node, ctx) {
-  node.replaceChildren(...modelLegend(computeTrends(ctx).models).map(({ color, name }) => {
+  const models = modelLegend(computeTrends(ctx).models);
+  // An empty flex container would still add a grid gap between the subtitle and the chart
+  node.hidden = !models.length;
+  node.replaceChildren(...models.map(({ color, name }) => {
     const swatch = el('i');
     swatch.style.background = color;
     return el('span', '', swatch, name);
@@ -104,7 +112,8 @@ function columnResets(ctx, grain, columns) {
 }
 
 /**
- * Shows each reset legend entry only when at least one line or marker of that type is drawn.
+ * Shows each reset legend entry only when at least one line or marker of that type is drawn, and hides `#legJours`
+ * when none applies.
  * @param {{ resets: Map<string, Date>, declared: object[] }} data reset lines and markers for the chart
  * @param {'jours' | 'semaines' | 'mois'} grain active time grain
  */
@@ -112,11 +121,16 @@ function syncResetLegends({ resets, declared }, grain) {
   const show = (cls, visible) => {
     globalThis.document?.querySelectorAll(`#legJours .${cls}`).forEach(node => { node.hidden = !visible; });
   };
-  show('cc-reset-cycle', resets.size > 0);
+  const cycle = resets.size > 0, week = grain === 'semaines' && declared.length > 0;
+  let day = false;
+  show('cc-reset-cycle', cycle);
   for (const style of RESET_STYLES) {
-    show(style.legend, grain === 'jours' && declared.some(r => r.style === style));
+    const visible = grain === 'jours' && declared.some(r => r.style === style);
+    show(style.legend, visible);
+    day ||= visible;
   }
-  show('cc-reset-semaine', grain === 'semaines' && declared.length > 0);
+  show('cc-reset-semaine', week);
+  globalThis.document?.querySelectorAll('#legJours').forEach(node => { node.hidden = !(cycle || day || week); });
 }
 
 export function isInProgress(key, grain, ctx, now = Date.now()) {

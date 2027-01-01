@@ -4,12 +4,13 @@
 // Run: node --test
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { claudeView } from '../../plugin/dashboard/page/claude.js';
 import { ctx as pageCtx, state } from '../../plugin/dashboard/page/context.js';
 import { LANGUAGES } from '../../plugin/dashboard/page/glossary.js';
 import { lastDataDay, firstDataDay } from '../../plugin/dashboard/page/data.js';
 import { drawCap } from '../../plugin/dashboard/page/charts-caps.js';
-import { drawTrends } from '../../plugin/dashboard/page/charts-trends.js';
+import { drawTrends, drawTrendsLegend } from '../../plugin/dashboard/page/charts-trends.js';
 import { labels } from '../../plugin/dashboard/page/labels.js';
 import { Node, loadD3, createDocument, belowDate } from './test-dom.mjs';
 
@@ -24,8 +25,10 @@ before(() => {
   };
   globalThis.requestAnimationFrame = () => {}; // scrolling of long periods: nothing to check here
   legend = new Node('div');
-  globalThis.document = createDocument(s => (
-    s.startsWith('#legJours ') ? legend.querySelectorAll(s.slice(10)) : []));
+  globalThis.document = createDocument(s => {
+    if (s === '#legJours') return [legend];
+    return s.startsWith('#legJours ') ? legend.querySelectorAll(s.slice(10)) : [];
+  });
   globalThis.d3 = loadD3();
 });
 after(() => Object.assign(globalThis, beforeState));
@@ -276,4 +279,49 @@ test('weekly cap: ↺ below the date only for weeks with a reset', () => {
   const circle = nodes.find(n => n.tagName === 'circle');
   assert.equal(marks[0].getAttribute('x'), circle.getAttribute('cx'));
   belowDate(nodes, marks);
+});
+
+test('trends: model legend sits below subtitle (outside .cc-titre) and empty legend rows are hidden (#139)', () => {
+  const html = readFileSync(new URL('../../plugin/dashboard/page/index.html', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../../plugin/dashboard/page/theme.css', import.meta.url), 'utf8');
+  const start = html.indexOf('<section class="cc-card" id="tendances">');
+  const card = html.slice(start, html.indexOf('</section>', start));
+  const header = card.slice(card.indexOf('<div class="cc-titre">'), card.indexOf('<p class="cc-muted"'));
+  assert.doesNotMatch(header, /vueLegende/, 'a legend inside .cc-titre pushes .cc-ctrl down when the title grows');
+  assert.ok(header.includes('data-draw="vueTitreTendances"') && header.includes('class="cc-ctrl"'));
+  const iSubtitle = card.indexOf('data-draw="vueSousTitreTendances"');
+  const iLegend = card.indexOf('data-draw="vueLegende"');
+  const iResets = card.indexOf('id="legJours"');
+  const iChart = card.indexOf('data-draw="vueTendances"');
+  assert.ok(iSubtitle < iLegend && iLegend < iResets && iResets < iChart);
+  assert.doesNotMatch(html, /cc-vue-legende/);
+  assert.doesNotMatch(css, /cc-vue-legende/);
+
+  draw('jours');
+  assert.equal(legend.hidden, false);
+  draw('mois');
+  assert.equal(legend.hidden, true);
+  draw('semaines', { resets: [] });
+  assert.equal(legend.hidden, true);
+  draw('jours', { source: 'antigravity' });
+  assert.equal(legend.hidden, true);
+
+  const tables = claudeView({
+    details: ok([detail('2026-11-16', '2026-11-15')]),
+    jours: ok([]), sessions: ok([]), resets: ok([]),
+    semaines: ok([{ debut: '2026-11-15', manque: '' }]),
+    mois: ok([{ mois: '2026-11', manque: '' }]),
+  });
+  const ctxFor = model => Object.create(pageCtx, Object.getOwnPropertyDescriptors({
+    source: 'claude', grain: 'semaines', period: 'tout', sessionsFilter: { model },
+    firstDay: () => firstDataDay(tables), lastDay: () => lastDataDay(tables),
+    table: name => tables[name] ?? { status: 'error', data: [] },
+  }));
+  const modelsNode = new Node('div');
+  drawTrendsLegend(modelsNode, ctxFor(''));
+  assert.equal(modelsNode.hidden, false);
+  assert.equal(modelsNode.children.length, 1);
+  drawTrendsLegend(modelsNode, ctxFor('Haiku 5.5'));
+  assert.equal(modelsNode.hidden, true);
+  assert.equal(modelsNode.children.length, 0);
 });

@@ -1288,7 +1288,6 @@ html, body {
 
 .cc-vue-case sup { position: absolute; top: 4px; left: 5px; font-size: 0.68rem; line-height: 1; letter-spacing: 0; }
 .cc-vue-puce sup { display: none; }
-.cc-vue-legende { margin: 0 8px 0 auto; }
 
 /* Plan week: this PC, then what was used elsewhere */
 .cc-forfait-corps, .cc-forfait-tete { display: grid; gap: 8px; }
