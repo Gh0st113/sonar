@@ -119,6 +119,8 @@ export function buildAndOpenDashboard({
     } catch {
       return { ok: false };
     }
+    // parseDashboardPath can return undefined (empty stdout, no homeDir): report the failure, not an "undefined" path.
+    if (!htmlPath) return { ok: false };
     let opened = false;
     try {
       opened = Boolean(await openFile(htmlPath));

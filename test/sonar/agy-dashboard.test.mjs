@@ -205,3 +205,14 @@ test('refreshInBackground: no process while the dashboard was never opened', t =
   refreshInBackground({ start });
   assert.equal(started, 1);
 });
+
+test('buildAndOpenDashboard: no htmlPath is a failure, and openFile is never called with undefined', async () => {
+  let opened = false;
+  const res = await buildAndOpenDashboard({
+    homeDir: os.tmpdir(),
+    runUpdate: async () => undefined,
+    openFile: async () => { opened = true; return true; },
+  });
+  assert.deepEqual(res, { ok: false });
+  assert.equal(opened, false);
+});
