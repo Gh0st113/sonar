@@ -41,6 +41,8 @@ test('mcp-server.mjs: full MCP App JSON-RPC contract (initialize, tools/list, re
     );
     assert.deepEqual(snapTool._meta.ui.visibility, ['app']);
     assert.deepEqual(cfgTool._meta.ui.visibility, ['app']);
+    // The schema advertises null as clearly as its type does: strict hosts check enum membership.
+    assert.deepEqual(cfgTool.inputSchema.properties.ttlForced.enum, ['auto', '5m', '1h', null]);
 
     const resRead = await handleRpcMessage({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'ui://sonar/app.html' } }, opts);
     const content = resRead.result.contents[0];
