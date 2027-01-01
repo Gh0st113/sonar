@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, utimesSync,
-  writeFileSync,
+  chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync,
+  utimesSync, writeFileSync,
 } from 'node:fs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -20,6 +20,38 @@ test('writeAtomic: writes full content without leaving a temp file behind', () =
     writeAtomic(target, '{"ok":2}');
     assert.equal(readFileSync(target, 'utf8'), '{"ok":2}');
     assert.deepEqual(readdirSync(dir), ['donnees.json']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('writeAtomic: retries a transient rename error, then gives up and removes the temp file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'conso-atom-retry-'));
+  try {
+    const target = join(dir, 'donnees.json');
+    let calls = 0;
+    const flaky = (tmp, dest) => {
+      calls++;
+      if (calls < 3) throw Object.assign(new Error('busy'), { code: 'EPERM' });
+      renameSync(tmp, dest);
+    };
+    writeAtomic(target, '{"ok":1}', flaky);
+    assert.equal(calls, 3);
+    assert.equal(readFileSync(target, 'utf8'), '{"ok":1}');
+
+    // A persistent error is rethrown after the retries, the old content stays, no temp file is left behind.
+    calls = 0;
+    const stuck = () => { calls++; throw Object.assign(new Error('denied'), { code: 'EACCES' }); };
+    assert.throws(() => writeAtomic(target, '{"ok":2}', stuck), { code: 'EACCES' });
+    assert.equal(calls, 4);
+    assert.equal(readFileSync(target, 'utf8'), '{"ok":1}');
+    assert.deepEqual(readdirSync(dir), ['donnees.json']);
+
+    // A non-transient error is not retried.
+    calls = 0;
+    const fatal = () => { calls++; throw Object.assign(new Error('gone'), { code: 'ENOENT' }); };
+    assert.throws(() => writeAtomic(target, '{"ok":3}', fatal), { code: 'ENOENT' });
+    assert.equal(calls, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
