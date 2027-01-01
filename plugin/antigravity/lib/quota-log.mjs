@@ -198,7 +198,9 @@ function appendReadings(logPath, readings, now) {
   try {
     const text = readQuotaLogText(logPath);
     if (text === undefined) return { readings, logPath, written: false };
-    const updated = updateLogPools(text, readings);
+    // Judge future-dated readings against the caller's now, not the real clock: the clock may have stepped
+    // back since the measurement, and a valid reading would be dropped as "from the future".
+    const updated = updateLogPools(text, readings, now);
     if (!updated) return { readings, logPath, written: false };
     ensureDir(path.dirname(logPath));
     if (updated.archive !== undefined) {

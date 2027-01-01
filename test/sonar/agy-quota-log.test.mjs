@@ -58,6 +58,20 @@ test('updateLogPools: tags each pool, deduplicates per pool, rotates with all ba
   });
 });
 
+test('quota log: a reading stamped with a now ahead of the real clock (stepped back since) is still logged', async () => {
+  await withTempDir((dir) => {
+    const logPath = path.join(dir, 'quota-log.jsonl');
+    const cfg = { quotaLog: true, quotaLogPath: logPath };
+    // The caller measured with a clock ahead of the real one (NTP stepped it back since): the reading is
+    // dated in the real future, but it is valid for the caller and must not be dropped as "from the future".
+    const later = Date.now() + H;
+    const groups = [{ id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: 12, resetsAt: iso(later + 2 * H) }] }];
+    const res = persistQuotaReadings(groups, later, cfg, dir, dir);
+    assert.equal(res.written, true);
+    assert.match(fs.readFileSync(logPath, 'utf8'), /"pct":12/);
+  });
+});
+
 test('quota log: another program\'s .jsonl is neither appended to nor rotated, and cannot be chosen', async () => {
   await withTempDir(async (dir) => {
     const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };
