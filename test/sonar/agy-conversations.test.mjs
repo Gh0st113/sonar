@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { H, D, T0, iso, withTempDir, callTool, conversation, useFakeHome } from './antigravity-helpers.mjs';
+import { appendSessionIndex } from '../../plugin/antigravity/lib/conversations.mjs';
 import { buildLiveSnapshot } from '../../plugin/antigravity/lib/snapshot.mjs';
 import { saveUserConfig } from '../../plugin/antigravity/lib/store.mjs';
 import { buildSonarView } from '../../plugin/antigravity/lib/view.mjs';
@@ -11,6 +12,20 @@ import { renderFromStatusLinePayload } from '../../plugin/antigravity/bin/status
 import { handleRpcMessage } from '../../plugin/antigravity/bin/mcp-server.mjs';
 
 useFakeHome();
+
+test('sessions-index: dedup per conversation and folder, with ids that contain one another', async () => {
+  await withTempDir((dir) => {
+    const file = path.join(dir, 'sessions-index.jsonl');
+    const entry = (conversationId, cwd) => ({ conversationId, cwd });
+    assert.equal(appendSessionIndex(entry('abc', '/repo-a'), dir, T0), true);
+    assert.equal(appendSessionIndex(entry('abc', '/repo-a'), dir, T0 + 1000), false); // same folder: not written twice
+    assert.equal(appendSessionIndex(entry('xabcy', '/repo-a'), dir, T0 + 2000), true); // contains "abc", another conversation
+    assert.equal(appendSessionIndex(entry('xabcy', '/repo-a'), dir, T0 + 3000), false); // its own last line dedups it
+    assert.equal(appendSessionIndex(entry('abc', '/repo-a'), dir, T0 + 4000), false); // abc's last line is still /repo-a
+    const lines = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(lines.map((l) => [l.conversationId, l.cwd]), [['abc', '/repo-a'], ['xabcy', '/repo-a']]);
+  });
+});
 
 test('figures that are a minimum say so: truncated transcript, model with no known price', async () => {
   // In the footer the cost follows the cache icon; alone when the banner takes the cache.
