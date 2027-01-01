@@ -256,6 +256,7 @@ display and a disk error is ignored.
 `pct` is the used percentage as the engine reports it, `resets_at` the reset time in UTC; an unknown window is left out.
 The file is `quotaLogPath` (`~/…` accepted), by default `~/.claude/sonar/quota-log.jsonl`; `/sonar` shows the path in use.
 Past 3 MiB its content moves to an archive next to it (`quota-log.<date>.jsonl`) and the file starts over.
+The dashboard reads those archives too, oldest first, so past weeks of cap projections survive a rotation.
 
 ```json
 "pluginConfigs": { "sonar@sonar-mods": { "options": { "quotaLog": true } } }

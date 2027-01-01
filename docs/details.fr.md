@@ -260,6 +260,8 @@ modèle (zéro token) ; l'écriture ne retarde jamais l'affichage et une erreur 
 `pct` est le pourcentage utilisé tel que le moteur le donne, `resets_at` l'heure de remise en UTC ; une fenêtre inconnue est omise.
 Le fichier est `quotaLogPath` (`~/…` accepté), par défaut `~/.claude/sonar/quota-log.jsonl` ; `/sonar` affiche le chemin
 utilisé. Au-delà de 3 Mio, son contenu part dans une archive à côté (`quota-log.<date>.jsonl`) et le fichier repart de zéro.
+Le tableau de bord lit aussi ces archives, de la plus ancienne à la plus récente : les projections des semaines
+passées survivent à une rotation.
 
 ```json
 "pluginConfigs": { "sonar@sonar-mods": { "options": { "quotaLog": true } } }

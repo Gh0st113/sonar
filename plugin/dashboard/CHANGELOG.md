@@ -15,6 +15,9 @@ All notable changes to `conso-tokens` are listed here. The format follows
   aborting the update when a browser or Defender briefly holds `dashboard.html` or an export file open.
 - A folder, model or session named like an `Object.prototype` key (`constructor`, `toString`…) no longer corrupts the
   totals or crashes the aggregation: accumulators use null-prototype maps and price lookups check own keys.
+- The sonar quota log keeps its history past rotation: the rotated `quota-log.<timestamp>.jsonl` archives beside the
+  active file are read too (oldest first), so weekly cap projections and slopes no longer disappear when the log
+  reaches 3 MiB.
 
 ## [0.16.0] - 2026-12-30
 

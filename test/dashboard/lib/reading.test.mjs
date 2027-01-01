@@ -569,6 +569,31 @@ test('readSonar (#96): ENOENT silent, other errors reported, malformed lines cou
   }
 });
 
+test('readSonar: rotated archives are read oldest first, before the active log', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'conso-sonar-rot-'));
+  try {
+    const f = join(dir, 'quota-log.jsonl');
+    const reading = (ts, pct) => `${JSON.stringify({ ts, seven_day: { pct, resets_at: '2026-11-22T10:00:00Z' } })}\n`;
+    // archivePathOf naming: quota-log.<yyyy-MM-ddTHHmmssZ>.jsonl
+    writeFileSync(join(dir, 'quota-log.2026-11-08T100000Z.jsonl'), reading('2026-11-08T10:00:00Z', 80));
+    writeFileSync(join(dir, 'quota-log.2026-11-15T100000Z.jsonl'), reading('2026-11-15T10:00:00Z', 60));
+    writeFileSync(f, reading('2026-11-18T12:00:00Z', 35));
+    // Files that only look like archives are ignored.
+    writeFileSync(join(dir, 'quota-log.notes.jsonl'), reading('2026-11-01T10:00:00Z', 99));
+    writeFileSync(join(dir, 'other-log.2026-11-01T100000Z.jsonl'), reading('2026-11-01T10:00:00Z', 98));
+
+    const readings = readSonar(f);
+    assert.deepEqual(readings.map(r => r.hebdo), [80, 60, 35]);
+    assert.deepEqual(readings.map(r => r.ts), ['2026-11-08T10:00:00Z', '2026-11-15T10:00:00Z', '2026-11-18T12:00:00Z']);
+
+    // The active file may be gone (deleted, or not yet restarted): the archives still count.
+    rmSync(f);
+    assert.deepEqual(readSonar(f).map(r => r.hebdo), [80, 60]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('readSonar (#130): keeps only Claude Code readings, with or without source field', () => {
   const dir = mkdtempSync(join(tmpdir(), 'conso-sonar-src-'));
   const origLog = console.log;

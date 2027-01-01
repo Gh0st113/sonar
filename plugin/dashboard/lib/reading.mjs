@@ -1,7 +1,7 @@
 // Everything the aggregator reads from disk: counter archives and % readings here, logs in lib/sources/ (one module
 // per tool, the only code that knows its format), re-exported for existing imports.
-import { statSync, readFileSync } from 'node:fs';
-import { join, basename } from 'node:path';
+import { statSync, readFileSync, readdirSync } from 'node:fs';
+import { join, basename, dirname } from 'node:path';
 import { writeAtomic } from './files.mjs';
 
 export { listFiles, scanFiles } from './sources/scan.mjs';
@@ -229,12 +229,39 @@ const CLAUDE_SOURCE = 'claude-code';
 const isClaudeReading = o => o.source === undefined || o.source === CLAUDE_SOURCE;
 
 /**
- * Reads the sonar mod quota log (`quotaLog` option): one line per `%` or reset-time change; returns `[]` if missing.
- * Readings from other sources are skipped so another tool sharing `quotaLogPath` never skews Claude Code caps.
- * @param {string} file path to `quota-log.jsonl`
+ * Lists the rotated archives of a quota log, oldest first: a full log is renamed to
+ * `quota-log.<yyyy-MM-ddTHHmmssZ>.jsonl` beside the active file (archivePathOf in plugin/core/quota-log.mjs), and
+ * that fixed-width timestamp sorts lexicographically. The active file itself never matches.
+ * @param {string} file path to the active `quota-log.jsonl`
+ * @returns {string[]} archive paths, oldest first
+ */
+function rotatedArchivesOf(file) {
+  const dir = dirname(file);
+  const m = /^(.*?)(\.[^./]+)?$/.exec(basename(file));
+  const stem = m[1], ext = m[2] ?? '';
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return names
+    .filter(n => {
+      if (!n.startsWith(`${stem}.`) || !n.endsWith(ext)) return false;
+      const stamp = n.slice(stem.length + 1, n.length - ext.length);
+      return stamp.length > 0 && /^\d{4}-\d{2}-\d{2}T\d{6}Z$/.test(stamp);
+    })
+    .sort()
+    .map(n => join(dir, n));
+}
+
+/**
+ * Reads one sonar quota log file (the active log or a rotated archive). Readings from other sources are skipped so
+ * another tool sharing `quotaLogPath` never skews Claude Code caps.
+ * @param {string} file log file path
  * @returns {Object[]} Claude Code quota readings
  */
-export function readSonar(file) {
+function readSonarFile(file) {
   const readings = [];
   let content;
   try {
@@ -279,4 +306,15 @@ export function readSonar(file) {
     console.log(`Info: sonar log (${file}): ${otherSources} reading(s) from another source than Claude Code, skipped`);
   }
   return readings;
+}
+
+/**
+ * Reads the sonar mod quota log (`quotaLog` option): one line per `%` or reset-time change; returns `[]` if missing.
+ * Rotated archives beside the active file are read first, oldest first, so a rotation never erases past weeks of cap
+ * projections (the Claude writer's archive and restarted log never overlap).
+ * @param {string} file path to `quota-log.jsonl`
+ * @returns {Object[]} Claude Code quota readings
+ */
+export function readSonar(file) {
+  return [...rotatedArchivesOf(file), file].flatMap(f => readSonarFile(f));
 }
