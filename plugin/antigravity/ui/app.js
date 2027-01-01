@@ -552,6 +552,9 @@ settings.addEventListener('change', ({ target: el }) => {
   else {
     const checked = [...settings.querySelectorAll('[data-seg]:checked')].map((x) => x.dataset.seg);
     if (checked.length > 0) void saveConfig({ segments: checked.join(',') });
+    // The last segment cannot be turned off: re-check the box at once rather than leave it visibly off
+    // until the next poll re-renders it from the unchanged config.
+    else el.checked = true;
   }
 });
 

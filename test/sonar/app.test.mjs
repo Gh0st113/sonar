@@ -330,6 +330,8 @@ test('panel Settings: an update never touches what is being typed, a refused val
     assert.deepEqual(['banner', 'quotaLog', 'repo', 'cost'].map((k) => p.field(k).checked), [false, true, false, true]);
     const { id } = p.last();
     assert.equal(p.toggle('cost').id, id);
+    // ...and the box is re-checked at once, not left visibly off until the next poll re-renders it.
+    assert.equal(p.field('cost').checked, true);
 
     // Figures go on in the page while Settings is open; its labels follow the language, once nothing is being typed.
     p.poll();
