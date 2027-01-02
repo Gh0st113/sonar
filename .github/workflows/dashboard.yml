@@ -1,6 +1,7 @@
 # Tests for the bundled conso-tokens dashboard, on every PR and push that changes plugin/dashboard/, test/dashboard/
 # or a file they depend on.
-# Runs from plugin/dashboard/; the checks in test/dashboard/lib/checks.test.mjs need exported data from the demo generator.
+# Runs from plugin/dashboard/; the checks in test/dashboard/lib/checks.test.mjs need exported data, simulated by
+# test/dashboard/simulated-data/generate.mjs.
 name: dashboard
 
 on:
@@ -59,20 +60,20 @@ jobs:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
 
-      - name: Build demo data
+      - name: Build simulated data
         env:
-          DEMO_HOME: ${{ runner.temp }}/demo-home
-          CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
+          SIMULATED_HOME: ${{ runner.temp }}/simulated-home
+          CONSO_TOKENS_DIR: ${{ runner.temp }}/simulated-home/.conso-tokens
         run: |
-          node demo/generate-demo.mjs "$DEMO_HOME"
-          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node aggregate.mjs
-          HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" node export.mjs
+          node ../../test/dashboard/simulated-data/generate.mjs "$SIMULATED_HOME"
+          HOME="$SIMULATED_HOME" USERPROFILE="$SIMULATED_HOME" node aggregate.mjs
+          HOME="$SIMULATED_HOME" USERPROFILE="$SIMULATED_HOME" node export.mjs
 
       - name: Tests
         env:
-          HOME: ${{ runner.temp }}/demo-home
-          USERPROFILE: ${{ runner.temp }}/demo-home
-          CONSO_TOKENS_DIR: ${{ runner.temp }}/demo-home/.conso-tokens
+          HOME: ${{ runner.temp }}/simulated-home
+          USERPROFILE: ${{ runner.temp }}/simulated-home
+          CONSO_TOKENS_DIR: ${{ runner.temp }}/simulated-home/.conso-tokens
         run: |
           test -s "$CONSO_TOKENS_DIR/data/donnees.json"
           test -s "$CONSO_TOKENS_DIR/data/export/_tables.json"

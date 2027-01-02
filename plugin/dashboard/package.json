@@ -45,8 +45,6 @@
     "lib/server.mjs",
     "tarifs.json",
     "config.example.json",
-    "demo/generate-demo.mjs",
-    "demo/demo-antigravity.mjs",
     "page/index.html",
     "page/theme.css",
     "page/theme-init.js",

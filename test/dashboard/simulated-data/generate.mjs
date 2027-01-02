@@ -1,18 +1,19 @@
-// SIMULATED data for README screenshots and trying the dashboard without real logs.
+// SIMULATED data for the tests, the CI and the README screenshots: nothing here is shipped to users.
 // Builds a fake home folder: <dir>/.claude/projects/<workspace>/<session>.jsonl (Claude Code format)
 // and <dir>/.claude/sonar/quota-log.jsonl (sonar format). Fixed-seed PRNG: identical output on every run
 // (except dates, aligned to the last 8 weeks).
 // Adds fake Antigravity transcripts (<dir>/.gemini) and <dir>/.conso-tokens/config.local.json, which enables
 // that source and declares the simulated reset. Nothing is written outside <dir>.
 //
-// Usage: see "Try with simulated data" in README.md (CONSO_TOKENS_DIR = <dir>/.conso-tokens keeps the
-// results inside <dir> as well).
+// Usage: node generate.mjs <dir>, then run the dashboard with the environment of isolated-env.mjs (see "Running
+// dashboard consistency checks" in docs/maintaining.md).
 import { mkdirSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { DAY_MS, HOUR_MS, MINUTE_MS, iso, parisHour } from '../lib/time.mjs';
-import { writeAntigravityDemo } from './demo-antigravity.mjs';
+import { DAY_MS, HOUR_MS, MINUTE_MS, iso, parisHour } from '../../../plugin/dashboard/lib/time.mjs';
+import { writeSimulatedAntigravity } from './antigravity.mjs';
 
-const dest = resolve(process.argv[2] ?? 'demo-home');
+if (!process.argv[2]) throw new Error('usage: node generate.mjs <new directory>');
+const dest = resolve(process.argv[2]);
 if (existsSync(dest) && readdirSync(dest).length) throw new Error(`${dest} is not empty: choose a new directory`);
 
 // Fixed-seed pseudo-random generator (mulberry32)
@@ -160,9 +161,9 @@ for (const [pathKey, lines] of Object.entries(logs)) {
 }
 mkdirSync(join(dest, '.claude', 'sonar'), { recursive: true });
 writeFileSync(join(dest, '.claude', 'sonar', 'quota-log.jsonl'), sonar.map(r => JSON.stringify(r)).join('\n') + '\n');
-const conversations = await writeAntigravityDemo(dest, { start, now });
+const conversations = await writeSimulatedAntigravity(dest, { start, now });
 mkdirSync(join(dest, '.conso-tokens'));
-/** Demo config enabling Antigravity and declaring the simulated reset so checks do not flag a % drop. */
+/** Config enabling Antigravity and declaring the simulated reset so checks do not flag a % drop. */
 const config = {
   antigravity: { enabled: true },
   resets: [{ when: `${iso(USED_RESET).slice(0, 16)}Z`, type: 'all', note: 'demo' }],

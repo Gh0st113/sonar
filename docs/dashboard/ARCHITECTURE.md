@@ -221,7 +221,8 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `p
   inserting `<meta name="conso-local-api" content="1">` before `</head>` for static-mode safety, plus
   `<meta name="conso-version">` with the package version for the Settings menu and `<meta name="conso-antigravity">`
   (`on`, `off` or, if `config.local.json` cannot be read, `unknown`; then `locked` if the page cannot choose), read
-  again at each page load; no such tag in demo mode. The body of `POST /api/update` may carry
+  again at each page load; no such tag when `createServer` gets no `settings`. The body of
+  `POST /api/update` may carry
   `{ "antigravity": { "enabled": … } }`: refused (403) if the config key decides or if that file cannot be read, else
   captured via `settings.capture` and written under the update lock before `aggregate`. If the update fails before
   `export` (or throws), the prior state is restored before replying; if `export` fails after `aggregate` succeeded, the

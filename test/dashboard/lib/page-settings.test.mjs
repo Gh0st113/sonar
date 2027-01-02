@@ -13,8 +13,10 @@ import {
   PAGE_SETTINGS_FILE, writePageSettings, capturePageSettings, readPageSettings,
 } from '../../../plugin/dashboard/lib/page-settings.mjs';
 import { chooseAntigravity } from '../../../plugin/dashboard/lib/settings.mjs';
+import { isolatedEnv } from '../simulated-data/isolated-env.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../plugin/dashboard', import.meta.url));
+const GENERATOR = fileURLToPath(new URL('../simulated-data/generate.mjs', import.meta.url));
 
 function runUpdate(env) {
   execFileSync(process.execPath, [join(ROOT, 'aggregate.mjs')], { env, stdio: 'pipe' });
@@ -158,17 +160,12 @@ test('invalid antigravity key in config.local.json: rejected at startup, like al
 
 test('turning off never erases history: turning back on restores identical figures',
   () => withDir(async home => {
-    execFileSync(process.execPath, [join(ROOT, 'demo/generate-demo.mjs'), home], { stdio: 'ignore' });
+    execFileSync(process.execPath, [GENERATOR, home], { stdio: 'ignore' });
     const base = join(home, '.conso-tokens'), dataDir = join(base, 'data');
-    // Demo enables Antigravity via config key: switch to the page toggle here
+    // The generator enables Antigravity via config key: switch to the page toggle here
     rmSync(join(base, 'config.local.json'));
     mkdirSync(dataDir, { recursive: true });
-    const env = {
-      ...process.env, HOME: home, USERPROFILE: home, CONSO_TOKENS_DIR: base,
-      XDG_CONFIG_HOME: join(home, '.config'), APPDATA: join(home, 'AppData', 'Roaming'),
-      LOCALAPPDATA: join(home, 'AppData', 'Local'),
-    };
-    const update = () => runUpdate(env);
+    const update = () => runUpdate(isolatedEnv(home));
     // Excluding date and already-read file list, which depend on run time
     const archive = () => {
       const read = JSON.parse(readFileSync(join(dataDir, 'archive-antigravity.json'), 'utf8'));

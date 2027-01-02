@@ -14,7 +14,7 @@ import { createServer, injectLocalApi } from '../../../plugin/dashboard/lib/serv
 const TURN_ON = { antigravity: { enabled: true } }, TURN_OFF = { antigravity: { enabled: false } };
 
 // Server over a temp directory; `key`: antigravity key from config.local.json, mutable mid-test
-async function withServer(fn, { demo = false, update = async () => ({ ok: true }), write, capture = true } = {}) {
+async function withServer(fn, { toggle = true, update = async () => ({ ok: true }), write, capture = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'conso-antigravity-srv-'));
   mkdirSync(join(dir, 'export'));
   const world = { key: undefined, unreadable: false, updates: 0, file: join(dir, PAGE_SETTINGS_FILE) };
@@ -34,7 +34,7 @@ async function withServer(fn, { demo = false, update = async () => ({ ok: true }
   const server = createServer({
     pageDir: fileURLToPath(new URL('../../../plugin/dashboard/page', import.meta.url)),
     dataDir: dir, port: 0,
-    settings: demo ? undefined : settings,
+    settings: toggle ? settings : undefined,
     runUpdate: async () => { world.updates++; return update(); },
   });
   try {
@@ -220,13 +220,13 @@ test('two rapid clicks: second gets 409 and actual state, its choice is not writ
   }, { update: () => pending });
 });
 
-test('demo: no meta tag and no choice allowed, Refresh works', () => withServer(
+test('no settings hooks: no meta tag and no choice allowed, Refresh works', () => withServer(
   async ({ post, metaTag, choiceFile }) => {
     assert.equal(await metaTag(), undefined);
     assert.equal((await post(TURN_ON)).status, 400);
     const r = await post({});
     assert.deepEqual([r.status, 'antigravity' in r.body, choiceFile()], [200, false, null]);
-  }, { demo: true },
+  }, { toggle: false },
 ));
 
 test('meta tag: only emitted with a known state', () => {

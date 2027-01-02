@@ -15,7 +15,7 @@ Code's "limit reached" message, read for its date). No npm dependencies, no acco
 A selector switches from one tool to the other: same page, figures never added together. The Settings menu says which
 tools to show, in what order, and which one opens first. In English or French, dark or light.
 
-<sub>All screenshots show **simulated data** (`demo/generate-demo.mjs`), not real usage.</sub>
+<sub>All screenshots show **simulated data**, not real usage.</sub>
 
 ## Quick start
 
@@ -25,13 +25,7 @@ You need [Node.js](https://nodejs.org) 22 or later.
   updates your archive, builds a self-contained `~/.conso-tokens/data/dashboard.html` and opens it in your browser,
   with no `npm` command and no background server. For 7 days after that, Sonar redoes the file after your answers (at
   most every 3 minutes) and the open page reloads when you come back to it, or within a minute or two if it stays visible.
-- **Standalone / with simulated data**:
-
-```bash
-npx conso-tokens serve --demo
-```
-
-To follow your own usage:
+- **Standalone**:
 
 ```bash
 npm install -g conso-tokens
@@ -129,7 +123,7 @@ rebuilds.
 | Command | Purpose |
 |---|---|
 | `conso-tokens update` | Aggregates logs then exports the 19 tables (27 with `antigravity` on), `_tables.json`, self-contained `dashboard.html` and consistency checks (`--full` to re-read all logs, `--antigravity` to turn that source on if no choice is saved) |
-| `conso-tokens serve` | Starts the local server on `127.0.0.1:8421` (`--port <n>`, `--no-open`, `--update-timeout <seconds>`, `--demo`) |
+| `conso-tokens serve` | Starts the local server on `127.0.0.1:8421` (`--port <n>`, `--no-open`, `--update-timeout <seconds>`) |
 | `conso-tokens aggregate` | Reads logs → `donnees.json` (`--logs <dir>`, `--output <file>` — a path other than `donnees.json` works in memory without modifying archives or `donnees-antigravity.json`, `--quota-log <file>`, `--antigravity`, `--full`) |
 | `conso-tokens export` | Generates `export/*.json` and self-contained `dashboard.html` from `donnees.json` + checks |
 | `conso-tokens prices` | Updates `tarifs.json` from Anthropic's official Pricing page (`--page <file>`) |
@@ -396,44 +390,6 @@ server, the **Refresh** card stays hidden automatically.
   - `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
     `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`
   - `Cache-Control: no-store` on `export/*.json`
-
-</details>
-
-<details>
-<summary><strong>Try with simulated data</strong> (manual generation and inspection)</summary>
-
-`serve --demo` (above, or `node cli.mjs serve --demo` in a clone) generates 8 fixed-seed weeks with a simulated sonar
-log (~$180 weekly cap, ~$120 for Fable), Fable and Mythos answers, a full reset used at about 90% of a busy week, and
-simulated Antigravity conversations. It keeps the **Refresh** button functional, and cleans up on exit.
-
-To generate and inspect the simulated files manually, run `demo/generate-demo.mjs` with a folder of your choice, then
-point `CONSO_TOKENS_DIR` at the `.conso-tokens` folder inside it (outside the repository, which refuses it). `update` and `serve` then use the demo's config, which
-turns `antigravity` on and declares the simulated reset (without it, the checks report a probable reset):
-
-```powershell
-# PowerShell, from plugin/dashboard/
-$before = $env:USERPROFILE, $env:CONSO_TOKENS_DIR
-$demo = Join-Path $env:TEMP "conso-demo-$(Get-Random)"
-node demo/generate-demo.mjs $demo
-$env:USERPROFILE = $demo
-$env:CONSO_TOKENS_DIR = Join-Path $demo .conso-tokens
-node cli.mjs update
-node cli.mjs serve
-```
-
-Once the server is stopped (`Ctrl + C`), go back to your own data in that window:
-
-```powershell
-$env:USERPROFILE, $env:CONSO_TOKENS_DIR = $before
-```
-
-```bash
-# macOS / Linux, from plugin/dashboard/
-demo="$(mktemp -d)"
-node demo/generate-demo.mjs "$demo"
-CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs update
-CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs serve
-```
 
 </details>
 

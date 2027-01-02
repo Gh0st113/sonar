@@ -1,6 +1,6 @@
 // Safety net for other sources (#64, #130): without them, donnees.json and exported tables must not change by a
-// single byte. The demo (fixed seed) is aggregated and exported under a frozen clock, and each file's fingerprint is
-// compared to the recorded hash below.
+// single byte. The simulated data (fixed seed) is aggregated and exported under a frozen clock, and each file's
+// fingerprint is compared to the recorded hash below.
 // An INTENDED change to tables fails this test: verify that only the expected tables differ, then update the hashes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isolatedEnv } from './simulated-data/isolated-env.mjs';
 
 const INSTANT = '2026-12-20T12:00:00.000Z';
 // Preloaded into each process: explicit dates stay normal, only "now" is frozen
@@ -55,8 +56,8 @@ const EXPECTED = {
   'types.json': '1302be5a67d58b19',
 };
 
-// Second scenario: fills tables left empty by the demo (plans, promotions), adds other reset types and a manual
-// reading. Invented settings aligned with the frozen demo dates; note strings stay verbatim to preserve hashes.
+// Second scenario: fills tables left empty by the simulated data (plans, promotions), adds other reset types and a
+// manual reading. Invented settings aligned with the frozen dates; note strings stay verbatim to preserve hashes.
 const CONFIG_CUSTOM = {
   plans: { '2026-11-08': 'Pro', '2026-12-06': 'Max 5x' },
   promotions: [
@@ -82,7 +83,7 @@ const EXPECTED_CUSTOM = {
   'resets.json': '4c89ebbd3d981599',
 };
 
-// Antigravity tables from the demo's fake transcripts with source enabled: separate from Claude tables, unchanged
+// Antigravity tables from the simulated transcripts with source enabled: separate from Claude tables, unchanged
 const EXPECTED_ANTIGRAVITY = {
   'compactages_antigravity.json': 'fc69d94dbbd321a8',
   'heures_antigravity.json': '81d2dba8e1889565',
@@ -95,6 +96,7 @@ const EXPECTED_ANTIGRAVITY = {
 };
 
 const DASH = new URL('../../plugin/dashboard/', import.meta.url);
+const GENERATOR = '../../test/dashboard/simulated-data/generate.mjs';
 const script = name => fileURLToPath(new URL(name, DASH));
 const fingerprint = content => createHash('sha256').update(content).digest('hex').slice(0, 16);
 
@@ -130,13 +132,13 @@ const otherSourceReadings = log => log.trimEnd().split('\n').map((line, i) => {
   });
 });
 
-// Demo in a temp dir; aggregateAndExport(...options) returns aggregate.mjs stdout and the written files
-function withDemo(fn) {
+// Simulated data in a temp dir; aggregateAndExport(...options) returns aggregate.mjs stdout and the written files
+function withSimulatedData(fn) {
   const root = mkdtempSync(join(tmpdir(), 'conso-fingerprints-'));
   try {
     const home = join(root, 'home'), base = join(root, 'base');
-    const env = { ...process.env, HOME: home, USERPROFILE: home, CONSO_TOKENS_DIR: base };
-    run('./demo/generate-demo.mjs', [home], env);
+    const env = isolatedEnv(home, base);
+    run(GENERATOR, [home], env);
     mkdirSync(base);
     writeFileSync(join(base, 'tarifs.json'), JSON.stringify(PRICES));
     // Simulated reset: if undeclared, checks would rightly flag an unexplained % drop
@@ -165,7 +167,7 @@ function compareOutputs(actual, expected, when) {
 // Antigravity source enabled (#130): its files are added, nothing else changes, Claude Code archive included.
 // before: files written without it, using the same config
 function verifyAntigravitySeparate({ home, base, aggregateAndExport }, before, config) {
-  // Without demo fake transcripts (tested separately): a single reply with hand-computed cost
+  // Without the simulated transcripts (tested separately): a single reply with hand-computed cost
   rmSync(join(home, '.gemini'), { recursive: true });
   const archive = join(base, 'data', 'archive-appels.json');
   const archiveBefore = readFileSync(archive, 'utf8');
@@ -206,7 +208,7 @@ function verifyAntigravitySeparate({ home, base, aggregateAndExport }, before, c
 }
 
 test('exports identical byte-for-byte with or without another source (sonar readings, Antigravity)', () => {
-  withDemo(({ home, base, resets, aggregateAndExport }) => {
+  withSimulatedData(({ home, base, resets, aggregateAndExport }) => {
     const solo = aggregateAndExport();
     assert.deepEqual(fingerprints(solo.files), EXPECTED);
     assert.doesNotMatch(solo.output, /another source/);
@@ -222,12 +224,12 @@ test('exports identical byte-for-byte with or without another source (sonar read
   });
 });
 
-// Subagent parent comes from a SQLite DB: without node:sqlite, the demo has none and its sessions differ
+// Subagent parent comes from a SQLite DB: without node:sqlite, the simulated data has none and its sessions differ
 const noSqlite = await import('node:sqlite').then(() => false, () => 'node:sqlite missing from this Node.js');
 
-test('Antigravity demo: separate tables, Claude Code exports unchanged', { skip: noSqlite }, () => {
-  withDemo(({ home, base, aggregateAndExport }) => {
-    // Config written by the demo: this is what enables the source under serve --demo
+test('simulated Antigravity: separate tables, Claude Code exports unchanged', { skip: noSqlite }, () => {
+  withSimulatedData(({ home, base, aggregateAndExport }) => {
+    // Config written by the generator: this is what enables the source
     writeFileSync(join(base, 'config.local.json'),
       readFileSync(join(home, '.conso-tokens', 'config.local.json'), 'utf8'));
     const actual = fingerprints(aggregateAndExport().files);
@@ -239,7 +241,7 @@ test('Antigravity demo: separate tables, Claude Code exports unchanged', { skip:
 });
 
 test('exports identical with plans, promotions, three reset types, and a manual reading', () => {
-  withDemo(({ home, base, resets, aggregateAndExport }) => {
+  withSimulatedData(({ home, base, resets, aggregateAndExport }) => {
     const config = { ...CONFIG_CUSTOM, resets: [...CONFIG_CUSTOM.resets, ...resets] };
     writeFileSync(join(base, 'config.local.json'), JSON.stringify(config));
     mkdirSync(join(base, 'data'));

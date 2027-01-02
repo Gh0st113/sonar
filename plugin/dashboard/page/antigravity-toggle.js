@@ -4,7 +4,7 @@ import { state } from './context.js';
 import { hasData } from './antigravity.js';
 
 /**
- * `{ enabled, locked }` reported by the local server, or `null` when no toggle is shown (demo, static hosting).
+ * `{ enabled, locked }` reported by the local server, or `null` when no toggle is shown (static hosting).
  * `enabled: null` means `config.local.json` is unreadable so the setting is unknown.
  */
 let reading = null;

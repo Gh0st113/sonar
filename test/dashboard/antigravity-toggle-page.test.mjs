@@ -90,7 +90,7 @@ afterEach(() => {
   else delete globalThis.document;
 });
 
-test('states: off, on, locked; without meta tag (demo, static hosting), nothing on screen', () => {
+test('states: off, on, locked; without meta tag (static hosting), nothing on screen', () => {
   assert.deepEqual(read(bind('off').page), [NO, FREE, ['aide']]);
   assert.deepEqual(read(bind('on').page), [YES, FREE, ['aide']]);
   assert.deepEqual(read(bind('off locked').page), [NO, LOCKED, ['verrou']]);

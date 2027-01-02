@@ -15,7 +15,7 @@ exception : le message de limite atteinte de Claude Code, pour sa date). Aucune 
 Un sélecteur passe d'un outil à l'autre : même page, chiffres jamais additionnés. Le menu Réglages dit quels outils
 afficher, dans quel ordre, et lequel ouvrir en premier. En français ou en anglais, en sombre ou en clair.
 
-<sub>Toutes les captures montrent des **données simulées** (`demo/generate-demo.mjs`), pas un usage réel.</sub>
+<sub>Toutes les captures montrent des **données simulées**, pas un usage réel.</sub>
 
 ## Démarrage rapide
 
@@ -26,13 +26,7 @@ Il faut [Node.js](https://nodejs.org) 22 ou plus récent.
   navigateur, sans `npm` ni serveur en arrière-plan. Pendant les 7 jours qui suivent, Sonar refait le fichier après vos
   réponses (au plus toutes les 3 minutes) et la page ouverte se recharge quand vous y revenez, ou dans la minute ou les
   deux si elle reste visible.
-- **En autonome / avec des données simulées** :
-
-```bash
-npx conso-tokens serve --demo
-```
-
-Pour suivre votre propre usage :
+- **En autonome** :
 
 ```bash
 npm install -g conso-tokens
@@ -130,7 +124,7 @@ fenêtres de 5 h, l'usage repéré hors de ce PC et les reconstructions du cache
 | Commande | Rôle |
 |---|---|
 | `conso-tokens update` | Agrège les journaux puis exporte les 19 tables (27 avec `antigravity` allumée), `_tables.json`, `dashboard.html` autonome et `CHECKS` (`--full` pour tout relire, `--antigravity` pour allumer cette source si aucun choix n'est enregistré) |
-| `conso-tokens serve` | Lance le serveur local sur `127.0.0.1:8421` (`--port <n>`, `--no-open`, `--update-timeout <secondes>`, `--demo`) |
+| `conso-tokens serve` | Lance le serveur local sur `127.0.0.1:8421` (`--port <n>`, `--no-open`, `--update-timeout <secondes>`) |
 | `conso-tokens aggregate` | Lit les journaux → `donnees.json` (`--logs <dir>`, `--output <file>` — un autre chemin que `donnees.json` travaille en mémoire sans modifier les archives ni `donnees-antigravity.json`, `--quota-log <file>`, `--antigravity`, `--full`) |
 | `conso-tokens export` | Génère `export/*.json` et `dashboard.html` autonome depuis `donnees.json` + contrôles |
 | `conso-tokens prices` | Met à jour `tarifs.json` depuis la page Pricing officielle (`--page <fichier>`) |
@@ -409,46 +403,6 @@ clone). Sans le serveur Node local, la carte **Actualiser** reste masquée autom
   - `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
     `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`
   - `Cache-Control: no-store` sur `export/*.json`
-
-</details>
-
-<details>
-<summary><strong>Essayer avec des données simulées</strong> (génération et inspection manuelles)</summary>
-
-`serve --demo` (ci-dessus, ou `node cli.mjs serve --demo` dans un clone) génère 8 semaines fictives à graine fixe avec
-un journal sonar simulé (~180 $ de plafond, ~120 $ pour Fable), des réponses Fable et Mythos, un reset complet utilisé
-vers 90 % d'une semaine chargée et des conversations Antigravity simulées. Il garde le bouton **Actualiser** fonctionnel
-et supprime le dossier temporaire à l'arrêt.
-
-Pour générer et inspecter les fichiers simulés manuellement, lancez `demo/generate-demo.mjs` avec un dossier de votre
-choix, puis pointez `CONSO_TOKENS_DIR` sur le dossier `.conso-tokens` qu'il contient (hors du dépôt, qui le refuse). `update` et `serve` prennent alors
-la config de la démo, qui allume `antigravity` et déclare le reset simulé (sans lui, les contrôles signalent un reset
-probable) :
-
-```powershell
-# PowerShell, depuis plugin/dashboard/
-$avant = $env:USERPROFILE, $env:CONSO_TOKENS_DIR
-$demo = Join-Path $env:TEMP "conso-demo-$(Get-Random)"
-node demo/generate-demo.mjs $demo
-$env:USERPROFILE = $demo
-$env:CONSO_TOKENS_DIR = Join-Path $demo .conso-tokens
-node cli.mjs update
-node cli.mjs serve
-```
-
-Une fois le serveur arrêté (`Ctrl + C`), revenez à vos propres données dans cette fenêtre :
-
-```powershell
-$env:USERPROFILE, $env:CONSO_TOKENS_DIR = $avant
-```
-
-```bash
-# macOS / Linux, depuis plugin/dashboard/
-demo="$(mktemp -d)"
-node demo/generate-demo.mjs "$demo"
-CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs update
-CONSO_TOKENS_DIR="$demo/.conso-tokens" HOME="$demo" node cli.mjs serve
-```
 
 </details>
 

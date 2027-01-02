@@ -220,7 +220,7 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 
 ### "Read Antigravity" switch
 - **Need**: Turn `~/.gemini` reading on/off from the page without editing `config.local.json`.
-- **Rule**: Local server only (absent in demo/static). Writes `page-settings.json` via `POST /api/update`;
+- **Rule**: Local server only (absent in static mode). Writes `page-settings.json` via `POST /api/update`;
   `config.local.json`'s `antigravity` key locks it (`403`). If the update fails before `export` (`aggregate` failure,
   `409` busy, or thrown error), `page-settings.json` is restored to its prior state (deleted if absent or damaged,
   never writing a damaged file back); if `export` fails after `aggregate` succeeded, the new choice is kept so
@@ -461,13 +461,16 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Code**: `plugin/dashboard/cli.mjs`, `plugin/dashboard/page/data.js`.
 
 ### Simulated data
-- **Need**: Try, test or screenshot every view safely without touching real logs or configs.
-- **Rule**: `conso-tokens serve --demo` runs `demo/generate-demo.mjs` in an isolated temp folder (`HOME`,
-  `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `XDG_CONFIG_HOME`, `CONSO_TOKENS_DIR`) with 8 fixed-seed weeks
-  (`~$180` weekly, `~$45` 5 h, `~$120` Fable, Mythos, full reset) + Antigravity; cleans up on exit.
-- **How to check**: `test/dashboard/lib/server.test.mjs` (`serve --demo` isolates data and cleans up);
-  `test/dashboard/fingerprints.test.mjs` (demo exports match recorded fingerprints).
-- **Code**: `plugin/dashboard/demo/generate-demo.mjs`, `plugin/dashboard/lib/server.mjs`.
+- **Need**: Test and screenshot every view without touching real logs or configs. Internal: not in the npm package, no
+  command for users.
+- **Rule**: `test/dashboard/simulated-data/generate.mjs <dir>` fills a fake home folder with 8 fixed-seed weeks
+  (`~$180` weekly, `~$45` 5 h, `~$120` Fable, Mythos, full reset) + Antigravity. The tests that use it run the scripts
+  with the environment of `isolated-env.mjs`, which also drops `CLAUDE_CONFIG_DIR`, `SONAR_DATA_DIR` and
+  `SONAR_AGY_QUOTA_LOG`: these lead to real logs whatever the home folder is.
+- **How to check**: `test/dashboard/isolated-env.test.mjs` (no variable leads to real data);
+  `test/dashboard/lib/server.test.mjs` (served and refreshed, real profile neither read nor changed);
+  `test/dashboard/fingerprints.test.mjs` (exports match recorded fingerprints).
+- **Code**: `test/dashboard/simulated-data/`.
 
 ## Known gaps
 

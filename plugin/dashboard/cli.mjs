@@ -24,7 +24,7 @@ const HELP = `conso-tokens: Claude Code and Antigravity usage cost, from this PC
   conso-tokens aggregate [options]         logs -> donnees.json (--logs <dir>, --output <file>, --full, ...)
   conso-tokens export                      donnees.json -> export/ + standalone dashboard.html + CHECKS line
   conso-tokens prices [--page <file>]      updates prices from the official Pricing page
-  conso-tokens serve [--port <n>]          local dashboard on 127.0.0.1 (--demo, --no-open, --update-timeout <s>)
+  conso-tokens serve [--port <n>]          local dashboard on 127.0.0.1 (--no-open, --update-timeout <s>)
   conso-tokens page                        prints page/ (standalone) and export/ paths (for static hosting)
   conso-tokens --version
   conso-tokens help                        prints this help (same with no arguments)

@@ -39,9 +39,11 @@ written by `cli.mjs` alone).
 run started by sonar (`--sonar`), the base folder is `~/.conso-tokens/` instead; `CONSO_TOKENS_DIR` replaces it in all
 cases (absolute path or `~/…`). Inside the repository, no other place is accepted: the data could be published.
 
-Simulated data, isolated from your real logs and `config.local.json`: `demo/generate-demo.mjs`, see "Try with
-simulated data" in `README.md`. Set `HOME` and `USERPROFILE` to the demo folder (`os.homedir()` reads `USERPROFILE` on
-Windows and `HOME` on Linux/macOS) and `CONSO_TOKENS_DIR` to its `.conso-tokens` folder, where the demo's config is.
+Simulated data, for tests and screenshots only (never shipped, no user command): `../../test/dashboard/simulated-data/`.
+`generate.mjs <dir>` fills a fake home folder; the tests that use it take their environment from `isolatedEnv`
+(`isolated-env.mjs`), and "Running dashboard consistency checks" in `../../docs/maintaining.md` gives the commands.
+Changing `HOME` and `USERPROFILE` is not enough: `CLAUDE_CONFIG_DIR`, `SONAR_DATA_DIR` and `SONAR_AGY_QUOTA_LOG` lead to
+real logs and must be unset too. `isolated-env.test.mjs` fails if the code reads a variable that is not handled there.
 
 ## Pipeline
 
@@ -113,7 +115,7 @@ names); fix it when you touch it, in a change of its own if it is more than form
 - Tests live outside `plugin/` in `../../test/dashboard/` so they are not bundled in the installed Sonar plugin.
   Run them with `npm test` from `plugin/dashboard/` (`cd ../../test/dashboard && node --test`).
 - GitHub Actions (`.github/workflows/dashboard.yml`) runs `npm test` on every PR and on `main` that changes
-  `plugin/dashboard/`, `test/dashboard/` or a file they depend on (Ubuntu and Windows, Node 22 / 24 / 26), on demo data (asserted non-empty so `checks` cannot skip), then fails if the working tree
+  `plugin/dashboard/`, `test/dashboard/` or a file they depend on (Ubuntu and Windows, Node 22 / 24 / 26), on simulated data (asserted non-empty so `checks` cannot skip), then fails if the working tree
   changed or if git-ignored `data/` or `donnees/` appeared.
 - `package.test.mjs` checks that `files` in `package.json` lists every file the command reaches (`tarifs.json`
   included), every `lib/` module and every page asset the server serves (`STATIC_ASSETS`, verified against the
@@ -121,12 +123,12 @@ names); fix it when you touch it, in a change of its own if it is more than form
   ceilings (`CEILINGS`) that may only go down; lower a ceiling when you shorten lines.
 - `clone.test.mjs` (root) copies the code into a fake sonar repository with a fake home folder: base folder, `--sonar`,
   refused data folders.
-- `fingerprints.test.mjs` (root) aggregates and exports the demo under a frozen clock and compares the fingerprint of
+- `fingerprints.test.mjs` (root) aggregates and exports the simulated data under a frozen clock and compares the fingerprint of
   every file with the recorded one: another AI source must not change the Claude Code exports by a byte. After an
   intended change of the tables, check that only the expected files differ, then record the new fingerprints. The
-  scenarios take the reset from the demo's config: undeclared, the checks would report it. A second scenario fills the
-  tables the demo leaves empty (invented plans and promotion) and adds `weekly` and `fable` resets and one manual
-  reading; a third one records the `…_antigravity` tables of the demo.
+  scenarios take the reset from the generated config: undeclared, the checks would report it. A second scenario fills the
+  tables it leaves empty (invented plans and promotion) and adds `weekly` and `fable` resets and one manual
+  reading; a third one records the `…_antigravity` tables.
 - `aggregates`, `weekly` and `tables` tests are pure: small hand-written answers or readings, with expected values worked
   out by hand (e.g. 50,000 Opus 5.5 output tokens = $1). Add a case there when you change a rule.
 - `labels.test.mjs` (root) imports `page/labels.js` and `page/glossary.js` directly as ES modules: each code must give
@@ -159,7 +161,7 @@ names); fix it when you touch it, in a change of its own if it is more than form
   (`test-pricing-20261113.md`) in one way per test.
 - `lib/checks.test.mjs` runs on **your real exported data** (`<data>/donnees.json` + `export/`) and breaks one thing
   per test. Without data every test is skipped, and a test needing more history than you have is skipped, not failed.
-  Run `aggregate` and then `export` first; `CONSO_TOKENS_DIR=<folder> npm test` points it at other data (e.g. demo).
+  Run `aggregate` and then `export` first; `CONSO_TOKENS_DIR=<folder> npm test` points it at other data (e.g. simulated).
   The check of the unbroken real data fails only on `anomalies`; `toVerify` items may be true, so they are printed
   as test diagnostics (and by `export`), never turned into a failure.
 
