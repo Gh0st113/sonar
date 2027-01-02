@@ -68,6 +68,9 @@ au-dessus, ni `file://`. `test/browser/` ouvre la vraie page des deux façons : 
 
 - **Les chiffres sont calculés à la main** à partir de `small-data.mjs`, en commentaire à côté de chacun. Si la page affiche
   autre chose, chercher lequel des deux est faux ; ne jamais recopier ce que la page affiche.
+- **Ouvrir la page avec `visit()`** : le test échoue alors aussi sur une erreur de console, une erreur de script ou une
+  requête qui sort du dossier ou du serveur de la page (elle est bloquée : rien n'atteint Internet).
+- Un test qui ajoute des réponses prépare son propre dossier de données : celui des autres tests ne change jamais.
 - La CI utilise le Chromium qui va avec le `playwright-core` verrouillé (`SONAR_TEST_BROWSER=bundled`), et c'est elle qui
   décide. Pour le mettre à jour, changer la version exacte dans `package.json` et le fichier de verrouillage, dans une PR
   à part.

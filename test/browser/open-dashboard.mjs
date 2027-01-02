@@ -1,4 +1,5 @@
 // Opens the dashboard in a real browser, in the two ways users get it: a local file (sonar) or the local server.
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -18,20 +19,63 @@ export const launchBrowser = () => chromium.launch(
 );
 
 /**
- * Opens a page in a new empty profile, with the clock, language and time zone of the small data.
- * @param {import('playwright-core').Browser} browser running browser
- * @param {string} url address to open
- * @returns {Promise<import('playwright-core').Page>} page with its key figures drawn
+ * Writes down what a user would never see: errors and warnings in the console, and every request that leaves the
+ * folder of the page (local file) or its server. Such a request is also blocked: nothing reaches the Internet.
+ * @param {import('playwright-core').BrowserContext} context new browser profile
+ * @param {string} url address of the dashboard
+ * @returns {Promise<string[]>} problems, filled in as they happen
  */
-export async function openPage(browser, url) {
-  const context = await browser.newContext({
-    locale: 'fr-FR', timezoneId: 'Europe/Paris', viewport: { width: 1280, height: 900 },
+async function watch(context, url) {
+  const problems = [], home = new URL('.', url).href;
+  context.on('weberror', e => problems.push(`script error: ${e.error().message}`));
+  context.on('console', message => {
+    if (['error', 'warning'].includes(message.type())) problems.push(`console ${message.type()}: ${message.text()}`);
   });
-  const page = await context.newPage();
-  await page.clock.setFixedTime(new Date(NOW));
-  await page.goto(url);
-  await page.locator('#synthese .cc-vue-chiffre').first().waitFor();
-  return page;
+  const leaves = address => !address.href.startsWith(home) && !['data:', 'blob:'].includes(address.protocol);
+  await context.route(leaves, route => {
+    problems.push(`request: ${route.request().url()}`);
+    return route.abort();
+  });
+  await context.routeWebSocket(/./, socket => {
+    problems.push(`request: ${socket.url()}`);
+    return socket.close();
+  });
+  return problems;
+}
+
+/** Waits until the page has read its data, even when there is none to show. */
+export const waitForData = page => page.locator('#synthese:not(.dash-skeleton)').waitFor();
+
+/**
+ * Opens the dashboard in a new empty profile, with the clock and time zone of the small data, runs the checks, then
+ * fails if anything went wrong behind the scenes meanwhile (see `watch`).
+ * @param {import('playwright-core').Browser} browser running browser
+ * @param {(data: Object) => Promise<{ url: string, stop: () => Promise<void> }>} start one of `WAYS`
+ * @param {Object} data result of `prepareSmallData` or `prepareNoReply`
+ * @param {(page: import('playwright-core').Page) => Promise<void>} check what to check on the page
+ * @param {{ locale?: string }} [options] language of the browser
+ */
+export async function visit(browser, start, data, check, { locale = 'fr-FR' } = {}) {
+  const { url, stop } = await start(data);
+  let context;
+  let problems = [];
+  try {
+    context = await browser.newContext({ locale, timezoneId: 'Europe/Paris', viewport: { width: 1280, height: 900 } });
+    problems = await watch(context, url);
+    const page = await context.newPage();
+    await page.clock.setFixedTime(new Date(NOW));
+    await page.goto(url);
+    await waitForData(page);
+    await check(page);
+  } catch (e) {
+    // A script error is often the reason for a missing figure
+    if (problems.length) e.message += `\nMeanwhile:\n${problems.join('\n')}`;
+    throw e;
+  } finally {
+    await context?.close();
+    await stop();
+  }
+  assert.deepEqual(problems, []);
 }
 
 /** One function per way to open the dashboard: gives its address, and how to stop what it started. */

@@ -1,7 +1,7 @@
 // Six invented replies, small enough to work out every figure by hand: what the page must show is known before
 // any code runs. Not the generator of test/dashboard/simulated-data/, whose totals only the code can tell.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { frozenEnv } from '../dashboard/simulated-data/isolated-env.mjs';
@@ -49,27 +49,64 @@ const ANTIGRAVITY = [
 
 const script = name => fileURLToPath(new URL(`../../plugin/dashboard/${name}`, import.meta.url));
 
+function write(home, path, text) {
+  const file = join(home, path);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${text}\n`);
+}
+
 /**
- * Writes the logs in a fake home folder and runs the real dashboard on them.
- * @param {string} home new folder
- * @returns {{ env: Object, page: string }} environment for other dashboard commands, and path of `dashboard.html`
+ * Runs the real dashboard on the logs of a fake home folder, as `conso-tokens update` does.
+ * @param {Object} env environment given by `prepareSmallData` or `prepareNoReply`
  */
-export function prepareSmallData(home) {
-  const write = (path, text) => {
-    const file = join(home, path);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `${text}\n`);
-  };
-  for (const [session, lines] of Object.entries(CLAUDE)) write(`.claude/projects/${session}.jsonl`, lines.join('\n'));
-  write('.gemini/antigravity/brain/dddddddd-4/.system_generated/logs/transcript.jsonl', ANTIGRAVITY.join('\n'));
-  write('.gemini/sonar/sessions-index.jsonl', JSON.stringify({
-    conversationId: 'dddddddd-4', cwd: join(home, 'design'),
-  }));
-  write('.conso-tokens/tarifs.json', JSON.stringify(PRICES));
-  write('.conso-tokens/config.local.json', JSON.stringify({ antigravity: { enabled: true } }));
-  const env = frozenEnv(home, { now: NOW });
+export function update(env) {
   execFileSync(process.execPath, [script('aggregate.mjs')], { env });
   const output = execFileSync(process.execPath, [script('export.mjs')], { env, encoding: 'utf8' });
   if (!output.includes('CHECKS: OK')) throw new Error(`unexpected checks on the small data:\n${output}`);
-  return { env, page: join(home, '.conso-tokens', 'data', 'dashboard.html') };
+}
+
+function prepare(home) {
+  const env = frozenEnv(home, { now: NOW });
+  update(env);
+  return { home, env, page: join(home, '.conso-tokens', 'data', 'dashboard.html') };
+}
+
+/**
+ * Writes the logs in a fake home folder and runs the real dashboard on them.
+ * @param {string} home new folder
+ * @returns {{ home: string, env: Object, page: string }} the folder, the environment for other dashboard commands, and
+ *   the path of `dashboard.html`
+ */
+export function prepareSmallData(home) {
+  for (const [session, lines] of Object.entries(CLAUDE)) {
+    write(home, `.claude/projects/${session}.jsonl`, lines.join('\n'));
+  }
+  write(home, '.gemini/antigravity/brain/dddddddd-4/.system_generated/logs/transcript.jsonl', ANTIGRAVITY.join('\n'));
+  write(home, '.gemini/sonar/sessions-index.jsonl', JSON.stringify({
+    conversationId: 'dddddddd-4', cwd: join(home, 'design'),
+  }));
+  write(home, '.conso-tokens/tarifs.json', JSON.stringify(PRICES));
+  write(home, '.conso-tokens/config.local.json', JSON.stringify({ antigravity: { enabled: true } }));
+  return prepare(home);
+}
+
+/**
+ * Adds a reply to the second Claude session, half an hour before the frozen clock: 1 M output x 20 = $20.
+ * @param {string} home folder filled by `prepareSmallData`
+ */
+export const addReply = home => appendFileSync(
+  join(home, '.claude/projects/shop/bbbbbbbb-0000-4000-8000-000000000002.jsonl'),
+  `${claude('b3', '2026-12-18T17:30:00.000Z', 'claude-opus-5-5', 0, 0, 0, 1_000_000)}\n`,
+);
+
+/**
+ * Same as `prepareSmallData` for someone who just installed Claude Code: one message sent, no reply yet.
+ * @param {string} home new folder
+ * @returns {{ home: string, env: Object, page: string }} same as `prepareSmallData`
+ */
+export function prepareNoReply(home) {
+  write(home, '.claude/projects/shop/eeeeeeee-0000-4000-8000-000000000005.jsonl', JSON.stringify({
+    type: 'user', timestamp: '2026-12-18T17:59:00.000Z', uuid: 'uuid-e1', message: { role: 'user', content: 'hello' },
+  }));
+  return prepare(home);
 }
