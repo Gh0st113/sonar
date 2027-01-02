@@ -284,6 +284,9 @@ const responseJsonl = (a: number) => [
   }),
 ].join('\n') + '\n'
 
+// Content of a file that exists but cannot be read (locked by another program).
+const UNREADABLE = '<unreadable>'
+
 // The projects folder: one subfolder per project, the session log in one of them.
 function projects(on: On, rawFiles: Record<string, string>, rawSizes: Record<string, number> = {}, cwd?: string) {
   // On Windows the engine makes « /home/moi/… » absolute on the current drive (« C:\home\moi\… »): the Linux test
@@ -317,6 +320,7 @@ function projects(on: On, rawFiles: Record<string, string>, rawSizes: Record<str
   })
   on('fs.read', (_, e) => {
     if (!(p(e.path) in files)) throw new Error('ENOENT')
+    if (files[p(e.path)] === UNREADABLE) throw new Error('EBUSY')
     return { value: files[p(e.path)]! }
   })
   return seen
@@ -429,6 +433,23 @@ test('Claude Desktop record of another session: nothing', FR, async ($, on) => {
   await waitFor()
   expect(await footer($, 'desktop')).toBe('1,23 $')
 })
+
+// Two claude_* folders (channel switch, reinstall): the first one's record is for another session, or locked.
+for (const [what, first] of [['holding another session\'s record', record('autre-session', T0 - 10 * 60_000)], ['whose record cannot be read', UNREADABLE]] as const) {
+  test(`Claude Desktop record: a first claude_* folder ${what} does not hide the next one`, FR, async ($, on) => {
+    mockEngine(on, { git: 'no-repo' })
+    mock.env(on, APP_ENV)
+    const stale = 'C:/Users/moi/AppData/Local/Claude-Data/claude_x0/claude-code-sessions/compte-1/org-1/local_abc.json'
+    projects(on, {
+      [`${PROJECTS}/C--autre/x.jsonl`]: '',
+      [stale]: first,
+      [RECORD_PATH]: record(SESSION, T0 - 10 * 60_000),
+    })
+    await startSession($)
+    await waitFor()
+    expect(await footer($, 'desktop')).toBe('❔ 1,23 $')
+  })
+}
 
 test('/sonar bandeau: quotas as gauges on desktop, one line on terminal, the footer keeps the rest; masquer then afficher, bandeau off', FR, async ($, on) => {
   mockEngine(on)
