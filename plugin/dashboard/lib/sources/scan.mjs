@@ -1,7 +1,43 @@
-// Shared across all log sources (#64): list .jsonl files in a directory, re-read only those that changed, and store
-// a counter in an archive Map. Nothing here knows any tool's log format.
+// Shared across all log sources (#64, #137): list .jsonl files in a directory, list sibling rotated quota-log
+// archives, re-read only changed files, and store counters in an archive Map. Nothing here parses any log payload.
 import { readdirSync, statSync, lstatSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
+
+/**
+ * Lists the rotated archives of a quota log, oldest first: a full log is renamed to
+ * `quota-log.<yyyy-MM-ddTHHmmssZ>.jsonl` beside the active file (`archivePathOf` in `plugin/core/quota-log.mjs`), and
+ * that fixed-width timestamp sorts lexicographically. The active file itself never matches.
+ * @param {string} file path to the active `quota-log.jsonl`
+ * @param {string} [platform=process.platform] target OS platform (case-insensitive stem/extension match on `win32`)
+ * @returns {string[]} archive paths, oldest first
+ */
+export function rotatedArchivesOf(file, platform = process.platform) {
+  const dir = dirname(file);
+  const m = /^(.*?)(\.[^./]+)?$/.exec(basename(file));
+  const fold = s => (platform === 'win32' ? s.toLowerCase() : s);
+  const stem = m[1], ext = m[2] ?? '';
+  const foldedStem = fold(stem), foldedExt = fold(ext);
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const compareArchives = (a, b) => {
+    if (a.stamp !== b.stamp) return a.stamp < b.stamp ? -1 : 1;
+    return a.n < b.n ? -1 : Number(a.n > b.n);
+  };
+  return names
+    .flatMap(n => {
+      const end = n.length - ext.length;
+      if (end <= stem.length + 1 || n[stem.length] !== '.') return [];
+      if (fold(n.slice(0, stem.length)) !== foldedStem || fold(n.slice(end)) !== foldedExt) return [];
+      const stamp = n.slice(stem.length + 1, end);
+      return /^\d{4}-\d{2}-\d{2}T\d{6}Z$/.test(stamp) ? [{ stamp, n }] : [];
+    })
+    .sort(compareArchives)
+    .map(({ n }) => join(dir, n));
+}
 
 /**
  * Lists all `.jsonl` files under `dir`, including subdirectories (symlinks ignored to avoid broken links and loops).

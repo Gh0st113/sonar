@@ -1,10 +1,11 @@
 // Everything the aggregator reads from disk: counter archives and % readings here, logs in lib/sources/ (one module
 // per tool, the only code that knows its format), re-exported for existing imports.
-import { statSync, readFileSync, readdirSync } from 'node:fs';
-import { join, basename, dirname } from 'node:path';
+import { statSync, readFileSync } from 'node:fs';
+import { join, basename } from 'node:path';
 import { writeAtomic } from './files.mjs';
+import { rotatedArchivesOf } from './sources/scan.mjs';
 
-export { listFiles, scanFiles } from './sources/scan.mjs';
+export { listFiles, rotatedArchivesOf, scanFiles } from './sources/scan.mjs';
 export { antigravity } from './sources/antigravity.mjs';
 export { refreshConversations, attachConversations, NO_FOLDER } from './sources/antigravity-folders.mjs';
 export { readQuotas } from './sources/antigravity-quotas.mjs';
@@ -229,33 +230,6 @@ const CLAUDE_SOURCE = 'claude-code';
 const isClaudeReading = o => o.source === undefined || o.source === CLAUDE_SOURCE;
 
 /**
- * Lists the rotated archives of a quota log, oldest first: a full log is renamed to
- * `quota-log.<yyyy-MM-ddTHHmmssZ>.jsonl` beside the active file (archivePathOf in plugin/core/quota-log.mjs), and
- * that fixed-width timestamp sorts lexicographically. The active file itself never matches.
- * @param {string} file path to the active `quota-log.jsonl`
- * @returns {string[]} archive paths, oldest first
- */
-function rotatedArchivesOf(file) {
-  const dir = dirname(file);
-  const m = /^(.*?)(\.[^./]+)?$/.exec(basename(file));
-  const stem = m[1], ext = m[2] ?? '';
-  let names;
-  try {
-    names = readdirSync(dir);
-  } catch {
-    return [];
-  }
-  return names
-    .filter(n => {
-      if (!n.startsWith(`${stem}.`) || !n.endsWith(ext)) return false;
-      const stamp = n.slice(stem.length + 1, n.length - ext.length);
-      return stamp.length > 0 && /^\d{4}-\d{2}-\d{2}T\d{6}Z$/.test(stamp);
-    })
-    .sort()
-    .map(n => join(dir, n));
-}
-
-/**
  * Reads one sonar quota log file (the active log or a rotated archive). Readings from other sources are skipped so
  * another tool sharing `quotaLogPath` never skews Claude Code caps.
  * @param {string} file log file path
@@ -265,7 +239,7 @@ function readSonarFile(file) {
   const readings = [];
   let content;
   try {
-    content = readFileSync(file, 'utf8');
+    content = readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
   } catch (e) {
     if (e.code !== 'ENOENT') console.error(`WARNING: sonar log unreadable, skipped: ${file} (${e.message})`);
     return readings;
@@ -309,12 +283,43 @@ function readSonarFile(file) {
 }
 
 /**
+ * Normalizes a quota reset field for deduplication so equivalent ISO timestamps (`Z` vs `.000Z`) match while `null`
+ * and non-date values never collide.
+ * @param {*} v raw reset value
+ * @returns {string} collision-free normalized reset token
+ */
+const normReset = v => {
+  const t = typeof v === 'string' ? Date.parse(v) : NaN;
+  return Number.isFinite(t) ? `t:${t}` : JSON.stringify(v ?? null);
+};
+
+/**
+ * Builds the deduplication key of a parsed Claude Code sonar quota reading.
+ * @param {Object} r reading returned by `readSonarFile`
+ * @returns {string} unique reading identity key
+ */
+const sonarReadingKey = r => [
+  Date.parse(r.ts), r.hebdo, normReset(r.hebdoReset),
+  r.cinqH, normReset(r.cinqHReset), r.fable, normReset(r.fableReset),
+].join('\0');
+
+/**
  * Reads the sonar mod quota log (`quotaLog` option): one line per `%` or reset-time change; returns `[]` if missing.
- * Rotated archives beside the active file are read first, oldest first, so a rotation never erases past weeks of cap
- * projections (the Claude writer's archive and restarted log never overlap).
+ * Rotated archives beside the active file are read first, oldest first, and identical readings (e.g. after an
+ * interrupted rotation) are deduplicated so past weeks survive without double-counting.
  * @param {string} file path to `quota-log.jsonl`
  * @returns {Object[]} Claude Code quota readings
  */
 export function readSonar(file) {
-  return [...rotatedArchivesOf(file), file].flatMap(f => readSonarFile(f));
+  const seen = new Set();
+  const readings = [];
+  for (const f of [...rotatedArchivesOf(file), file]) {
+    for (const r of readSonarFile(f)) {
+      const key = sonarReadingKey(r);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      readings.push(r);
+    }
+  }
+  return readings;
 }

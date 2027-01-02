@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, statSync, u
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
-  callsFromLine, readLogs, listFiles, compactionFromLine, shapeFromLine, readArchive, writeArchive,
+  callsFromLine, readLogs, listFiles, rotatedArchivesOf, compactionFromLine, shapeFromLine, readArchive, writeArchive,
   limitFromText, appReadings, readSonar, readManualReadings, detectFormatDrift, modelFamily,
   readAntigravityArchive, writeAntigravityArchive,
 } from '../../../plugin/dashboard/lib/reading.mjs';
@@ -589,6 +589,52 @@ test('readSonar: rotated archives are read oldest first, before the active log',
     // The active file may be gone (deleted, or not yet restarted): the archives still count.
     rmSync(f);
     assert.deepEqual(readSonar(f).map(r => r.hebdo), [80, 60]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('readSonar (#137): deduplicates identical readings across interrupted rotations and strips UTF-8 BOM', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'conso-sonar-dedup-'));
+  try {
+    const f = join(dir, 'quota-log.jsonl');
+    const line = (ts, pct, resets = '2026-11-22T10:00:00Z') =>
+      JSON.stringify({ ts, seven_day: { pct, resets_at: resets } });
+    // Interrupted rotation or carried-over baseline: archive and active log overlap on the first two readings
+    writeFileSync(
+      join(dir, 'quota-log.2026-11-15T100000Z.jsonl'),
+      `\uFEFF${[line('2026-11-14T10:00:00.000Z', 40), line('2026-11-15T10:00:00Z', 60)].join('\n')}\n`,
+    );
+    writeFileSync(
+      f,
+      `\uFEFF${[
+        line('2026-11-14T10:00:00Z', 40, '2026-11-22T10:00:00.000Z'),
+        line('2026-11-15T10:00:00.000Z', 60),
+        line('2026-11-16T10:00:00Z', 75),
+      ].join('\n')}\n`,
+    );
+    const { result, warnings } = withConsoleError(() => readSonar(f));
+    assert.deepEqual(warnings, []);
+    assert.deepEqual(result.map(r => r.hebdo), [40, 60, 75]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('rotatedArchivesOf (#137): folds stem/extension case on win32 only and sorts strictly by timestamp', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'conso-rot-case-'));
+  try {
+    writeFileSync(join(dir, 'Q.2026-11-15T100000Z.JSONL'), '');
+    writeFileSync(join(dir, 'q.2026-11-08T100000Z.jsonl'), '');
+    writeFileSync(join(dir, 'q.2026-11-20t100000z.jsonl'), '');
+    const target = join(dir, 'q.jsonl');
+    assert.deepEqual(rotatedArchivesOf(target, 'win32'), [
+      join(dir, 'q.2026-11-08T100000Z.jsonl'),
+      join(dir, 'Q.2026-11-15T100000Z.JSONL'),
+    ]);
+    assert.deepEqual(rotatedArchivesOf(target, 'linux'), [
+      join(dir, 'q.2026-11-08T100000Z.jsonl'),
+    ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
