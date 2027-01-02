@@ -3,7 +3,7 @@ import { labels } from './labels.js';
 import { tr } from './glossary.js';
 import { modelElement } from './models.js';
 
-export const ifKnown = (v, format, fallback) => (v === null ? fallback : format(v));
+export const ifKnown = (v, format, fallback) => (v == null ? fallback : format(v));
 export const costText = (v, ctx) => ifKnown(v, ctx.usd, tr('valeur.inconnue'));
 export const tokensText = (v, ctx) => ifKnown(v, ctx.compact, tr('valeur.nonFournie'));
 export const outputText = (v, ctx) => `${ctx.compact(v)} ${labels.PHRASES[ctx.lang].outputTokens(v)}`;

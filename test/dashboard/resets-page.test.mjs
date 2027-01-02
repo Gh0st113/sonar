@@ -324,4 +324,23 @@ test('trends: model legend sits below subtitle (outside .cc-titre) and empty leg
   drawTrendsLegend(modelsNode, ctxFor('Haiku 5.5'));
   assert.equal(modelsNode.hidden, true);
   assert.equal(modelsNode.children.length, 0);
+
+  // Boundary week with activity outside selected days: chart draws the whole week, daily CSV button stays disabled
+  const csvBtn = new Node('button');
+  const prevQsa = globalThis.document.querySelectorAll;
+  globalThis.document.querySelectorAll = s => (s === '[data-csv="vueJours"]' ? [csvBtn] : prevQsa(s));
+  try {
+    const boundaryCtx = Object.create(pageCtx, Object.getOwnPropertyDescriptors({
+      source: 'claude', grain: 'semaines', period: '2026-11-17..2026-11-20', sessionsFilter: { model: '' },
+      firstDay: () => '2026-11-15', lastDay: () => '2026-11-20',
+      table: name => tables[name] ?? { status: 'error', data: [] },
+    }));
+    const chart = new Node('div');
+    drawTrends(chart, boundaryCtx);
+    assert.equal(csvBtn.disabled, true);
+    drawTrends(chart, ctxFor(''));
+    assert.equal(csvBtn.disabled, false);
+  } finally {
+    globalThis.document.querySelectorAll = prevQsa;
+  }
 });

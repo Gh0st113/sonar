@@ -106,7 +106,7 @@ function capDetails(r, ctx, multi) {
       'counter'],
     inTokens ? [tr('detail.plafondUsd'), ifSeen(cap, ctx.usd), 'counter']
       : [tr('detail.plafondSortie'), ifSeen(output, ctx.compact), 'counter'],
-    inTokens ? [tr('tip.consomme.usd'), ctx.usd(Number(r.consomme))]
+    inTokens ? [tr('tip.consomme.usd'), ifSeen(numberOrNull(r.consomme), ctx.usd)]
       : [tr('tip.consomme.sortie'), ifSeen(outputUsed, ctx.compact)],
     [tr('tip.credits'), credits > 0 ? ctx.usd(credits) + outputCredits : '', 'week'],
     [tr('tip.horsPC'), offPcText(r, ctx), 'counter'],
@@ -265,10 +265,10 @@ export function drawCapTable(tbody, ctx) {
  * @returns {HTMLTableRowElement[]} header and part rows
  */
 function cutWindowRows(r, ctx, multi, amountsOf) {
-  const { parties: parts } = r;
+  const { parties: parts } = r, used = numberOrNull(r.consomme);
   const head = el('tr', 'cc-plafond-groupe',
     cell('', r.semaine), cell('', small(labels.counters(parts.length))),
-    cell('cc-num', ctx.usd(Number(r.consomme)), small(tr('plafond.auTotal'))), cell('cc-num'),
+    cell('cc-num', used === null ? NO_VALUE : ctx.usd(used), small(tr('plafond.auTotal'))), cell('cc-num'),
     cell('cc-num cc-hide-narrow'));
   head.dataset.key = r.debutFenetre;
   return [head, ...parts.map((p, i) => {
@@ -291,11 +291,14 @@ export function drawFableCapTable(tbody, ctx) {
   const windows = weeksInPeriod(fableTable.data, ctx.period, 'semaine', ctx.lastDay());
   syncCsvButton('plafondFable', windows.length > 0);
   const multi = multiYear(windows.map(r => r.semaine));
-  const amounts = r => [
-    [ctx.usd(Number(r.consomme)), 'cc-num'],
-    [r.plafond == null ? '' : ctx.usd(Number(r.plafond)), 'cc-num'],
-    [r.sortie == null ? '' : ctx.compact(Number(r.sortie)), 'cc-num cc-hide-narrow'],
-  ];
+  const amounts = r => {
+    const used = numberOrNull(r.consomme), cap = numberOrNull(r.plafond), out = numberOrNull(r.sortie);
+    return [
+      [used === null ? NO_VALUE : ctx.usd(used), 'cc-num'],
+      [cap === null ? '' : ctx.usd(cap), 'cc-num'],
+      [out === null ? '' : ctx.compact(out), 'cc-num cc-hide-narrow'],
+    ];
+  };
   for (const r of windows) {
     if (r.parties?.length) {
       tbody.append(...cutWindowRows(r, ctx, multi, amounts));

@@ -7,17 +7,17 @@ import {
 } from './charts-core.js';
 import { syncCsvButton } from './tables.js';
 import { modelElement, modelLegend } from './models.js';
-import { computeTrends } from './view-calc.js';
+import { computeTrends, hasDaysCsv, trendsGrain } from './view-calc.js';
 import { el, otherUnitRow, prepareZone, valueText, viewPhrases } from './view-utils.js';
 
 const hasPlan = ctx => ctx.source !== 'antigravity';
 
 export function drawTrendsTitle(node, ctx) {
-  node.textContent = viewPhrases(ctx).trendsTitle(ctx.grain, ctx.inTokens(), hasPlan(ctx));
+  node.textContent = viewPhrases(ctx).trendsTitle(trendsGrain(ctx), ctx.inTokens(), hasPlan(ctx));
 }
 
 export function drawTrendsSubtitle(node, ctx) {
-  node.textContent = viewPhrases(ctx).trendsSubtitle(ctx.grain, hasPlan(ctx), ctx.timeZone());
+  node.textContent = viewPhrases(ctx).trendsSubtitle(trendsGrain(ctx), hasPlan(ctx), ctx.timeZone());
 }
 
 /**
@@ -234,7 +234,7 @@ function daysTopMargin(columns) {
 export function drawTrends(container, ctx) {
   const d3 = globalThis.d3, { grain, columns: raw } = computeTrends(ctx);
   prepareZone(container);
-  syncCsvButton('vueJours', raw.some(c => c.calls));
+  syncCsvButton('vueJours', hasDaysCsv(ctx));
   const resets = columnResets(ctx, grain, raw);
   syncResetLegends(resets, grain);
   if (!raw.length) return;

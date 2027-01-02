@@ -11,11 +11,14 @@ import { LANGUAGES } from '../../plugin/dashboard/page/glossary.js';
 import { lastDataDay, firstDataDay } from '../../plugin/dashboard/page/data.js';
 import { isInProgress } from '../../plugin/dashboard/page/charts-trends.js';
 import { labels } from '../../plugin/dashboard/page/labels.js';
-import { modelElement, registerKnownModels } from '../../plugin/dashboard/page/models.js';
+import { modelElement, modelName, registerKnownModels } from '../../plugin/dashboard/page/models.js';
+import { Node, createDocument } from './test-dom.mjs';
+import { ifKnown } from '../../plugin/dashboard/page/view-utils.js';
+import { VIEW_DRAWS } from '../../plugin/dashboard/page/charts-view.js';
 import {
   computeKeyFigures, computeContext, computeFolders, computePlan, computeDay, computeModels,
-  computeClaudeQuality, computeSummary, computePace, computeTrends, computeTypes, buildSessionsCsv,
-  familyShare,
+  computeClaudeQuality, computeSummary, computePace, computeTrends, computeTypes, buildDaysCsv,
+  buildSessionsCsv, familyShare, hasDaysCsv, lacksWeekDetail, trendsGrain,
 } from '../../plugin/dashboard/page/view-calc.js';
 
 const ok = data => ({ status: 'ok', data });
@@ -258,9 +261,12 @@ test('folders: an unpriced model makes the cost unknown or partial, end-to-end f
   });
   // "unknown" sorts after all known amounts
   assert.deepEqual(computeFolders(createCtx(raw)).map(d => d.v), [3, 2, 1, null, null]);
-  // Period keeping only the priced day, or only the unpriced day
-  assert.deepEqual(read({ period: `${prevDay}..${prevDay}` }), { 'deux-jours': [1, ''], petit: [0, ''] });
+  // Period keeping only the priced day ("< $0.01" for sub-half-cent tokens), or only the unpriced day
+  assert.deepEqual(read({ period: `${prevDay}..${prevDay}` }), { 'deux-jours': [1, ''], petit: [0.001, ''] });
   assert.deepEqual(read({ period: `${nextDay}..${nextDay}` })['deux-jours'], unknown);
+  // True zero (0 tokens, $0) stays 0, distinct from priced non-zero sub-half-cent (0.001)
+  const zeroFolder = { projets: ok([{ jour: prevDay, projet: 'vide', cout: 0, jetons: 0, appelsSansTarif: 0 }]) };
+  assert.deepEqual(computeFolders(createCtx(zeroFolder)), [{ project: 'vide', v: 0, notes: [] }]);
   // Tokens for all replies are known: 50,321 per Opus reply, 421 per other reply
   assert.deepEqual(read({ unit: 'jetons' }), {
     connu: [150963, ''], 'un-jour': [101063, ''], 'deux-jours': [50742, ''], petit: [842, ''],
@@ -299,6 +305,12 @@ test('export before 0.10: totals kept, counters "not provided", missing hours wi
   assert.deepEqual([s.cost, s.calls, s.cacheReadShare], [4, 2, null]);
   assert.deepEqual([ctx.table('heures').status, computeContext(ctx)], ['missing', null]);
   assert.ok(computeTypes(ctx).every(t => t.tokens === null));
+  // Default "semaines" grain falls back cleanly to "jours" when details.json is absent (NO_DETAIL.semaine = null)
+  assert.equal(lacksWeekDetail(ctx), true);
+  assert.equal(trendsGrain(ctx, 'semaines'), 'jours');
+  const trends = computeTrends(ctx);
+  assert.equal(trends.grain, 'jours');
+  assert.deepEqual(trends.columns.map(c => [c.key, c.total, c.calls]), [['2026-11-20', 4, 2]]);
 });
 
 test('trends: reset day is split across two weeks; missing logs are flagged', () => {
@@ -570,4 +582,114 @@ test('pace: null when too late or without cap, no forecast on the first day', ()
 test('pace: still 168 h during DST change week', () => {
   const r = readPace({ semaine: '2026-10-18' }, { readAt: '2026-10-21T22:00:00Z' });
   assert.deepEqual([r.elapsed, iso(r.end)], [0.5, '2026-10-25T10:00']);
+});
+
+test('quality (#139): sums off-PC points and checks caps across reset-split segments; handles errors and slugs', () => {
+  const splitWeek = {
+    semaine: '2026-11-15', plafond: null, horsEstime: null,
+    parties: [
+      { debutPartie: '2026-11-15T10:00', plafond: 180, horsEstime: 12.5 },
+      { debutPartie: '2026-11-18T12:00', plafond: null, horsEstime: 4.5 },
+    ],
+  };
+  const normalWeek = { semaine: '2026-11-22', plafond: null, horsEstime: 3 };
+  const raw = {
+    details: ok([detail({ jour: '2026-11-20', modele: 'claude-opus-9-9', cout: 0, sansTarif: true, appels: 2 })]),
+    plafondsHebdo: ok([splitWeek, normalWeek]),
+    sessions: ok([]),
+  };
+  const ctx = createCtx(raw, { modelName });
+  const q = computeClaudeQuality(ctx);
+  assert.deepEqual([q.weeks, q.weeksWithCap, q.offPCPoints, q.unpriced], [2, 1, 20, 2]);
+  // Errored modeles table yields null ("—"), never a false 0
+  const errored = createCtx({ ...raw, details: { status: 'error', data: [] } }, { modelName });
+  assert.equal(computeClaudeQuality(errored).unpriced, null);
+  const prevDoc = globalThis.document;
+  globalThis.document = createDocument();
+  try {
+    const dl = new Node('dl');
+    VIEW_DRAWS.vueQualite(dl, { ...ctx, int: String, dec: String });
+    assert.match(dl.children[0].textContent, /\(Claude Opus 9\.9\).*2$/);
+    VIEW_DRAWS.vueQualite(dl, { ...errored, int: String, dec: String });
+    assert.match(dl.children[0].textContent, /—$/);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('days CSV (#139): rounds merged reset-day float sums and gates button on period rows', () => {
+  const raw = {
+    details: ok([
+      detail({ jour: '2026-11-15', semaine: '2026-11-08', modele: 'Opus 5.5', cout: 1.111111 }),
+      detail({ jour: '2026-11-15', semaine: '2026-11-15', modele: 'Opus 5.5', cout: 2.222222 }),
+      detail({ jour: '2026-11-20', semaine: '2026-11-15', modele: 'Haiku 5.5', cout: 1 }),
+    ]),
+    semaines: ok([{ debut: '2026-11-08', manque: '' }, { debut: '2026-11-15', manque: '' }]),
+    sessions: ok([]),
+  };
+  const ctx = createCtx(raw, { lang: 'en' });
+  const line = buildDaysCsv(ctx).content.split('\r\n')[1];
+  assert.match(line, /^2026-11-15,Opus 5\.5,2,3\.333333,/);
+  // Boundary week has activity on Nov 15 & Nov 20, while selected period Nov 16..19 has 0 daily rows
+  const boundary = createCtx(raw, { period: '2026-11-16..2026-11-19', grain: 'semaines' });
+  assert.equal(computeTrends(boundary).columns.some(c => c.calls > 0), true);
+  assert.equal(hasDaysCsv(boundary), false);
+  assert.equal(buildDaysCsv(boundary).rowCount, 0);
+});
+
+test('older export guards (#139): ifKnown, missing consommeSortie, missing sousAgents, partial $0 in tokens', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-18T12:00:00Z') });
+  assert.equal(ifKnown(undefined, v => `${v}!`, 'fallback'), 'fallback');
+  assert.equal(ifKnown(null, v => `${v}!`, 'fallback'), 'fallback');
+  assert.equal(ifKnown(0, v => `${v}!`, 'fallback'), '0!');
+
+  // Plan week in tokens mode on an export predating consommeSortie / sortieDepuis: never NaN
+  const oldPlan = createCtx({
+    plafondsHebdo: ok([
+      { semaine: '2026-11-08', etat: 'atteint', consomme: 90, plafond: 100 },
+      { semaine: '2026-11-15', etat: 'enCours', consomme: 40, plafond: 100 },
+    ]),
+  }, { unit: 'jetons' });
+  const plan = computePlan(oldPlan);
+  assert.deepEqual([plan.used, plan.prev, plan.share, plan.inProgress], [null, null, 0.4, true]);
+
+  // Pre-0.9 sessions without sousAgents property: sessionsWithSubagents is null, omitting false "none with subagents"
+  const oldSessionRow = {
+    session: 's1', jour: '2026-11-20', jourFin: '2026-11-20', modele: 'Opus 5.5', cout: 1, appels: 1,
+  };
+  const oldSessions = createCtx({
+    details: ok([detail({ jour: '2026-11-20', modele: 'Opus 5.5', cout: 0, jetons: 0, appelsIncomplets: 1 })]),
+    sessions: ok([oldSessionRow]),
+  }, { unit: 'jetons' });
+  // Inject appelsIncomplets past prepareRow to test partial $0 with 0 tokens (perMillion === null)
+  oldSessions.table('modeles').data[0].appelsIncomplets = 1;
+  const keys = computeKeyFigures(oldSessions);
+  assert.deepEqual([keys.sessions, keys.sessionsWithSubagents, keys.perMillion, keys.partial], [1, null, null, true]);
+  const prevDoc = globalThis.document;
+  globalThis.document = createDocument();
+  try {
+    const planEl = new Node('div');
+    const drawCtx = {
+      ...oldPlan, lang: 'fr', longDay: s => s, shortDay: s => s, parisTime: () => '11:00', fmt: String,
+      usd: v => `${v} $`, pct: v => `${Math.round(v * 100)} %`,
+    };
+    VIEW_DRAWS.vueForfait(planEl, drawCtx);
+    assert.doesNotMatch(planEl.textContent, /NaN/);
+    assert.match(planEl.textContent, /non fourni/);
+
+    for (const [lang, expected] of [['fr', /^total partiel/], ['en', /^partial total/]]) {
+      Object.assign(labels, { lang, formats: LANGUAGES[lang] });
+      const keysEl = new Node('div');
+      const keysCtx = {
+        ...oldSessions, lang, int: String, compact: String, usd: v => `${v} $`, usdMilli: v => `${v} $`,
+        pctFine: v => `${v}`, shortDay: s => s,
+      };
+      VIEW_DRAWS.vueCles(keysEl, keysCtx);
+      assert.equal(keysEl.children[2].children[2].textContent, '');
+      assert.match(keysEl.children[3].children[2].textContent, expected, lang);
+    }
+  } finally {
+    Object.assign(labels, { lang: 'fr', formats: LANGUAGES.fr });
+    globalThis.document = prevDoc;
+  }
 });
