@@ -30,7 +30,8 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 ### Key figures (`synthese`)
 - **Need**: See period cost, activity and today's spend at a glance.
 - **Rule**: 7 tiles show total (+ today/last active day), replies, sessions, other unit, per reply, cache read share
-  and per active day. Summary shows `%` vs prior equal span if complete, non-zero and `<= +999%` (floor `-99%`).
+  and per active day (wrapping cleanly on `360 px` screens). Summary shows `%` vs prior equal span if complete,
+  non-zero and `<= +999%` (floor `-99%`).
   Age warns past `1440` min (`> 24 h`). Averages skip unpriced rows ($) or missing counters (tokens).
 - **Left out on purpose**: Per-session average is hidden under a model filter (sessions mix models).
 - **How to check**: `test/dashboard/claude-page.test.mjs` (averages, evolution `%`, today's spend);
@@ -40,7 +41,8 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 ### By model and model filter (`modeles`)
 - **Need**: See which models cost the most and inspect the page for one model.
 - **Rule**: One card per model with symbol, colour, share, value, sparkline (`min(days, 30)` buckets), replies, other
-  unit, output and per-reply avg. Click filters overview, tiles, trends, hours, token types, context and sessions;
+  unit, output and per-reply avg (collapsing to 2 columns below `620 px` and 1 column below `460 px`, with wrapping
+  pricing badges). Click filters overview, tiles, trends, hours, token types, context and sessions;
   second click or "Show everything" (shown only on a model filter) clears. Unknown model uses `?`; absent selected
   model keeps its card.
 - **Left out on purpose**: Does not filter folders, data quality, plan gauge, caps or cache rebuilds.
@@ -52,19 +54,23 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Need**: Track usage over time in days, weeks or months, stacked by exact model.
 - **Rule**: Empty columns stay visible. Weeks follow plan cycle (Claude) or Mon–Sun (Antigravity); pre-0.10 Claude
   exports without `details.json` hide `Weeks` and fall back to `Days`. Current period gets
-  a dashed outline and "in progress". Claude draws cycle lines and declared resets (`weekly` thin, `fable` dashed,
+  a dashed outline and "in progress" (clearing any unknown-cost cap; contiguous narrow "incomplete" bars share one
+  centered label). Claude draws cycle lines and declared resets (`weekly` thin, `fable` dashed,
   `all` thick) on days, `↺` (`×N`) under cut weeks, and tooltip notes; future resets stay hidden. Daily CSV enables
   only when daily rows exist inside the selected period.
-- **How to check**: `test/dashboard/resets-page.test.mjs` (reset lines, `↺` marks, future reset hidden, current day);
+- **How to check**: `test/dashboard/resets-page.test.mjs` (reset lines, `↺` marks, future reset hidden, current day,
+  bar-note clearance and narrow incomplete merging);
   `test/dashboard/antigravity-page.test.mjs` (empty weeks/months, stable model order).
 - **Code**: `plugin/dashboard/page/charts-trends.js`, `plugin/dashboard/page/view-calc.js`.
 
 ### Hours (`heures`)
 - **Need**: See at what times of day and days of the week usage happens.
-- **Rule**: Four 6 h blocks with `PEAK` badge above a `Days | Weeks | Months` grid (12 × 2 h rows, default `Days`)
-  and Mon–Sun typical week. 6 steps use thresholds `0.12`, `0.28`, `0.48`, `0.72` of max. `Days` always shows an
-  overview strip. Unknown values get a dashed outline, never 0.
-- **How to check**: `test/dashboard/hours-page.test.mjs` (stale render cannot overwrite dates);
+- **Rule**: Four 6 h blocks with `PEAK` badge (1 column below `460 px`) above a `Days | Weeks | Months` grid
+  (12 × 2 h rows, default `Days`)
+  and Mon–Sun typical week (aligned via CSS `subgrid` above `760 px`; below `284 px` inner width, standalone typical
+  week uses compact hour ticks so all 7 days stay visible). 6 steps use thresholds `0.12`, `0.28`, `0.48`, `0.72` of
+  max. `Days` always shows an overview strip. Unknown values get a dashed outline, never 0.
+- **How to check**: `test/dashboard/hours-page.test.mjs` (stale render cannot overwrite dates, compact typical week);
   `test/dashboard/antigravity-page.test.mjs` (hour slots and unknown-cost outline).
 - **Code**: `plugin/dashboard/page/charts-view.js`, `plugin/dashboard/page/overview.js`.
 
@@ -124,7 +130,8 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Need**: Know whether the current plan week will last until the next weekly reset.
 - **Rule**: Gauge uses last official `%` since week start/reset plus local cost divided by point price (caps at `99.9`
   unless `100` is official), else dollars / cap. Two tones split local vs off-PC. Time mark shows from hour 0;
-  forecast requires `>= 24 h` elapsed and data `<= 24 h` old. `fableCredits` display separately.
+  forecast requires `>= 24 h` elapsed and data `<= 24 h` old. `fableCredits` display separately. Header reserves at
+  least `16rem` for the summary above `960 px` and stacks below.
 - **How to check**: `test/dashboard/plan-page.test.mjs` (cycle details, default warning, pace, credits);
   `test/dashboard/claude-page.test.mjs` (same gauge in both units, 168 h DST week).
 - **Code**: `plugin/dashboard/lib/weekly.mjs`, `plugin/dashboard/page/view-calc.js`.
@@ -222,7 +229,9 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 ### Period, unit, language and theme
 - **Need**: Slice by date window, unit, language and theme in the browser.
 - **Rule**: Presets `7`, `30`, `90` (default), `365`, `tout`, custom `Dates…`, and year dropdown when `>= 2` years
-  exist. Unit switches `dollars`/`tokens` (default sort follows). Languages (`fr`, `en`) cover all text.
+  exist. Unit switches `dollars`/`tokens` (default sort follows; topbar stays top-aligned when the summary wraps).
+  Below `960 px`, sticky controls and section nav show scroll-edge shadows, and scrollspy centers the active link
+  horizontally. Languages (`fr`, `en`) cover all text.
   Theme `auto` deletes `cc-theme` so OS decides. Stored in `localStorage` per origin.
 - **How to check**: `test/dashboard/lib/server.test.mjs` (3-year anchor, presets, custom range);
   `test/dashboard/labels.test.mjs` (single period bar, full `fr`/`en` coverage);
@@ -250,7 +259,9 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 
 ### Refresh button
 - **Need**: Re-read logs and reload tables from the local page without a terminal.
-- **Rule**: Shown only with `<meta name="conso-local-api" content="1">`. `POST /api/update` checks `Host`, `Origin`,
+- **Rule**: Shown only with `<meta name="conso-local-api" content="1">` (below `960 px`, the compact topbar button
+  replaces the sidebar button and collapses `.cc-maj` once a clean refresh finishes, keeping errors and check warnings
+  visible). `POST /api/update` checks `Host`, `Origin`,
   `Sec-Fetch-Site`, `Content-Type`, returns `409` when busy (at once for a second request, after up to 4 s for
   a lock held by another process), enforces `updateTimeoutSeconds` (`5`–`3600` s, default `120`), and shows duration and
   `CHECKS`.

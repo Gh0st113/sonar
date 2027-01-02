@@ -227,6 +227,11 @@ export function mountUpdateCard({
       clearInterval(timerId);
       setButtonsBusy(false);
       if (progress) progress.hidden = true;
+      // On < 960 px, .cc-maj only shows progress (and errors/warnings); collapse once a clean refresh finishes
+      const cleanOk = lastResult?.outcome === 'ok'
+        && (lastResult.checks || 'OK') === 'OK'
+        && !lastResult.checksDetails?.length;
+      if (cleanOk) delete card.dataset.majActif;
       onUpdateEnd(updateSeq, antigravity);
     }
     // If Refresh invalidated the initial load before failing, trigger a load to exit the skeleton state.

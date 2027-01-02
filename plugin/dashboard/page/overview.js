@@ -20,7 +20,7 @@ export const visibleWidth = (frame, container, margin) => (
  * Enables click-and-drag horizontal scrolling on the chart frame (moves below 4 px are treated as a shaky click).
  * @param {Element} frame scrolling container
  */
-function attachDrag(frame) {
+export function attachDrag(frame) {
   let startX = null, startScroll = 0;
   frame.addEventListener('pointerdown', ev => {
     if (ev.button !== 0) return;

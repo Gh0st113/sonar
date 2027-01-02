@@ -30,7 +30,7 @@ import { claudeView } from '../../plugin/dashboard/page/claude.js';
 import {
   state as appState, ctx as appCtx, PERIOD_DRAWS, hasBatchError, drawOne, applyLabels,
   applyLanguage, selectPeriod, loadData, bindUpdateButton, bindDatePanel,
-  selectAnonymous, exportCsv,
+  selectAnonymous, exportCsv, keepNavLinkVisible,
 } from '../../plugin/dashboard/page/app.js';
 
 const readPage = name => readFileSync(new URL(`../../plugin/dashboard/page/${name}`, import.meta.url), 'utf8');
@@ -1421,12 +1421,17 @@ test('#121: compact sticky bar, single global unit toggle and two Refresh button
     appState.loaded = true;
     appState.lastDay = '2026-11-20';
     appState.years = ['2025', '2026'];
-    appState.tables = {};
+    appState.tables = {
+      jours: { status: 'ok', data: [{ jour: '2026-11-20', cout: 1 }] },
+      details: { status: 'ok', data: [] },
+      sessions: { status: 'ok', data: [] },
+    };
 
     // Synchronization of both [data-maj] buttons (full + compact)
     let resolve;
+    let nextUpdate = () => new Promise(r => { resolve = r; });
     bindUpdateButton({
-      runUpdateFn: () => new Promise(r => { resolve = r; }),
+      runUpdateFn: () => nextUpdate(),
       loadBatchFn: async () => appState.tables,
     });
     assert.equal(updateBlock.hidden, false);
@@ -1445,6 +1450,24 @@ test('#121: compact sticky bar, single global unit toggle and two Refresh button
     assert.equal(fullBtn.disabled, false);
     assert.equal(compactBtn.dataset.chargement, undefined);
     assert.equal(fullBtn.dataset.chargement, undefined);
+    assert.equal(updateBlock.dataset.majActif, undefined, 'clean refresh collapses .cc-maj on mobile');
+
+    // Warning or error keeps data-maj-actif="1" so mobile users see the diagnostic, then clears on clean retry
+    let resolveWarn;
+    nextUpdate = () => new Promise(r => { resolveWarn = r; });
+    const pWarn = compactBtn.click();
+    assert.equal(updateBlock.dataset.majActif, '1');
+    resolveWarn({ ok: true, status: 200, body: { ok: true, checks: '1 to verify', checksDetails: ['gap'] } });
+    await pWarn;
+    assert.equal(updateBlock.dataset.majActif, '1', 'check warnings stay visible on mobile');
+
+    nextUpdate = async () => ({ ok: false, status: 500, body: { message: 'boom' } });
+    await compactBtn.click();
+    assert.equal(updateBlock.dataset.majActif, '1', 'refresh error stays visible on mobile');
+
+    nextUpdate = async () => ({ ok: true, status: 200, body: { ok: true, checks: 'OK' } });
+    await compactBtn.click();
+    assert.equal(updateBlock.dataset.majActif, undefined, 'next clean refresh collapses .cc-maj again');
   } finally {
     globalThis.document = prevDoc;
     appState.lang = prevLang;
@@ -2089,4 +2112,67 @@ test('#65: CSV formula neutralization, RFC 4180 encoding, full CSV builders and 
     appState.lang = prevLang;
     setLang('fr');
   }
+});
+
+test('#139: responsive layout rules and horizontal .cc-nav scrollspy centering', () => {
+  // 1) CSS rules for 961-1200 px plan/quota headers, #heures subgrid, and 360-460 px phones
+  assert.match(css, /\.cc-topbar\s*\{[^}]*align-items:\s*flex-start;/s);
+  assert.match(css, /\.cc-forfait-tete\s*\{\s*grid-template-columns:\s*minmax\(0,\s*auto\)\s+minmax\(16rem,\s*1fr\);/);
+  assert.match(css, /\.cc-heures-bloc\s*\{[^}]*grid-row:\s*span 3;[^}]*grid-template-rows:\s*subgrid;/s);
+  assert.match(css, /\.cc-heures-bloc:has\(\[data-absent\]\)\s*\{\s*grid-row:\s*span 2;\s*\}/);
+  assert.match(
+    css,
+    /#tendances \.cc-titre,\s*\.cc-heures-tete\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto;/s,
+  );
+  assert.match(css, /\.cc-vue-cle\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*break-word;/s);
+  const i760 = css.indexOf('@media (max-width: 760px)');
+  const i620 = css.indexOf('@media (max-width: 620px)');
+  const i960 = css.indexOf('@media (max-width: 960px)');
+  const i520 = css.indexOf('@media (max-width: 520px)');
+  const i460 = css.indexOf('@media (max-width: 460px)');
+  assert.ok(i760 > 0 && i760 < i620 && i620 < i960 && i960 < i520 && i520 < i460, 'media-query cascade order');
+
+  const block760 = css.slice(i760, i620);
+  assert.match(block760, /\.cc-heures-bloc,\s*\.cc-heures-bloc:has\(\[data-absent\]\)\s*\{[^}]*grid-row:\s*auto;/s);
+
+  const block960 = css.slice(i960, i520);
+  assert.match(block960, /\.cc-topbar-ctrl,\s*\.cc-nav\s*\{[^}]*linear-gradient/s);
+  assert.match(block960, /\.cc-forfait-tete\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);\s*\}/);
+
+  const block520 = css.slice(i520, i460);
+  assert.match(
+    block520,
+    /#tendances \.cc-titre,\s*\.cc-heures-tete\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/,
+  );
+
+  const block460 = css.slice(i460);
+  assert.match(
+    block460,
+    /\.cc-vue-element,\s*\.cc-heures-moments\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);\s*\}/,
+  );
+
+  // 2) keepNavLinkVisible: untouched on non-scrolling desktop nav, centered within [0, maxLeft] on mobile strip
+  const desktopNav = {
+    clientWidth: 200, scrollWidth: 200, scrollLeft: 0,
+    getBoundingClientRect: () => ({ left: 0, width: 200 }),
+  };
+  const link = { getBoundingClientRect: () => ({ left: 420, width: 120 }) };
+  keepNavLinkVisible(desktopNav, link);
+  assert.equal(desktopNav.scrollLeft, 0);
+
+  const mobileNav = {
+    clientWidth: 360, scrollWidth: 720, scrollLeft: 0,
+    getBoundingClientRect: () => ({ left: 0, width: 360 }),
+  };
+  keepNavLinkVisible(mobileNav, link);
+  assert.equal(mobileNav.scrollLeft, 300, '420 - (360 - 120) / 2 = 300');
+
+  // Near right end: clamped to maxLeft (360)
+  mobileNav.scrollLeft = 300;
+  keepNavLinkVisible(mobileNav, { getBoundingClientRect: () => ({ left: 310, width: 110 }) });
+  assert.equal(mobileNav.scrollLeft, 360);
+
+  // Near left start: clamped to 0
+  keepNavLinkVisible(mobileNav, { getBoundingClientRect: () => ({ left: -340, width: 90 }) });
+  assert.equal(mobileNav.scrollLeft, 0);
 });

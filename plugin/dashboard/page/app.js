@@ -380,6 +380,7 @@ function applyLanguage(code) {
   syncPeriodControls();
   syncSource(); // arrow labels in "Tools shown"
   if (refreshUpdateDetails) refreshUpdateDetails();
+  if (refreshScrollspy) refreshScrollspy();
   if (state.loaded) redrawAll();
 }
 
@@ -406,6 +407,7 @@ function selectUnit(unit) {
   });
   applyLabels();
   if (refreshUpdateDetails) refreshUpdateDetails();
+  if (refreshScrollspy) refreshScrollspy();
   if (state.loaded) redrawAll();
 }
 
@@ -698,6 +700,7 @@ function showData() {
   state.loaded = true;
   syncGrainControls();
   redrawAll();
+  if (refreshScrollspy) refreshScrollspy();
 }
 
 function selectSource(source) {
@@ -933,10 +936,30 @@ function bindStickyHeight() {
 const SCROLLSPY_ALIASES = { dossiers: 'repartition' };
 
 /**
+ * Horizontally scrolls a narrow sticky navigation strip to keep the active link centered without affecting vertical
+ * page scrolling.
+ * @param {Element | null} nav navigation container (`.cc-nav`)
+ * @param {Element | null} link active navigation link (`.cc-nav-actif`)
+ */
+function keepNavLinkVisible(nav, link) {
+  if (!nav || !link) return;
+  const maxLeft = (nav.scrollWidth ?? 0) - (nav.clientWidth ?? 0);
+  if (maxLeft <= 0 || typeof nav.getBoundingClientRect !== 'function') return;
+  if (typeof link.getBoundingClientRect !== 'function') return;
+  const navRect = nav.getBoundingClientRect();
+  const linkRect = link.getBoundingClientRect();
+  if (!(navRect.width > 0) || !(linkRect.width > 0)) return;
+  const linkLeft = linkRect.left - navRect.left + (nav.scrollLeft ?? 0);
+  const target = linkLeft - (nav.clientWidth - linkRect.width) / 2;
+  nav.scrollLeft = Math.max(0, Math.min(maxLeft, Math.round(target)));
+}
+
+/**
  * Deterministically highlights the currently visible section in the navigation bar as the page scrolls.
  */
 function bindScrollspy() {
   if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  const nav = document.querySelector('.cc-nav');
   const links = [...document.querySelectorAll('.cc-nav a[href^="#"]')];
   if (!links.length) return;
   const byId = new Map(links.map(a => [a.getAttribute('href').slice(1), a]));
@@ -958,12 +981,18 @@ function bindScrollspy() {
   const activate = id => {
     if (id === currentActive) return;
     currentActive = id;
+    let activeLink = null;
     for (const [sectionId, link] of byId) {
       const active = sectionId === id;
       link.classList.toggle('cc-nav-actif', active);
-      if (active) link.setAttribute('aria-current', 'location');
-      else link.removeAttribute('aria-current');
+      if (active) {
+        link.setAttribute('aria-current', 'location');
+        activeLink = link;
+      } else {
+        link.removeAttribute('aria-current');
+      }
     }
+    keepNavLinkVisible(nav, activeLink);
   };
 
   // Sections of the other source, hidden, do not count at either end of the page
@@ -1000,10 +1029,13 @@ function bindScrollspy() {
     });
   };
 
-  refreshScrollspy = schedule;
+  refreshScrollspy = () => {
+    schedule();
+    keepNavLinkVisible(nav, byId.get(currentActive) ?? null);
+  };
   compute();
   window.addEventListener('scroll', schedule, { passive: true });
-  window.addEventListener('resize', schedule, { passive: true });
+  window.addEventListener('resize', refreshScrollspy, { passive: true });
 }
 
 function start() {
@@ -1085,5 +1117,5 @@ export {
   applyLanguage, selectPeriod, loadData, bindUpdateButton, bindDatePanel,
   bindSessionsFilters, selectSessionsProject, resetSessionsFilter,
   selectAnonymous, downloadCsv, exportCsv, selectSource, selectTools, selectOpening, selectUnit,
-  selectHoursGrain, tickClock, bindClock, hasUnsavedForReload,
+  selectHoursGrain, tickClock, bindClock, hasUnsavedForReload, keepNavLinkVisible,
 };

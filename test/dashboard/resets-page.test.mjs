@@ -344,3 +344,94 @@ test('trends: model legend sits below subtitle (outside .cc-titre) and empty leg
     globalThis.document.querySelectorAll = prevQsa;
   }
 });
+
+test('trends (#139): week/month bar notes clear unknown-cost caps and avoid adjacent collisions', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-02T15:00:00Z') });
+  // 1) In-progress week with an unpriced model at the top of the Y scale: "en cours" clears .cc-en-cours
+  const unpricedTables = claudeView({
+    details: ok([
+      { ...detail('2026-12-02', '2026-11-29'), modele: 'Inconnu 1', cout: 0, sansTarif: true },
+      detail('2026-12-02', '2026-11-29'),
+    ]),
+    jours: ok([]), sessions: ok([]), resets: ok([]),
+    semaines: ok([{ debut: '2026-11-29', manque: '' }]),
+    mois: ok([{ mois: '2026-12', manque: '' }]),
+  });
+  for (const grain of ['semaines', 'mois']) {
+    const chart = new Node('div');
+    chart.clientWidth = 420;
+    const ctx = Object.create(pageCtx, Object.getOwnPropertyDescriptors({
+      source: 'claude', grain, period: 'tout', sessionsFilter: { model: '' },
+      firstDay: () => '2026-12-02', lastDay: () => '2026-12-02',
+      table: name => unpricedTables[name] ?? { status: 'error', data: [] },
+    }));
+    drawTrends(chart, ctx);
+    const nodes = chart.all();
+    const outline = nodes.find(n => n.getAttribute('class') === 'cc-en-cours');
+    const cap = nodes.find(n => n.getAttribute('class') === 'cc-vue-inconnu');
+    const label = nodes.find(n => n.tagName === 'text' && n.textContent === 'en cours');
+    assert.ok(outline && cap && label, grain);
+    const labelY = Number(label.getAttribute('y'));
+    const outlineY = Number(outline.getAttribute('y'));
+    assert.ok(labelY <= outlineY - 8, `${grain}: label (${labelY}) must clear .cc-en-cours (${outlineY})`);
+    assert.ok(labelY >= 10, `${grain}: label (${labelY}) must stay inside viewBox`);
+  }
+
+  // 2) Narrow 30 px week columns: contiguous missing weeks share one centered label, staggered above "en cours"
+  const weekStarts = Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(Date.UTC(2026, 8, 13 + i * 7));
+    return d.toISOString().slice(0, 10);
+  });
+  const narrowTables = claudeView({
+    details: ok(weekStarts.map(w => detail(w, w))),
+    jours: ok([]), sessions: ok([]), resets: ok([]),
+    semaines: ok(weekStarts.map((debut, i) => ({
+      debut,
+      manque: i >= 6 && i <= 10 ? 'journaux absents' : '',
+    }))),
+    mois: ok([{ mois: '2026-09', manque: '' }, { mois: '2026-11', manque: '' }]),
+  });
+  const narrowChart = new Node('div');
+  narrowChart.clientWidth = 320;
+  const narrowCtx = Object.create(pageCtx, Object.getOwnPropertyDescriptors({
+    source: 'claude', grain: 'semaines', period: 'tout', sessionsFilter: { model: '' },
+    firstDay: () => weekStarts[0], lastDay: () => '2026-12-02',
+    table: name => narrowTables[name] ?? { status: 'error', data: [] },
+  }));
+  drawTrends(narrowChart, narrowCtx);
+  const narrowNodes = narrowChart.all();
+  const incompletes = narrowNodes.filter(n => n.tagName === 'text' && n.textContent === 'incomplète');
+  const current = narrowNodes.find(n => n.tagName === 'text' && n.textContent === 'en cours');
+  assert.equal(incompletes.length, 1, 'five contiguous 30 px missing weeks merge into one centered label');
+
+  // 3) Alternating missing / ok / missing / in-progress at 30 px: three close notes never share a Y slot
+  const altTables = claudeView({
+    details: ok(weekStarts.map((w, i) => ({ ...detail(w, w), cout: i === 8 ? 14 : 10 }))),
+    jours: ok([]), sessions: ok([]), resets: ok([]),
+    semaines: ok(weekStarts.map((debut, i) => ({
+      debut,
+      manque: i === 8 || i === 10 ? 'journaux absents' : '',
+    }))),
+    mois: ok([{ mois: '2026-09', manque: '' }, { mois: '2026-11', manque: '' }]),
+  });
+  const altChart = new Node('div');
+  altChart.clientWidth = 320;
+  const altCtx = Object.create(pageCtx, Object.getOwnPropertyDescriptors({
+    source: 'claude', grain: 'semaines', period: 'tout', sessionsFilter: { model: '' },
+    firstDay: () => weekStarts[0], lastDay: () => '2026-12-02',
+    table: name => altTables[name] ?? { status: 'error', data: [] },
+  }));
+  drawTrends(altChart, altCtx);
+  const altNotes = altChart.all()
+    .filter(n => n.tagName === 'text' && ['incomplète', 'en cours'].includes(n.textContent))
+    .map(n => ({ x: Number(n.getAttribute('x')), y: Number(n.getAttribute('y')) }));
+  assert.equal(altNotes.length, 3);
+  for (let i = 0; i < altNotes.length; i++) {
+    assert.ok(altNotes[i].y >= 10, `note ${i} (${altNotes[i].y}) stays inside viewBox`);
+    for (let j = i + 1; j < altNotes.length; j++) {
+      if (Math.abs(altNotes[j].x - altNotes[i].x) < 68) {
+        assert.ok(Math.abs(altNotes[j].y - altNotes[i].y) >= 13, `notes ${i} and ${j} do not overlap`);
+      }
+    }
+  }
+});

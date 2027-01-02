@@ -203,6 +203,8 @@ const SIZES = {
 const HALF_LABEL = 34;
 /** Baseline Y coordinate of the current-day note in the top margin, in px. */
 const CURRENT_DAY_Y = 16;
+/** Vertical offsets above `y(total)` for the in-progress outline, unknown-cost cap, and stacked bar notes, in px. */
+const OUTLINE_PAD = 4, UNKNOWN_CAP_TOP = 11, UNKNOWN_OUTLINE_TOP = 14, NOTE_STEP_Y = 14;
 
 /**
  * Picks which column keys receive X-axis date labels: one reset day every `step` when cycle resets exist, otherwise
@@ -220,6 +222,81 @@ function axisLabels(columns, grain, resets, slots) {
 }
 
 const hasUnknownValue = column => column.shares.some(p => p.v === null);
+
+/**
+ * Returns the extra pixel height drawn above a bar's `y(total)` by its in-progress outline or unknown-cost cap.
+ * @param {object} column trend bar column
+ * @returns {number} ornament offset above `y(total)` in px
+ */
+function ornamentOffset(column) {
+  if (hasUnknownValue(column)) return column.inProgress && column.calls ? UNKNOWN_OUTLINE_TOP : UNKNOWN_CAP_TOP;
+  return column.inProgress && column.calls ? OUTLINE_PAD : 0;
+}
+
+/**
+ * Groups week/month bar annotations ("in progress", "incomplete") and merges contiguous missing-log runs when narrow
+ * columns would make adjacent "incomplete" labels collide horizontally.
+ * @param {object[]} columns displayed columns
+ * @param {'jours' | 'semaines' | 'mois'} grain active time grain
+ * @param {number} step horizontal column pitch in px
+ * @param {(key: string) => number} mid column center X helper
+ * @returns {Array<{ x: number, text: string, inProgress: boolean }>} horizontal bar notes
+ */
+function buildBarNotes(columns, grain, step, mid) {
+  if (grain === 'jours') return [];
+  const incomplete = grain === 'mois' ? tr('bar.incomplet') : tr('bar.incomplete');
+  const mergeMissing = step < 2 * HALF_LABEL;
+  const notes = [];
+  for (let i = 0; i < columns.length;) {
+    const c = columns[i];
+    if (c.inProgress) {
+      notes.push({ x: mid(c.key), text: tr('en.cours'), inProgress: true });
+      i++;
+      continue;
+    }
+    if (!c.missing) { i++; continue; }
+    let end = i;
+    while (
+      mergeMissing
+      && end + 1 < columns.length
+      && columns[end + 1].missing
+      && !columns[end + 1].inProgress
+    ) end++;
+    notes.push({ x: (mid(columns[i].key) + mid(columns[end].key)) / 2, text: incomplete, inProgress: false });
+    i = end + 1;
+  }
+  return notes;
+}
+
+/**
+ * Computes baseline Y positions for week/month bar notes, clearing spanned bars/ornaments and staggering any
+ * horizontally overlapping neighbors.
+ * @param {Array<{ x: number, text: string, inProgress: boolean }>} notes horizontal notes
+ * @param {object[]} columns displayed columns
+ * @param {number} step horizontal column pitch in px
+ * @param {(key: string) => number} mid column center X helper
+ * @param {(v: number) => number} y vertical D3 scale
+ * @returns {Array<{ x: number, y: number, text: string, inProgress: boolean }>} positioned notes
+ */
+function layoutBarNotes(notes, columns, step, mid, y) {
+  const reach = HALF_LABEL + step / 2;
+  const positioned = notes.map(n => {
+    const spanned = columns.filter(col => Math.abs(mid(col.key) - n.x) < reach);
+    const targets = spanned.length ? spanned : columns;
+    const topY = Math.min(...targets.map(col => (
+      y(col.total ?? 0) - Math.max(NOTE_STEP_Y, ornamentOffset(col) + 8)
+    )));
+    return { ...n, y: topY };
+  });
+  for (let i = positioned.length - 1; i >= 0; i--) {
+    const cur = positioned[i];
+    const close = positioned.slice(i + 1).filter(other => other.x - cur.x < 2 * HALF_LABEL);
+    while (close.some(other => Math.abs(other.y - cur.y) < NOTE_STEP_Y - 1)) {
+      cur.y -= NOTE_STEP_Y;
+    }
+  }
+  return positioned;
+}
 
 /**
  * Computes the top margin in day view so the current-day note clears bars, outlines, and unknown-value caps.
@@ -242,14 +319,20 @@ export function drawTrends(container, ctx) {
   const columns = raw.map(c => ({ ...c, inProgress: isInProgress(c.key, grain, ctx, now) }));
   const sizes = SIZES[grain], multi = multiYear(columns.map(c => c.key));
   const cutWeeks = new Set(grain === 'semaines' ? resets.declared.map(r => r.key) : []);
-  // Right: half the last date; top: space for "in progress" and "incomplete" notes; bottom: dates and reset marker
-  const top = grain === 'jours' ? daysTopMargin(columns) : 24;
-  const margins = { t: top, r: multi ? 42 : 22, b: cutWeeks.size ? 42 : 26, l: 54 }, height = 260;
-  const width = chartWidth(container, columns.length, sizes.perBar, margins);
-  const x = d3.scaleBand(columns.map(c => c.key), [margins.l, width - margins.r]);
-  const y = d3.scaleLinear([0, d3.max(columns, c => c.total) || 1], [height - margins.b, margins.t]).nice(4);
+  const hMargins = { l: 54, r: multi ? 42 : 22 };
+  const width = chartWidth(container, columns.length, sizes.perBar, hMargins);
+  const x = d3.scaleBand(columns.map(c => c.key), [hMargins.l, width - hMargins.r]);
   const barWidth = Math.min(sizes.max, x.step() * sizes.fill);
   const left = key => x(key) + (x.step() - barWidth) / 2, mid = key => x(key) + x.step() / 2;
+  const rawNotes = buildBarNotes(columns, grain, x.step(), mid);
+  const maxOverlap = rawNotes.reduce((m, n, i) => (
+    Math.max(m, rawNotes.slice(i + 1).filter(other => other.x - n.x < 2 * HALF_LABEL).length)
+  ), 0);
+  const extraTop = (rawNotes.length && columns.some(hasUnknownValue) ? 8 : 0) + maxOverlap * NOTE_STEP_Y;
+  // Right: half the last date; top: space for "in progress" and "incomplete" notes; bottom: dates and reset marker
+  const top = grain === 'jours' ? daysTopMargin(columns) : 24 + extraTop;
+  const margins = { t: top, r: hMargins.r, b: cutWeeks.size ? 42 : 26, l: hMargins.l }, height = 260;
+  const y = d3.scaleLinear([0, d3.max(columns, c => c.total) || 1], [height - margins.b, margins.t]).nice(4);
   const scroll = createScroll(container, width, margins, height);
   const svg = d3.select(scroll.frame).append('svg')
     .attr('width', scroll.width).attr('viewBox', `0 0 ${width} ${height}`);
@@ -287,9 +370,9 @@ export function drawTrends(container, ctx) {
     .attr('d', s => s.path).attr('fill', s => s.color);
   // Day, week or month in progress: dashed outline because its total is not final. No dimmed fill: a model's tint
   // would look like an older version.
-  const outlineTop = c => y(c.total ?? 0) - (hasUnknownValue(c) ? 14 : 4);
+  const outlineTop = c => y(c.total ?? 0) - (hasUnknownValue(c) ? UNKNOWN_OUTLINE_TOP : OUTLINE_PAD);
   // Narrow daily bars: the outline stops halfway to the neighbor
-  const pad = grain === 'jours' ? Math.min(4, (x.step() - barWidth) / 2) : 4;
+  const pad = grain === 'jours' ? Math.min(OUTLINE_PAD, (x.step() - barWidth) / 2) : OUTLINE_PAD;
   svg.append('g').selectAll('rect').data(columns.filter(c => c.inProgress && c.calls)).join('rect')
     .attr('class', 'cc-en-cours').attr('fill', 'none').attr('rx', 4)
     .attr('stroke', 'var(--color-fg-muted)').attr('stroke-width', 1.5).attr('stroke-dasharray', '4 3')
@@ -299,23 +382,20 @@ export function drawTrends(container, ctx) {
   svg.append('g').selectAll('rect').data(columns.filter(hasUnknownValue)).join('rect')
     .attr('class', 'cc-vue-inconnu').attr('fill', 'none').attr('rx', 2)
     .attr('x', c => left(c.key)).attr('width', barWidth)
-    .attr('y', c => y(c.total ?? 0) - 11).attr('height', 9);
+    .attr('y', c => y(c.total ?? 0) - UNKNOWN_CAP_TOP).attr('height', 9);
   // Declared resets in front of the bars: a heavy usage day would hide the line
   if (grain === 'jours') {
     for (const style of RESET_STYLES) {
       drawLines(resets.declared.filter(r => r.style === style), RESET_COLOR, style);
     }
   }
-  // Note wider than its column: sit above the tallest bar it spans
-  const span = Math.ceil(Math.max(0, HALF_LABEL / x.step() - 0.5));
-  const peak = i => Math.min(...columns.slice(Math.max(0, i - span), i + span + 1).map(c => y(c.total ?? 0)));
-  const incomplete = grain === 'mois' ? tr('bar.incomplet') : tr('bar.incomplete');
-  const note = c => (c.inProgress ? tr('en.cours') : incomplete);
-  svg.append('g').selectAll('text').data(grain === 'jours' ? [] : columns.filter(c => c.inProgress || c.missing))
-    .join('text').text(note)
-    .attr('x', c => mid(c.key)).attr('y', c => peak(columns.indexOf(c)) - 14)
+  // Note wider than its column: sit above the tallest bar and ornament it spans
+  const notes = layoutBarNotes(rawNotes, columns, x.step(), mid, y);
+  svg.append('g').selectAll('text').data(notes)
+    .join('text').text(n => n.text)
+    .attr('x', n => n.x).attr('y', n => n.y)
     .attr('text-anchor', 'middle').style('font-size', 'var(--cds-font-size-caption)')
-    .attr('fill', c => (c.inProgress ? 'var(--color-fg-muted)' : 'var(--color-warn)'));
+    .attr('fill', n => (n.inProgress ? 'var(--color-fg-muted)' : 'var(--color-warn)'));
   // Current day: in the top margin, since lower down a multi-day-wide label would cover reset lines.
   // It sits at the far right: if centering would clip, right-align to the frame edge.
   const atEdge = c => mid(c.key) > width - HALF_LABEL;
