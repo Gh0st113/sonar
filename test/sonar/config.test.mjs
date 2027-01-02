@@ -48,6 +48,13 @@ test('config: defaults, auto language from the locale, invalid values ignored', 
   assert.equal(readConfig({ quotaLog: false, quotaLogPath: ' /custom/q.jsonl ' }).logPath, '/custom/q.jsonl');
   assert.equal(readConfig({ quotaLog: true, quotaLogPath: '/custom/q.jsonl' }).log, '/custom/q.jsonl');
   assert.equal(readConfig({ quotaLog: true, quotaLogPath: '/custom/q.jsonl' }).logPath, '/custom/q.jsonl');
+  // Background dashboard refresh: on by default, `dashboardAuto: false` disables it, the interval is in minutes.
+  assert.equal(readConfig().dashboardAuto, true);
+  assert.equal(readConfig({ dashboardAuto: false }).dashboardAuto, false);
+  assert.equal(readConfig({ dashboardEveryMin: 10 }).dashboardEveryMs, 600_000);
+  assert.equal(readConfig({ dashboardEveryMin: 0 }).dashboardEveryMs, DEFAULTS.dashboardEveryMs); // out of bounds
+  assert.equal(readConfig({ dashboardEveryMin: 1.5 }).dashboardEveryMs, DEFAULTS.dashboardEveryMs); // not whole
+  assert.equal(readConfig({ dashboardEveryMin: 2000 }).dashboardEveryMs, DEFAULTS.dashboardEveryMs);
 });
 
 test('plugin options: the defaults declared, written under each field and used are the same', () => {
@@ -57,6 +64,7 @@ test('plugin options: the defaults declared, written under each field and used a
     language: 'auto', clock: 'auto', banner: DEFAULTS.banner, segments: SEGMENTS.join(','),
     paceWarn: DEFAULTS.pace.warn, paceAlert: DEFAULTS.pace.alert, quotaWarn: DEFAULTS.quota.warn, quotaAlert: DEFAULTS.quota.alert,
     protectedBranches: DEFAULTS.branches.join(','), quotaLog: false, quotaLogPath: DEFAULTS.logPath,
+    dashboardAuto: DEFAULTS.dashboardAuto, dashboardEveryMin: DEFAULTS.dashboardEveryMs / 60_000,
   });
   for (const locale of ['', 'fr-FR', 'en-US']) assert.deepEqual(readConfig(declared, locale), readConfig({}, locale), locale);
   // The host leaves texts and numbers never set empty: the description is the only place where the user sees the default.

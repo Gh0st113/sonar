@@ -231,6 +231,8 @@ them. New sessions use the new values; those already open keep theirs.
 | `protectedBranches` | Protected branches | names separated by commas; `""` disables the list | `main,master` |
 | `quotaLog` | Usage limit log | `true` turns on the [usage limit log](#usage-limit-log-off-by-default) | `false` |
 | `quotaLogPath` | Usage limit log file | path of that log | empty: `~/.claude/sonar/quota-log.jsonl` |
+| `dashboardAuto` | Dashboard background refresh | `false` turns off the background refresh after answers | `true` |
+| `dashboardEveryMin` | Dashboard refresh interval | minimum minutes between two background runs, 1 to 1440 | `3` |
 
 Good to know on the Claude Desktop screen:
 
@@ -275,17 +277,22 @@ zero npm dependencies, no background HTTP server) is bundled directly under `plu
 (requiring Node.js 22+; `--sonar` keeps settings and archive in `~/.conso-tokens`, or `CONSO_TOKENS_DIR` if set, even when the plugin runs from a clone), emits one self-contained `~/.conso-tokens/data/dashboard.html` with all tables, CSS, JS and D3 inlined,
 and opens it in the default browser.
 
-**The open page keeps itself up to date, without a server.** After an answer, sonar starts
-`cli.mjs update --sonar --auto` in the background. That script decides, the same way for both apps: it runs only if the
-dashboard was opened from sonar in the last 7 days and if the last run is at least 3 minutes old. The export then writes
+**The dashboard data keeps itself up to date, without a server.** After an answer, sonar starts
+`cli.mjs update --sonar --auto` in the background, whether the dashboard was ever opened or not: while sonar is
+active, the data stays fresh. That script decides, the same way for both apps: it runs only if the last run is at
+least 3 minutes old (the `dashboardEveryMin` setting, 1 to 1440 minutes; `dashboardAuto: false` turns the background
+refresh off), it waits a few seconds so the answer's logs are flushed first, and a run that finds nothing new
+rewrites nothing. It never opens the browser — only `/sonar dashboard` or the **Dashboard** button does. The
+export then writes
 `dashboard-date.js` beside the page: the date of the figures, nothing else. When you come back to the tab or its window,
-the page reads that file and reloads if it is newer. It also checks every minute while it is visible but you are working
+the page reads that file and reloads if it is newer. It also checks every 30 seconds while it is visible but you are working
 elsewhere, on another screen for example; it waits while you scroll it or move the mouse over it. A reload keeps your
 settings, the section and the position. The page does not reload by itself when you would lose something: a folder, model
 or search filter, a sort, a date range being entered, selected text, or a tool other than the one it opens on. Use the
 **Reload** link next to the age of the data. A `dashboard.html` copied to a web site has neither
-the link nor the reload. While `~/.conso-tokens` does not exist, no script is started in the background. In Claude, an
-answer given during the 3 minutes is caught up by the one-minute timer. Antigravity has no such timer: its last answer
+the link nor the reload. The first background run creates `~/.conso-tokens` and the dashboard file, without opening
+anything. In Claude, an
+answer given during the wait is caught up by the one-minute timer. Antigravity has no such timer: its last answer
 can be missing until the next one. For exact figures, click **Dashboard**.
 
 ## How it works

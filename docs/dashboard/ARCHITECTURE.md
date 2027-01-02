@@ -18,7 +18,12 @@ per-source presence booleans (`consoSourcesDonnees`), read by an open `dashboard
 Static page, background regeneration: no server. After an answer, `plugin/claude/dashboard.ts` (`refreshDashboard`) or
 `plugin/antigravity/lib/dashboard.mjs` (`refreshInBackground`) starts `cli.mjs update --sonar --auto`. `cli.mjs`
 (`prepareSonar`) alone decides, under the data lock, from `sonar-refresh.json`; it is the only reader and writer of that
-file. `--claude-dir` (passed by Claude's launcher when `CLAUDE_CONFIG_DIR` is set) is persisted in `claude.configDir` and
+file. The decision is only the throttle (`--auto-gap`, the `dashboardEveryMin` setting) and the Claude-profile check
+below: a run happens even before the first opening (it then creates the data folder), and no background run opens the
+browser. The run sleeps `--auto-delay` (10 s) after the throttle check and before the lock so the last answer's logs
+are flushed. A run that finds nothing new rewrites nothing: aggregate keeps the previous `donnees.json` (content
+compared, `genereLe` ignored), export writes only changed files, and the cli skips the export when neither aggregated
+file changed. `--claude-dir` (passed by Claude's launcher when `CLAUDE_CONFIG_DIR` is set) is persisted in `claude.configDir` and
 forwarded as `CLAUDE_CONFIG_DIR` to `aggregate` across clicks and `--auto` runs from both apps (cleared on return to the
 default Claude profile; an `--auto --claude-dir` from a different profile exits `0` without mixing archives). `CONSO_TOKENS_ATTENTE_MS`, set by `cli.mjs` for a click, makes `aggregate` and `export` wait
 for the lock.

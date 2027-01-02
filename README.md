@@ -173,7 +173,7 @@ by folder, by model and by session, and the quota history. It needs [Node.js](ht
 
 <sub>Simulated data, not real usage.</sub>
 
-It is 100% local: it counts your tokens and never keeps the text of your conversations. The page keeps itself up to date for 7 days. The
+It is 100% local: it counts your tokens and never keeps the text of your conversations. Its data keeps itself up to date in the background while sonar is active (settings `dashboardAuto`, `dashboardEveryMin`); the browser only opens on demand. The
 [dashboard guide](plugin/dashboard/README.md) describes all the charts, the options and use without sonar.
 
 ## FAQ

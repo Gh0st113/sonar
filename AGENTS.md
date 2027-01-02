@@ -8,7 +8,7 @@ maintainer and release guide: `docs/maintaining.md` / `docs/maintaining.fr.md`.
   cache state, session cost and git branch. During normal sessions they only read figures the host already has: no model call. The Antigravity
   plugin adds a short fixed text (tool sheet, skill header) to each request: keep it short, a test checks its length.
   `plugin/dashboard/` bundles the `conso-tokens` dashboard (own `package.json` for standalone npm releases and `AGENTS.md`; tests live in `test/dashboard/` and screenshots/architecture docs in `docs/dashboard/`, outside `plugin/`): `export.mjs` emits both `export/*.json` (for `conso-tokens serve`) and a single self-contained `dashboard.html` opened directly by `/sonar dashboard`
-  or the **Dashboard** button in both apps (requires Node.js 22+). For 7 days after an opening, both apps refresh it in the background after an answer (`cli.mjs update --sonar --auto`).
+  or the **Dashboard** button in both apps (requires Node.js 22+). Both apps refresh its data in the background after an answer (`cli.mjs update --sonar --auto`), even before the first opening; the browser only opens on demand. Settings `dashboardAuto` (on/off) and `dashboardEveryMin` (interval) tune it.
 - **Layout**: `plugin/` is what users install, for both apps. `plugin/core/` is the logic they share, one file per topic, with no I/O; the gauge colours are in `gauge.mjs`, nowhere else.
   Claude Desktop reads `plugin/.claude-plugin/plugin.json` and `plugin/claude/` (`hooks.json`, `register.tsx` (events),
   `state.ts` (settings, texts, account), `session-cache.ts` (session log restored at start), `dashboard.ts` (bundled dashboard runner),

@@ -16,6 +16,9 @@ export const DEFAULTS = {
   segments: SEGMENTS,
   branches: ['main', 'master'],
   banner: false,
+  // Background dashboard refresh: on unless `dashboardAuto` is false; minimum interval in ms (option: minutes, 1..1440).
+  dashboardAuto: true,
+  dashboardEveryMs: 180_000,
   // Quota reading log: null = disabled, otherwise the quotaLogPath option as is (empty = default path).
   log: null,
   // Custom quota log path, kept even when quotaLog is off so the dashboard still reads an existing log.
@@ -24,6 +27,8 @@ export const DEFAULTS = {
 
 const toList = (v) => (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(',') : [])
   .map((x) => x.trim().toLowerCase()).filter(Boolean);
+/** Background refresh interval: the `dashboardEveryMin` option in whole minutes (1..1440), returned in ms. */
+const everyMs = (v) => (Number.isInteger(v) && v >= 1 && v <= 1440 ? v * 60_000 : DEFAULTS.dashboardEveryMs);
 /**
  * Default field by field, then the pair must stay consistent (0 ≤ warn ≤ alert ≤ max), else full default.
  * @param {number | undefined} a warn value
@@ -67,7 +72,7 @@ export const hostLanguage = (intl, system) => (system && (!intl || /^en-us$/i.te
  * `hostLocale`: the environment's language (e.g. "fr-FR"), used when language = auto.
  * @param {object} [options] user plugin options (userConfig)
  * @param {string} [hostLocale] environment's language, used when language = auto
- * @returns {{ language: string, clock: string, pace: { warn: number, alert: number }, quota: { warn: number, alert: number }, segments: string[], branches: string[], banner: boolean, log: string | null, logPath: string }} full config
+ * @returns {{ language: string, clock: string, pace: { warn: number, alert: number }, quota: { warn: number, alert: number }, segments: string[], branches: string[], banner: boolean, dashboardAuto: boolean, dashboardEveryMs: number, log: string | null, logPath: string }} full config
  */
 export function readConfig(options = {}, hostLocale = '') {
   const o = options ?? {};
@@ -86,6 +91,9 @@ export function readConfig(options = {}, hostLocale = '') {
     branches,
     // Option `banner`. The old `placement` is no longer read.
     banner: o.banner === true,
+    // Background dashboard refresh: `dashboardAuto: false` disables it, `dashboardEveryMin` sets the minimum gap.
+    dashboardAuto: o.dashboardAuto !== false,
+    dashboardEveryMs: everyMs(o.dashboardEveryMin),
     log: o.quotaLog === true ? String(o.quotaLogPath ?? '') : null,
     logPath: String(o.quotaLogPath ?? '').trim(),
   };

@@ -2,7 +2,8 @@
 // Fast fail-open lifecycle hook for Antigravity (SessionStart, Stop: never on the per-tool critical path).
 // Records active session metadata (conversationId, transcriptPath, cwd, modelName) so the Sonar
 // Side Pane and CLI statusLine know where to read live cache & git status without spending any tokens.
-// After each turn, refreshes the dashboard opened in the last 7 days, in the background (cli.mjs --auto decides).
+// After each turn, refreshes the dashboard data in the background when `dashboardAuto` is on (cli.mjs --auto
+// decides); the browser is never opened.
 // With quotaLog on, also appends the conversation's folder to sessions-index.jsonl for conso-tokens.
 import { appendSessionIndex, recordSession } from '../lib/conversations.mjs';
 import { refreshInBackground } from '../lib/dashboard.mjs';
@@ -23,7 +24,7 @@ const STOP_MIN_AGE_MS = 5_000;
  * @param {string} [options.dataDir] Sonar data folder
  * @param {number} [options.now] current time, in ms
  * @param {function} [options.measure] background measurement starter
- * @param {function} [options.refresh] background dashboard refresh starter
+ * @param {function} [options.refresh] background dashboard refresh starter, called with `{ everyMs }`
  * @returns {Object} always {}, the hook answer
  */
 export function processHookPayload(payload, {
@@ -52,7 +53,8 @@ export function processHookPayload(payload, {
     if (payload.hookEventName === 'Stop') measure(dataDir, now, STOP_MIN_AGE_MS);
   }
   // Even without the quota log. After the index, which gives the dashboard the folder of the conversation.
-  if (payload.hookEventName === 'Stop') refresh();
+  // `dashboardAuto` off disables the background refresh; the interval setting is forwarded to `cli.mjs`.
+  if (payload.hookEventName === 'Stop' && cfg.dashboardAuto) refresh({ everyMs: cfg.dashboardEveryMs });
 
   return {};
 }

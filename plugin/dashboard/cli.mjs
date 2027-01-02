@@ -2,13 +2,12 @@
 // "conso-tokens" CLI (issue #19): runs scripts from the package directory, regardless of current working directory.
 // Each subcommand runs in its own Node process (same options as "node script.mjs"); exit code is propagated.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseAggregateOptions } from './aggregate.mjs';
 import { withLock, writeAtomic } from './lib/files.mjs';
-import { chooseBase } from './lib/settings.mjs';
 import { DAY_MS, MINUTE_MS } from './lib/time.mjs';
 
 const script = name => fileURLToPath(new URL(`./${name}`, import.meta.url));
@@ -43,8 +42,10 @@ const HELP_UPDATE = `Usage: conso-tokens update [--logs <dir>]... [--quota-log <
   --full                 re-reads all logs even if unchanged and rewrites the archive
   --sonar                reserved for the sonar plugin: settings and data in ~/.conso-tokens, even from a clone
                          (CONSO_TOKENS_DIR still takes precedence)
-  --auto                 with --sonar: background refresh after a reply, only if the dashboard was opened
-                         within the last 7 days and the last run was at least 3 minutes ago
+  --auto                 with --sonar: background refresh after a reply, at most every 3 minutes, even before the
+                         first opening; never opens the browser
+  --auto-gap <ms>        with --auto: minimum ms between two background runs (default 180000)
+  --auto-delay <ms>      with --auto: ms to wait before reading anything, so the last answer's logs are flushed
   --claude-dir <dir>     with --sonar: Claude Code folder (CLAUDE_CONFIG_DIR) passed by sonar
   --help, -h             prints this help`;
 
@@ -64,14 +65,30 @@ const run = (name, args, env = process.env) => {
 // Tracks updates triggered by sonar (in data folder): last open, last run, and per-app paths.
 // Each app only knows its own paths; otherwise one would drop the other's readings from the page.
 const TRACKER_FILE = 'sonar-refresh.json';
-const MAX_OPEN_AGE_MS = 7 * DAY_MS;
 const AUTO_GAP_MS = 3 * MINUTE_MS;
+/** Widest `--auto-gap` accepted (ms): a day. */
+const MAX_AUTO_GAP_MS = DAY_MS;
+/** Widest `--auto-delay` accepted (ms): two minutes. */
+const MAX_AUTO_DELAY_MS = 2 * MINUTE_MS;
 const CLICK_WAIT_MS = MINUTE_MS;
 /** Exit code for --auto when it should retry later (last run too recent, or lock busy); matches lock exit code. */
 const LATER = 3;
 
 const textOrNull = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const sameDir = (a, b) => (process.platform === 'win32' && a && b ? a.toLowerCase() === b.toLowerCase() : a === b);
+
+/**
+ * Stamps (mtime:size) of the aggregated files, to detect a background run that wrote nothing new. Missing files
+ * stamp as '', so a first run or a deleted file always counts as changed.
+ * @param {string} dataDir data folder holding donnees.json
+ * @returns {string[]} one stamp per aggregated file
+ */
+const dataStamps = (dataDir) => ['donnees.json', 'donnees-antigravity.json'].map((name) => {
+  try {
+    const st = statSync(join(dataDir, name));
+    return `${st.mtimeMs}:${st.size}`;
+  } catch { return ''; }
+});
 
 /**
  * Extracts `--claude-dir` from `options` before `parseAggregateOptions` (only valid with `--sonar`).
@@ -93,7 +110,29 @@ function extractClaudeDir(options) {
 }
 
 /**
- * Reads the sonar refresh tracker; a missing or corrupt file acts as an empty tracker rebuilt on next open.
+ * Extracts a `--<name> <ms>` option from `options` before `parseAggregateOptions` (only valid with `--sonar --auto`).
+ * @param {string[]} options mutable CLI argument list
+ * @param {string} name option name, without dashes
+ * @param {number} max largest accepted value, in ms
+ * @returns {number | null} parsed milliseconds, or null when absent
+ */
+function extractMsOption(options, name, max) {
+  let value = null;
+  for (let i = 0; i < options.length; i++) {
+    if (options[i] !== `--${name}`) continue;
+    if (value !== null) throw new Error(`--${name} can only be specified once`);
+    const raw = options[i + 1];
+    if (!raw || !/^\d+$/.test(raw)) throw new Error(`--${name}: expected a whole number of milliseconds`);
+    value = Number(raw);
+    if (value > max) throw new Error(`--${name}: at most ${max} ms`);
+    options.splice(i, 2);
+    i--;
+  }
+  return value;
+}
+
+/**
+ * Reads the sonar refresh tracker; a missing or corrupt file acts as an empty tracker rebuilt on the next run.
  * @param {string} file path to the tracker JSON file
  * @returns {{ openedAt: number, lastRunAt: number, claude: Object, antigravity: Object }} normalized tracker state
  */
@@ -126,19 +165,20 @@ const isRecent = (ts, durationMs, now) => ts <= now && now - ts < durationMs;
 
 /**
  * Decides whether a `--sonar --auto` run should be skipped before acquiring the lock.
- * @param {{ openedAt: number, lastRunAt: number, claude: Object }} tracker sonar refresh tracker state
+ * @param {{ lastRunAt: number, claude: Object }} tracker sonar refresh tracker state
  * @param {number} now reference timestamp in ms
  * @param {string | null} resolvedClaudeDir resolved `--claude-dir`, if provided
  * @param {boolean} hasClaudeQuotaLog true when an incoming `--quota-log` identifies a Claude auto
+ * @param {number} [gapMs] minimum ms between two runs (`--auto-gap`, default AUTO_GAP_MS)
  * @returns {number | null} exit code when nothing should run, or null to proceed
  */
-function skipAuto(tracker, now, resolvedClaudeDir, hasClaudeQuotaLog) {
-  // --auto does not count as an open: otherwise the 7-day window would extend forever
-  if (!isRecent(tracker.openedAt, MAX_OPEN_AGE_MS, now)) return 0;
+function skipAuto(tracker, now, resolvedClaudeDir, hasClaudeQuotaLog, gapMs = AUTO_GAP_MS) {
+  // Runs even before the first opening: while sonar is active, the dashboard data stays fresh. Only the throttle
+  // and the profile check below can skip a run.
   // A passed quota log identifies Claude's default profile too; a bare auto remains available to Antigravity.
   if ((resolvedClaudeDir !== null || hasClaudeQuotaLog) && tracker.claude.configDir !== undefined
     && !sameDir(resolvedClaudeDir, tracker.claude.configDir)) return 0;
-  return isRecent(tracker.lastRunAt, AUTO_GAP_MS, now) ? LATER : null;
+  return isRecent(tracker.lastRunAt, gapMs, now) ? LATER : null;
 }
 
 /**
@@ -147,31 +187,33 @@ function skipAuto(tracker, now, resolvedClaudeDir, hasClaudeQuotaLog) {
  * @param {string[]} options remaining aggregate CLI arguments
  * @param {{ logDirs: string[], quotaLog: string | null }} parsed parsed aggregate options
  * @param {string | null} claudeDirOpt value of `--claude-dir`, if given
- * @returns {Promise<{ code: number } | { options: string[], env: Object }>} early exit code or child process args
+ * @param {{ gapMs?: number, delayMs?: number }} [autoOpts] `--auto-gap` / `--auto-delay` values
+ * @returns {Promise<{ code: number } | { options: string[], env: Object, dataDir: string }>} exit code or child args
  */
-async function prepareSonar(auto, options, { logDirs, quotaLog }, claudeDirOpt) {
+async function prepareSonar(auto, options, { logDirs, quotaLog }, claudeDirOpt,
+  { gapMs = AUTO_GAP_MS, delayMs = 0 } = {}) {
   process.env.CONSO_TOKENS_SONAR = '1';
-  if (auto) {
-    // config.mjs creates the data directory: if never opened, the dashboard must not write anything
-    const here = fileURLToPath(new URL('.', import.meta.url));
-    const { base } = chooseBase({ here, exists: existsSync, env: process.env, home: homedir(), join });
-    if (!existsSync(base)) return { code: 0 };
-  }
+  // config.mjs creates the data directory on import: the first --auto run builds the dashboard even if it was
+  // never opened, without opening the browser.
   const { DATA_DIR } = await import('./lib/config.mjs');
   const file = join(DATA_DIR, TRACKER_FILE);
   const isAntigravity = process.env.CONSO_TOKENS_ANTIGRAVITY === '1';
   const resolvedClaudeDir = claudeDirOpt ? resolve(claudeDirOpt) : null;
   const hasClaudeQuotaLog = quotaLog !== null;
   // Read first without locking: usually there is nothing to do and nothing is written
-  const skip = auto ? skipAuto(readTracker(file), Date.now(), resolvedClaudeDir, hasClaudeQuotaLog) : null;
+  const skip = auto ? skipAuto(readTracker(file), Date.now(), resolvedClaudeDir, hasClaudeQuotaLog, gapMs) : null;
   if (skip !== null) return { code: skip };
+  // Flush delay: let the last answer's transcript lines reach disk before anything is read. Slept after the
+  // throttle check and before the lock, so a sleeping run holds nothing and a click in between simply wins (the
+  // locked re-check below sees its run).
+  if (auto && delayMs > 0) await delay(delayMs);
   const waitMs = auto ? 0 : CLICK_WAIT_MS;
   let tracker;
   const code = await withLock(DATA_DIR, () => {
     tracker = readTracker(file);
     const now = Date.now();
     if (auto) {
-      const skipLocked = skipAuto(tracker, now, resolvedClaudeDir, hasClaudeQuotaLog);
+      const skipLocked = skipAuto(tracker, now, resolvedClaudeDir, hasClaudeQuotaLog, gapMs);
       if (skipLocked !== null) return skipLocked;
       // After an Antigravity-only open, record the Claude profile once, including the default profile (null).
       if ((resolvedClaudeDir !== null || hasClaudeQuotaLog) && tracker.claude.configDir === undefined) {
@@ -181,6 +223,7 @@ async function prepareSonar(auto, options, { logDirs, quotaLog }, claudeDirOpt) 
       // other app, an older plugin) replays this path instead of a stale one.
       if (quotaLog !== null) tracker.claude.quotaLog = resolve(quotaLog);
     } else {
+      // Still recorded: older bundled cli.mjs gate --auto on a recent opening (7-day window).
       tracker.openedAt = now;
       if (isAntigravity) {
         tracker.antigravity = { dataDir: textOrNull(process.env.SONAR_DATA_DIR) };
@@ -208,6 +251,7 @@ async function prepareSonar(auto, options, { logDirs, quotaLog }, claudeDirOpt) 
   if (antigravity.dataDir && !env.SONAR_DATA_DIR) env.SONAR_DATA_DIR = antigravity.dataDir;
   return {
     env,
+    dataDir: DATA_DIR,
     options: [
       ...options,
       // Directory deleted since: aggregate would reject the entire update
@@ -227,6 +271,7 @@ else if (cmd === 'update') {
   const aggregateArgs = sonarIdx === -1 ? args : args.toSpliced(sonarIdx, 1);
   let claudeDirOpt = null;
   let auto = false;
+  let autoOpts = {};
   let updateOpts;
   try {
     if (sonarIdx !== -1) claudeDirOpt = extractClaudeDir(aggregateArgs);
@@ -234,6 +279,12 @@ else if (cmd === 'update') {
     const autoIdx = sonarIdx === -1 ? -1 : aggregateArgs.indexOf('--auto');
     auto = autoIdx !== -1;
     if (auto) aggregateArgs.splice(autoIdx, 1);
+    // --auto-gap and --auto-delay only make sense with --auto: otherwise they stay and are rejected as unknown
+    if (auto) {
+      const gapMs = extractMsOption(aggregateArgs, 'auto-gap', MAX_AUTO_GAP_MS);
+      const delayMs = extractMsOption(aggregateArgs, 'auto-delay', MAX_AUTO_DELAY_MS);
+      autoOpts = { ...(gapMs !== null ? { gapMs } : {}), ...(delayMs !== null ? { delayMs } : {}) };
+    }
     updateOpts = parseAggregateOptions(aggregateArgs);
   } catch (e) {
     console.error(`conso-tokens update: ${e.message}\n\n${HELP_UPDATE}`);
@@ -253,7 +304,7 @@ else if (cmd === 'update') {
         options: aggregateArgs, env: { ...process.env, CONSO_TOKENS_ATTENTE_MS: String(CLICK_WAIT_MS) },
       };
       if (sonarIdx !== -1) {
-        try { ready = await prepareSonar(auto, aggregateArgs, updateOpts, claudeDirOpt); }
+        try { ready = await prepareSonar(auto, aggregateArgs, updateOpts, claudeDirOpt, autoOpts); }
         catch (e) {
           if (e?.code !== 'LOCK_BUSY') throw e;
           if (!auto) console.error(`conso-tokens update: ${e.message}`);
@@ -262,8 +313,15 @@ else if (cmd === 'update') {
       }
       if (ready.code !== undefined) process.exitCode = ready.code;
       else {
+        // A background run stamps the aggregated files before and after: when aggregate wrote nothing new, the
+        // export is skipped entirely (no table, no HTML, no date file rewritten).
+        const before = auto && ready.dataDir ? dataStamps(ready.dataDir) : null;
         const code = run('aggregate.mjs', ready.options, ready.env);
-        process.exitCode = code !== 0 ? code : run('export.mjs', [], ready.env);
+        if (code !== 0) process.exitCode = code;
+        else {
+          const noop = before !== null && dataStamps(ready.dataDir).every((s, i) => s === before[i]);
+          process.exitCode = noop ? 0 : run('export.mjs', [], ready.env);
+        }
       }
     }
   }

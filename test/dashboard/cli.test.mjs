@@ -2,7 +2,9 @@
 import './clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
@@ -158,55 +160,66 @@ function sonarHome() {
 
 const MINUTE = 6e4, DAY = 864e5;
 
-test('update --sonar --auto: silent before first open, then at most every 3 minutes for 7 days', () => {
+test('update --sonar --auto: runs even before the first open, throttled, and rewrites nothing on a no-op', () => {
   const m = sonarHome();
   try {
-    // Never opened: silent, and no directory created
+    // Never opened, no data folder: the background refresh runs and creates everything (no browser involved here).
     let r = m.update(['--auto']);
-    assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
-    assert.equal(existsSync(join(m.home, '.conso-tokens')), false);
-
-    // Directory exists (npm conso-tokens), but never opened by sonar: also does nothing
-    mkdirSync(m.data, { recursive: true });
-    r = m.update(['--auto']);
-    assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
-    assert.deepEqual(readdirSync(m.data), []);
-
-    assert.equal(m.update().status, 0);
-    const { openedAt } = m.readTracker();
-    assert.ok(Math.abs(Date.now() - openedAt) < MINUTE);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^dashboard -> /m);
+    assert.equal(existsSync(join(m.home, '.conso-tokens', 'data', 'dashboard.html')), true);
+    const first = m.readTracker();
+    assert.equal(first.openedAt, 0, '--auto is not an opening');
+    assert.ok(Date.now() - first.lastRunAt < MINUTE);
     const { genereLe } = m.readData();
-    assert.equal(readFileSync(join(m.data, 'dashboard-date.js'), 'utf8'),
-      `globalThis.consoDateDonnees = "${genereLe}";\n`
-      + 'globalThis.consoSourcesDonnees = {"claude":true};\n');
-    assert.ok(readFileSync(join(m.data, 'dashboard.html'), 'utf8').includes(genereLe));
+    const htmlMtime = statSync(join(m.data, 'dashboard.html')).mtimeMs;
 
     // Too soon: exit code 3, no message and no recalculation
     r = m.update(['--auto']);
     assert.deepEqual([r.status, r.stdout, r.stderr], [3, '', '']);
     assert.equal(m.readData().genereLe, genereLe);
 
-    // After 3 minutes: recalculates without extending openedAt
-    const opened = Date.now() - 2 * DAY;
-    m.patchTracker({ openedAt: opened, lastRunAt: Date.now() - 3 * MINUTE });
-    assert.equal(m.update(['--auto']).status, 0);
-    assert.notEqual(m.readData().genereLe, genereLe);
-    assert.equal(m.readTracker().openedAt, opened);
-    assert.ok(Date.now() - m.readTracker().lastRunAt < MINUTE);
-
-    // Clock moved backwards does not block: a run "in the future" is not recent
-    m.patchTracker({ lastRunAt: Date.now() + DAY });
-    assert.match(m.update(['--auto']).stdout, /^dashboard -> /m);
-
-    // Not opened in 7 days, or corrupted tracker: stops refreshing
-    m.patchTracker({ openedAt: Date.now() - 7 * DAY, lastRunAt: 0 });
+    // After 3 minutes with nothing new: the run happens but rewrites nothing (no export, same date, same file).
+    m.patchTracker({ lastRunAt: Date.now() - 3 * MINUTE });
     r = m.update(['--auto']);
-    assert.deepEqual([r.status, r.stdout], [0, '']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /\(unchanged: /);
+    assert.doesNotMatch(r.stdout, /^dashboard -> /m);
+    assert.equal(m.readData().genereLe, genereLe);
+    assert.equal(statSync(join(m.data, 'dashboard.html')).mtimeMs, htmlMtime);
+    assert.equal(m.readTracker().openedAt, 0);
+
+    // A new reply changes the data: the run recalculates and exports again, still without marking an opening.
+    m.writeReply(join(m.home, '.claude', 'projects'), 'msg_b');
+    m.patchTracker({ lastRunAt: Date.now() - 3 * MINUTE });
+    r = m.update(['--auto']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^dashboard -> /m);
+    assert.notEqual(m.readData().genereLe, genereLe);
+    assert.equal(m.readTracker().openedAt, 0);
+
+    // Clock moved backwards does not block: a run "in the future" is not recent (nothing new: no export).
+    m.patchTracker({ lastRunAt: Date.now() + DAY });
+    r = m.update(['--auto']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /unique replies/);
+
+    // Corrupted tracker: the run is not blocked and rebuilds it
     writeFileSync(m.tracker, '{');
     r = m.update(['--auto']);
-    assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
-    assert.equal(m.update().status, 0, 'opening again rebuilds the tracker');
-    assert.ok(m.readTracker().openedAt > 0);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(m.readTracker().lastRunAt > 0);
+
+    // A manual open records openedAt (older bundled cli.mjs still gate --auto on it) and refreshes the page files.
+    m.patchTracker({ lastRunAt: 0 });
+    assert.equal(m.update().status, 0);
+    const { openedAt } = m.readTracker();
+    assert.ok(Math.abs(Date.now() - openedAt) < MINUTE);
+    const { genereLe: openedGenereLe } = m.readData();
+    assert.equal(readFileSync(join(m.data, 'dashboard-date.js'), 'utf8'),
+      `globalThis.consoDateDonnees = "${openedGenereLe}";\n`
+      + 'globalThis.consoSourcesDonnees = {"claude":true};\n');
+    assert.ok(readFileSync(join(m.data, 'dashboard.html'), 'utf8').includes(openedGenereLe));
   } finally {
     rmSync(m.base, { recursive: true, force: true });
   }
@@ -221,6 +234,50 @@ test('update --auto without --sonar: unknown option', () => {
     });
     assert.equal(r.status, 2);
     assert.match(r.stderr, /unknown option "--auto"/);
+  } finally {
+    rmSync(m.base, { recursive: true, force: true });
+  }
+});
+
+test('update --sonar --auto: --auto-gap sets the minimum interval, --auto-delay waits before reading', () => {
+  const m = sonarHome();
+  try {
+    // A custom 10-minute gap: a run 3 minutes after the last one is still too soon, 11 minutes is enough.
+    assert.equal(m.update(['--auto', '--auto-gap', String(10 * MINUTE)]).status, 0);
+    m.patchTracker({ lastRunAt: Date.now() - 3 * MINUTE });
+    assert.equal(m.update(['--auto', '--auto-gap', String(10 * MINUTE)]).status, 3);
+    m.patchTracker({ lastRunAt: Date.now() - 11 * MINUTE });
+    assert.equal(m.update(['--auto', '--auto-gap', String(10 * MINUTE)]).status, 0);
+    // Without the option the default 3-minute gap applies again.
+    m.patchTracker({ lastRunAt: Date.now() - 2 * MINUTE });
+    assert.equal(m.update(['--auto']).status, 3);
+    // The delay waits before reading anything: measured on the wall clock.
+    m.patchTracker({ lastRunAt: 0 });
+    const start = Date.now();
+    assert.equal(m.update(['--auto', '--auto-delay', '300']).status, 0);
+    assert.ok(Date.now() - start >= 300, 'the run waited before aggregating');
+  } finally {
+    rmSync(m.base, { recursive: true, force: true });
+  }
+});
+
+test('update --sonar --auto: --auto-gap and --auto-delay are validated and need --auto', () => {
+  const m = sonarHome();
+  try {
+    const cases = [
+      [['--auto', '--auto-gap', 'abc'], /--auto-gap: expected a whole number/],
+      [['--auto', '--auto-gap', String(2 * DAY)], /--auto-gap: at most/],
+      [['--auto', '--auto-gap', '1000', '--auto-gap', '2000'], /--auto-gap can only be specified once/],
+      [['--auto', '--auto-delay', '-5'], /--auto-delay: expected a whole number/],
+      [['--auto', '--auto-delay', String(3 * MINUTE)], /--auto-delay: at most/],
+      [['--auto-gap', '1000'], /unknown option "--auto-gap"/],
+      [['--auto-delay', '1000'], /unknown option "--auto-delay"/],
+    ];
+    for (const [args, pattern] of cases) {
+      const r = m.update(args);
+      assert.equal(r.status, 2, `update ${args.join(' ')}`);
+      assert.match(r.stderr, pattern);
+    }
   } finally {
     rmSync(m.base, { recursive: true, force: true });
   }
@@ -361,7 +418,9 @@ test('update --sonar --auto: --quota-log cannot cross Claude profiles', () => {
     assert.equal(m.readTracker().lastRunAt, 0);
     assert.equal(m.readData().reponsesUniques, 1);
 
-    // The bare auto form used by Antigravity still reuses the saved profile and its quota log.
+    // The bare auto form used by Antigravity still reuses the saved profile and its quota log. A new reply makes
+    // the run change something, so it goes all the way to the export.
+    m.writeReply(join(alt, 'projects'), 'msg_alt2');
     const autoAgy = m.update(['--auto']);
     assert.equal(autoAgy.status, 0, autoAgy.stderr);
     assert.match(autoAgy.stdout, /^dashboard -> /m);
@@ -394,10 +453,12 @@ test('update --sonar: --claude-dir and claude.configDir isolate ~/.claude across
     assert.equal(m.readTracker().lastRunAt, 0);
     assert.equal(m.readData().reponsesUniques, 1, '--auto from another profile must not pollute archive');
 
-    // --auto without --claude-dir (real Antigravity form, no CONSO_TOKENS_ANTIGRAVITY): computes A, not ~/.claude
+    // --auto without --claude-dir (real Antigravity form, no CONSO_TOKENS_ANTIGRAVITY): computes A, not ~/.claude.
+    // Nothing changed since the click: the run happens but rewrites nothing (no "dashboard ->" line).
     const autoAgy = m.update(['--auto']);
     assert.equal(autoAgy.status, 0, autoAgy.stderr);
-    assert.match(autoAgy.stdout, /^dashboard -> /m);
+    assert.match(autoAgy.stdout, /unique replies/);
+    assert.doesNotMatch(autoAgy.stdout, /^dashboard -> /m);
     assert.equal(m.readData().reponsesUniques, 1, 'Antigravity --auto must not read ~/.claude/projects');
 
     const agyClick = m.update([], agy);
@@ -472,11 +533,11 @@ test('update: lock busy -> --auto exits silently; manual and click updates wait 
     const auto = m.update(['--auto']);
     assert.deepEqual([auto.status, auto.stdout, auto.stderr], [3, '', '']);
     assert.equal(m.readTracker().lastRunAt, 0, 'must retry later: computation did not happen');
-    // Nothing to do: lock is not even requested
-    const { openedAt } = m.readTracker();
-    m.patchTracker({ openedAt: 0 });
-    assert.equal(m.update(['--auto']).status, 0);
-    m.patchTracker({ openedAt });
+    // Nothing to do (another Claude profile): exit 0, so the lock is not even requested (else it would exit 3).
+    const { claude } = m.readTracker();
+    m.patchTracker({ claude: { ...claude, configDir: join(m.base, 'other-profile') } });
+    assert.equal(m.update(['--auto', '--claude-dir', join(m.base, 'this-profile')]).status, 0);
+    m.patchTracker({ claude });
 
     // Without --sonar, a clone would store data in its own folder: pass the test directory explicitly.
     // CONSO_TOKENS_ATTENTE_MS=0 in the parent env must not cut off lock waiting.

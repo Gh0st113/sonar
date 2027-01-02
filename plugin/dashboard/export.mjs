@@ -10,7 +10,7 @@ import { buildTables, isLegacyFormat } from './lib/tables.mjs';
 import { buildAntigravityTables, SUFFIX } from './lib/aggregates-antigravity.mjs';
 import { checkData, checkAntigravity, formatReport } from './lib/checks.mjs';
 import { repoStatus } from './lib/repo.mjs';
-import { withLock, writeAtomic, isMainScript } from './lib/files.mjs';
+import { withLock, writeAtomicIfChanged, isMainScript } from './lib/files.mjs';
 import { buildStandaloneHtml } from './lib/bundle.mjs';
 
 export const HELP = `Usage: conso-tokens export
@@ -190,24 +190,24 @@ async function main(argv) {
 
       mkdirSync(outDir, { recursive: true });
       for (const [name, rows] of Object.entries(allTables)) {
-        writeAtomic(join(outDir, `${name}.json`), JSON.stringify(rows));
+        writeAtomicIfChanged(join(outDir, `${name}.json`), JSON.stringify(rows));
       }
       // Manifest: sorted table names written in this run; used by the local server and update routine
-      writeAtomic(join(outDir, '_tables.json'), JSON.stringify(Object.keys(allTables).sort()));
+      writeAtomicIfChanged(join(outDir, '_tables.json'), JSON.stringify(Object.keys(allTables).sort()));
       // Source disabled since last run: stop serving its leftover tables (removed after the manifest)
       for (const f of readdirSync(outDir)) {
         if (f.endsWith(`${SUFFIX}.json`) && !Object.hasOwn(allTables, f.slice(0, -'.json'.length))) {
           rmSync(join(outDir, f), { force: true });
         }
       }
-      writeAtomic(htmlFile, standaloneHtml);
+      writeAtomicIfChanged(htmlFile, standaloneHtml);
       // Data timestamp and present sources, re-read by an open page to detect staleness (page/update.js, page/app.js).
       // Written last: a page reloading too early would otherwise read the previous file.
       const dataSources = {
         claude: Boolean(tables.jours.length),
         ...(antigravityData ? { antigravity: Boolean(antigravityTables.jours_antigravity.length) } : {}),
       };
-      writeAtomic(join(DATA_DIR, 'dashboard-date.js'),
+      writeAtomicIfChanged(join(DATA_DIR, 'dashboard-date.js'),
         `globalThis.consoDateDonnees = ${JSON.stringify(data.genereLe ?? null)};\n`
         + `globalThis.consoSourcesDonnees = ${JSON.stringify(dataSources)};\n`);
     });

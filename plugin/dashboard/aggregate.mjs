@@ -26,7 +26,7 @@ import { aggregateAntigravity } from './lib/aggregates-antigravity.mjs';
 import { writePageSettings, readPageSettings } from './lib/page-settings.mjs';
 import { DATA_DIRS } from './lib/settings.mjs';
 import { weeklyQuotas } from './lib/quotas-antigravity.mjs';
-import { withLock, realPath, writeAtomic, isMainScript } from './lib/files.mjs';
+import { withLock, realPath, writeJsonAtomicIfChanged, isMainScript } from './lib/files.mjs';
 
 export const HELP = 'Usage: conso-tokens aggregate [--output <file>] [--logs <dir>]... '
   + `[--quota-log <file>] [--antigravity] [--full]
@@ -340,16 +340,19 @@ async function main(argv) {
         cycle: RESET_CYCLE, resets: RESETS, exactResets: EXACT_RESETS, cache: CACHE, projectName, timeZone: TIMEZONE,
         promotions: PROMOTIONS, fableCredits: FABLE_CREDITS,
       });
-      writeAtomic(output, JSON.stringify({
+      // Nothing new since the last run (same replies, readings, prices): keep the previous file and its date, so a
+      // background run that found nothing rewrites nothing and the open page does not reload.
+      const donneesWritten = writeJsonAtomicIfChanged(output, {
         genereLe: new Date().toISOString(), lignesUsage: lines, illisibles: unreadable,
         ...(failedFiles ? { fichiersEnEchec: failedFiles } : {}), reponsesUniques: archive.calls.size,
         reset: { jour: RESET_CYCLE.day, heureUTC: RESET_CYCLE.hourUTC, fuseau: 'UTC' }, timeZone: TIMEZONE,
         tarifs: prices, paliers: tiers, ...computed,
-      }, null, 1));
+      }, ['genereLe']);
 
       const failDetail = failedFiles ? `, ${failedFiles} failed file(s)` : '';
       console.log(`${archive.calls.size} unique replies (${lines} "usage" lines, ${unreadable} unreadable`
-        + `${failDetail}), ${computed.sessions.length} sessions, ${sonar.length} sonar readings -> ${output}`);
+        + `${failDetail}), ${computed.sessions.length} sessions, ${sonar.length} sonar readings `
+        + (donneesWritten ? `-> ${output}` : `(unchanged: ${output})`));
       let archiveDetail = `(unchanged: ${archiveFile})`;
       if (customTarget) archiveDetail = '(in memory, custom --output)';
       else if (archiveWritten) archiveDetail = `-> ${archiveFile}`;
@@ -372,10 +375,10 @@ async function main(argv) {
         responses, compactions: antigravityArchive.compactages.values(), prices, tiers, timeZone: TIMEZONE,
         quotas: weeklyQuotas(readQuotas(homedir()), Date.now()),
       });
-      writeAtomic(antigravityOutput, JSON.stringify({
+      writeJsonAtomicIfChanged(antigravityOutput, {
         genereLe: new Date().toISOString(), source: antigravity.id, costKind: antigravity.costKind, timeZone: TIMEZONE,
         champsAbsents: missingFields, ...pricedAntigravity,
-      }, null, 1));
+      }, ['genereLe']);
       if (responses.length) printCost(pricedAntigravity, antigravityOutput);
     });
   } catch (e) {

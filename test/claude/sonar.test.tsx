@@ -1770,15 +1770,15 @@ test('/sonar dashboard: forwards custom quotaLogPath even when quotaLog is off, 
   ])
 })
 
-test('dashboard refresh: no process while never opened; a click includes the last answer, so nothing runs after it', FR, async ($, on) => {
+test('dashboard refresh: runs even when never opened; a click includes the last answer, so nothing runs after it', FR, async ($, on) => {
   const runs: string[] = []
   let exitCode = 3
   let clickCode = 1
-  let folder = false
+  let opened = 0
   const clock = mockEngine(on, {
     git: 'no-repo',
     onProcess: (argv) => {
-      if (argv[0] === 'open' || argv[0] === 'xdg-open') return { exitCode: 0, stdout: '', stderr: '' }
+      if (argv[0] === 'open' || argv[0] === 'xdg-open') { opened++; return { exitCode: 0, stdout: '', stderr: '' } }
       if (argv[0] !== 'node') return undefined
       if (argv[1] === '--version') runs.push('probe')
       else runs.push(argv.includes('--auto') ? 'auto' : 'click')
@@ -1791,22 +1791,20 @@ test('dashboard refresh: no process while never opened; a click includes the las
     },
   })
   on('env.get', (_, e) => ({ value: ({ CLAUDE_PLUGIN_ROOT: '/plugins/sonar', HOME: '/Users/alice' } as Record<string, string>)[e.name] }))
-  on('fs.exists', (_, e) => ({ value: folder && enginePath(e.path) === '/Users/alice/.conso-tokens' }))
+  on('fs.exists', () => ({ value: false }))
   await startSession($)
   const answer = async () => {
     await $.turn.complete({ turnId: 't', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
     await clock.advance(1_000)
   }
 
-  await answer()
-  await clock.advance(600_000)
-  expect(runs).toEqual([])
-
   const since = () => runs.splice(0).filter(r => r !== 'probe')
-  // Asked again later (code 3), then a click fails: the pending refresh still runs, 3 minutes after the click.
-  folder = true
+  // Never opened: the first answer still refreshes the data in the background, and the browser stays closed.
   await answer()
   expect(since()).toEqual(['auto'])
+  expect(opened).toBe(0)
+
+  // Asked again later (code 3), then a click fails: the pending refresh still runs, 3 minutes after the click.
   await runSonar($, 'dashboard')
   expect(since()).toEqual(['click'])
   exitCode = 0
@@ -1867,6 +1865,7 @@ test('dashboard refresh: after an answer, at most every 3 minutes, and caught up
   await answer()
   expect(updates).toEqual([[
     'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto',
+    '--auto-gap', '180000', '--auto-delay', '10000',
     '--quota-log', '/Users/alice/.claude/sonar/quota-log.jsonl',
   ]])
 
@@ -1919,7 +1918,8 @@ test('dashboard refresh: --auto forwards a custom quotaLogPath like a manual ope
   await $.turn.complete({ turnId: 't', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
   await clock.advance(1_000)
   expect(updates).toEqual([[
-    'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto', '--quota-log', '/custom/quotas.jsonl',
+    'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto',
+    '--auto-gap', '180000', '--auto-delay', '10000', '--quota-log', '/custom/quotas.jsonl',
   ]])
 })
 
@@ -1940,6 +1940,7 @@ test('dashboard refresh: --auto forwards the default path when quotaLogPath is c
   await clock.advance(1_000)
   expect(updates).toEqual([[
     'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto',
+    '--auto-gap', '180000', '--auto-delay', '10000',
     '--quota-log', '/Users/alice/.claude/sonar/quota-log.jsonl',
   ]])
 })
@@ -1961,8 +1962,59 @@ test('dashboard refresh: --auto resolves ~/ quotaLogPath even when quotaLog is o
   await clock.advance(1_000)
   expect(updates).toEqual([[
     'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto',
+    '--auto-gap', '180000', '--auto-delay', '10000',
     '--quota-log', '/Users/alice/custom/quotas.jsonl',
   ]])
+})
+
+test('dashboard refresh: dashboardAuto off starts no background run', { options: { ...FR.options, dashboardAuto: false } }, async ($, on) => {
+  const updates: string[][] = []
+  const clock = mockEngine(on, {
+    git: 'no-repo',
+    onProcess: (argv) => {
+      if (argv[0] !== 'node') return undefined
+      if (argv[1] === '--version') return { exitCode: 0, stdout: 'v22.11.0\n', stderr: '' }
+      updates.push(argv)
+      return { exitCode: 0, stdout: 'dashboard -> /Users/alice/.conso-tokens/data/dashboard.html\n', stderr: '' }
+    },
+  })
+  on('env.get', (_, e) => ({ value: ({ CLAUDE_PLUGIN_ROOT: '/plugins/sonar', HOME: '/Users/alice' } as Record<string, string>)[e.name] }))
+  await startSession($)
+  await $.turn.complete({ turnId: 't', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+  await clock.advance(600_000)
+  expect(updates).toEqual([])
+})
+
+test('dashboard refresh: dashboardEveryMin sets the gap passed to cli.mjs and the client throttle', { options: { ...FR.options, dashboardEveryMin: 10 } }, async ($, on) => {
+  const updates: string[][] = []
+  const clock = mockEngine(on, {
+    git: 'no-repo',
+    onProcess: (argv) => {
+      if (argv[0] !== 'node') return undefined
+      if (argv[1] === '--version') return { exitCode: 0, stdout: 'v22.11.0\n', stderr: '' }
+      updates.push(argv)
+      return { exitCode: 0, stdout: 'dashboard -> /Users/alice/.conso-tokens/data/dashboard.html\n', stderr: '' }
+    },
+  })
+  on('env.get', (_, e) => ({ value: ({ CLAUDE_PLUGIN_ROOT: '/plugins/sonar', HOME: '/Users/alice' } as Record<string, string>)[e.name] }))
+  await startSession($)
+  const answer = async () => {
+    await $.turn.complete({ turnId: 't', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+    await clock.advance(1_000)
+  }
+  await answer()
+  expect(updates).toEqual([[
+    'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto',
+    '--auto-gap', '600000', '--auto-delay', '10000',
+    '--quota-log', '/Users/alice/.claude/sonar/quota-log.jsonl',
+  ]])
+  // 5 minutes later: past the old 3-minute gap, within the new 10-minute one, so no new run.
+  await answer()
+  await clock.advance(300_000)
+  expect(updates).toHaveLength(1)
+  // Past the 10-minute gap, the timer catches the pending answer up.
+  await clock.advance(360_000)
+  expect(updates).toHaveLength(2)
 })
 
 test('dashboard refresh: --auto forwards CLAUDE_CONFIG_DIR and handles code 3 racing with a click (success vs failure)', FR, async ($, on) => {
@@ -2022,7 +2074,9 @@ test('dashboard refresh: --auto forwards CLAUDE_CONFIG_DIR and handles code 3 ra
   releaseClick!()
   await Promise.all([firstAnswer, clickOk])
   expect(updates[0]).toEqual([
-    'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto', '--claude-dir', '/Users/alice/.claude-alt',
+    'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto',
+    '--auto-gap', '180000', '--auto-delay', '10000',
+    '--claude-dir', '/Users/alice/.claude-alt',
     '--quota-log', '/Users/alice/.claude/sonar/quota-log.jsonl',
   ])
   expect(updates).toHaveLength(2)

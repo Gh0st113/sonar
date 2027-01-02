@@ -58,7 +58,7 @@ export function bindReload({ state, hasUnsaved, reload = () => globalThis.locati
   document.addEventListener('visibilitychange', check);
   // Window stayed visible alongside the app: returning changes focus without changing visibility
   globalThis.addEventListener?.('focus', check);
-  // Page watched without clicking into it (second monitor): neither event fires. Check every minute unless in
+  // Page watched without clicking into it (second monitor): neither event fires. Check every 30 s unless in
   // use: focus, or wheel/pointer/key activity in the last minute, which do not grant focus.
   let lastActivity = 0;
   for (const eventName of ['wheel', 'pointermove', 'keydown']) {
@@ -67,7 +67,7 @@ export function bindReload({ state, hasUnsaved, reload = () => globalThis.locati
   // unref: under Node, the timer would keep tests from exiting
   setInterval(() => {
     if (!document.hasFocus() && Date.now() - lastActivity >= 6e4) check();
-  }, 6e4).unref?.();
+  }, 3e4).unref?.();
 }
 
 export function mountUpdateCard({

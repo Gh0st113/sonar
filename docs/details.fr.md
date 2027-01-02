@@ -236,6 +236,8 @@ régler. Les nouvelles sessions prennent les nouvelles valeurs ; celles déjà o
 | `protectedBranches` | Protected branches | noms séparés par des virgules ; `""` désactive la liste | `main,master` |
 | `quotaLog` | Usage limit log | `true` active le [journal des relevés](#journal-des-relevés-de-quota-désactivé-par-défaut) | `false` |
 | `quotaLogPath` | Usage limit log file | chemin de ce journal | vide : `~/.claude/sonar/quota-log.jsonl` |
+| `dashboardAuto` | Dashboard background refresh | `false` désactive le calcul en arrière-plan après les réponses | `true` |
+| `dashboardEveryMin` | Dashboard refresh interval | minutes minimum entre deux calculs en arrière-plan, de 1 à 1440 | `3` |
 
 Bon à savoir sur l'écran de Claude Desktop :
 
@@ -282,18 +284,22 @@ ligne, zéro dépendance npm, sans serveur HTTP d'arrière-plan) est embarqué d
 `~/.conso-tokens`, ou `CONSO_TOKENS_DIR` si elle est définie, même quand le plugin tourne depuis un clone), génère un unique fichier autonome
 `~/.conso-tokens/data/dashboard.html` (tables JSON, CSS, JS et D3 embarqués) et l'ouvre dans le navigateur.
 
-**La page ouverte reste à jour toute seule, sans serveur.** Après une réponse, sonar lance
-`cli.mjs update --sonar --auto` en arrière-plan. Ce script décide, de la même façon pour les deux applis : il ne calcule
-que si le tableau de bord a été ouvert depuis sonar dans les 7 derniers jours, et si le dernier calcul a au moins
-3 minutes. L'export écrit alors `dashboard-date.js` à côté de la page : la date des chiffres, rien d'autre. Quand vous
-revenez sur l'onglet ou sa fenêtre, la page lit ce fichier et se recharge s'il est plus récent. Elle vérifie aussi chaque
-minute quand elle est visible mais que vous travaillez ailleurs, par exemple sur un autre écran ; elle attend si vous la
+**Les données du tableau de bord restent à jour toute seule, sans serveur.** Après une réponse, sonar lance
+`cli.mjs update --sonar --auto` en arrière-plan, que le tableau de bord ait déjà été ouvert ou non : tant que sonar est
+actif, les données restent fraîches. Ce script décide, de la même façon pour les deux applis : il ne calcule que si le
+dernier calcul a au moins 3 minutes (le réglage `dashboardEveryMin`, de 1 à 1440 minutes ; `dashboardAuto: false`
+désactive le calcul en arrière-plan), il attend quelques secondes que les journaux de la réponse soient écrits, et un
+calcul qui ne trouve rien de nouveau ne réécrit rien. Il n'ouvre jamais le navigateur — seul `/sonar tableau` ou le
+bouton **Tableau de bord** le fait. L'export écrit alors `dashboard-date.js` à côté de la page : la date des chiffres, rien d'autre. Quand vous
+revenez sur l'onglet ou sa fenêtre, la page lit ce fichier et se recharge s'il est plus récent. Elle vérifie aussi toutes les
+30 secondes quand elle est visible mais que vous travaillez ailleurs, par exemple sur un autre écran ; elle attend si vous la
 faites défiler ou si la souris bouge dessus. Vos réglages, la section et la position sont gardés. Elle ne se recharge pas
 toute seule si vous deviez y perdre quelque chose : un filtre (dossier, modèle ou recherche), un tri, une plage de dates
 en cours de saisie, du texte sélectionné, ou un autre outil que celui de l'ouverture. Utilisez alors le lien
 **Recharger**, à côté de l'âge des données. Un `dashboard.html` copié sur un site n'a ni ce lien ni
-le rechargement. Tant que `~/.conso-tokens` n'existe pas, aucun script n'est lancé en arrière-plan. Dans Claude, une
-réponse arrivée pendant les 3 minutes est rattrapée par la minuterie d'une minute. Antigravity n'a pas cette minuterie :
+le rechargement. Le premier calcul en arrière-plan crée `~/.conso-tokens` et le fichier du tableau de bord, sans rien
+ouvrir. Dans Claude, une
+réponse arrivée pendant l'attente est rattrapée par la minuterie d'une minute. Antigravity n'a pas cette minuterie :
 sa dernière réponse peut manquer jusqu'à la suivante. Pour des chiffres exacts, cliquez sur **Tableau de bord**.
 
 ## Fonctionnement

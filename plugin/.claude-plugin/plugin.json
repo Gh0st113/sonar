@@ -20,6 +20,8 @@
     "quotaAlert": { "type": "number", "title": "Limit alert (%)", "description": "Usage turning a limit red whatever the pace. Default: 90", "default": 90 },
     "protectedBranches": { "type": "string", "title": "Protected branches", "description": "Comma-separated branches flagged with a warning. Cleared after being set: none. Default: main,master", "default": "main,master" },
     "quotaLog": { "type": "boolean", "title": "Usage limit log", "description": "Append a JSON line to a local file whenever the 5h or 7d usage % (or its reset time) changes. Default: off", "default": false },
-    "quotaLogPath": { "type": "string", "title": "Usage limit log file", "description": "Path of that JSONL file. Default, when empty: ~/.claude/sonar/quota-log.jsonl", "default": "" }
+    "quotaLogPath": { "type": "string", "title": "Usage limit log file", "description": "Path of that JSONL file. Default, when empty: ~/.claude/sonar/quota-log.jsonl", "default": "" },
+    "dashboardAuto": { "type": "boolean", "title": "Dashboard background refresh", "description": "Refresh the dashboard data in the background after your answers, without opening the browser. Default: true", "default": true },
+    "dashboardEveryMin": { "type": "number", "title": "Dashboard refresh interval (minutes)", "description": "Minimum minutes between two background dashboard refreshes, 1 to 1440. Default: 3", "default": 3 }
   }
 }

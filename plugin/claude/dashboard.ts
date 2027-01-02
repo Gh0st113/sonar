@@ -3,7 +3,7 @@
 // self-contained dashboard.html in the default browser.
 import type { EngineInterface } from 'claude-code'
 
-import { browserOpenCommands, parseDashboardPath } from '../core/dashboard.mjs'
+import { browserOpenCommands, DASHBOARD_FLUSH_MS, parseDashboardPath } from '../core/dashboard.mjs'
 import { needsHome, resolveLogPath } from '../core/quota-log.mjs'
 import { cfg, homeFolder, orUndefined } from './state.ts'
 
@@ -16,8 +16,6 @@ const MIN_NODE_MAJOR = 22
 /** Maximum time (ms) allowed for the OS browser opener command. */
 const OPEN_TIMEOUT_MS = 5_000
 
-/** Shortest time (ms) between two background refreshes: the one `cli.mjs --auto` applies for both apps. */
-const AUTO_INTERVAL_MS = 180_000
 /** Shortest time (ms) before asking again after AUTO_LATER. */
 const AUTO_RETRY_MS = 60_000
 /** Exit code of `cli.mjs --auto` when it must be asked again later (last run too recent, or another one in progress). */
@@ -234,7 +232,7 @@ async function runOpenDashboard($: EngineInterface): Promise<DashboardResult> {
   // This run includes the answers given so far: no background refresh for them, unless it fails.
   const wasPending = autoPending
   autoPending = false
-  nextAutoAt = (await $.clock.now()) + AUTO_INTERVAL_MS
+  nextAutoAt = (await $.clock.now()) + cfg.dashboardEveryMs
   // Started once: a failure or a timeout is never retried with another Node.js.
   const res = await orUndefined(() => $.process.run([node, ...args], { timeoutMs: UPDATE_TIMEOUT_MS }))
   if (!res || res.exitCode !== 0) {
@@ -267,28 +265,29 @@ export function openDashboard($: EngineInterface): Promise<DashboardResult> {
  * Refreshes the dashboard data in the background, without opening the browser nor reporting anything.
  * @remarks
  * Called after each answer, then by the one-minute timer: an answer given too soon after a refresh is caught up later.
- * `cli.mjs --auto` decides whether there is anything to do (dashboard opened in the last 7 days, last run at least
- * 3 minutes old, whichever app made it).
+ * `cli.mjs --auto` decides whether there is anything to do (last run at least `dashboardEveryMs` old, whichever app
+ * made it). It runs even before the first opening — while sonar is active the dashboard data stays fresh — and never
+ * opens the browser. Disabled by the `dashboardAuto` setting; `cli.mjs` also waits `DASHBOARD_FLUSH_MS` (`--auto-delay`)
+ * before reading, so the last answer's logs are flushed.
  * @param $ engine interface
  * @param answered true when an answer has just ended
  */
 export async function refreshDashboard($: EngineInterface, answered = false): Promise<void> {
+  if (!cfg.dashboardAuto) return
   if (answered) autoPending = true
   if (!autoPending) return
   const now = await $.clock.now()
   if (!autoPending || activeRun || now < nextAutoAt) return
   // Set in the same step as the check: concurrent calls never start it twice.
-  nextAutoAt = now + AUTO_INTERVAL_MS
+  nextAutoAt = now + cfg.dashboardEveryMs
   autoPending = false
   const cliPath = await resolveDashboardCli($)
   if (!cliPath) return
   const home = await homeFolder($)
-  // No data folder: the dashboard was never opened, no process to start.
-  if (home && !(await orUndefined(() => $.env.get('CONSO_TOKENS_DIR')))
-    && (await orUndefined(() => $.fs.exists(`${home.replace(/[\\/]+$/, '')}/.conso-tokens`))) === false) return
   autoNode ??= await findNode($, home, await detectWindows($, cliPath))
   if (!autoNode) return
-  const args = [cliPath, 'update', '--sonar', '--auto']
+  const args = [cliPath, 'update', '--sonar', '--auto',
+    '--auto-gap', String(cfg.dashboardEveryMs), '--auto-delay', String(DASHBOARD_FLUSH_MS)]
   const claudeDir = (await orUndefined(() => $.env.get('CLAUDE_CONFIG_DIR')))?.trim().replace(/[\\/]+$/, '')
   if (claudeDir) args.push('--claude-dir', claudeDir)
   // Forward the default too: omitting the option would replay the tracker's previous custom path.

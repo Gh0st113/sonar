@@ -256,40 +256,35 @@ test('file page: on tab return, reloads only if the sibling date file is newer',
   }
 });
 
-test('file page: visible without focus, checks every minute; pauses while being used', t => {
+test('file page: visible without focus, checks every 30 s; pauses while being used', t => {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.parse(READ_CLAUDE) });
   localServer = false;
   state.raw = { reglages: settings(READ_CLAUDE) };
   const { listeners, seen, returnToTab } = openAsFile();
-  const minute = (visibilityState, focus) => {
+  const poll = (visibilityState, focus) => {
     Object.assign(globalThis.document, { visibilityState, hasFocus: () => focus });
-    t.mock.timers.tick(MINUTE);
+    t.mock.timers.tick(30_000);
     return [seen.requests.length, seen.reloads];
   };
   try {
     returnToTab(READ_CLAUDE);
-    assert.deepEqual(minute('visible', false), [2, 0], 'nothing new');
+    assert.deepEqual(poll('visible', false), [2, 0], 'nothing new');
     returnToTab('2026-12-22T13:09:00.000Z', 'hidden');
-    assert.deepEqual(minute('hidden', false), [2, 0], 'hidden tab');
-    assert.deepEqual(minute('visible', true), [2, 0], 'page in active use');
-    assert.deepEqual(minute('visible', false), [3, 1]);
-    // Wheel, pointer and keyboard do not focus the window: wait a full 60 s of idle time (59 s: blocked)
+    assert.deepEqual(poll('hidden', false), [2, 0], 'hidden tab');
+    assert.deepEqual(poll('visible', true), [2, 0], 'page in active use');
+    assert.deepEqual(poll('visible', false), [3, 1]);
+    // Wheel, pointer and keyboard do not focus the window: a check needs a full 60 s without gesture.
+    // Each gesture lands right after a poll, so the next polls come 30 s (blocked) and 60 s (checks) later.
     for (const gesture of ['wheel', 'pointermove', 'keydown']) {
       const [requests, reloads] = [seen.requests.length, seen.reloads];
-      t.mock.timers.tick(1000);
       listeners[gesture]();
-      t.mock.timers.tick(59_000);
-      assert.deepEqual([seen.requests.length, seen.reloads], [requests, reloads], `${gesture}, blocked at 59 s`);
-      assert.deepEqual(minute('visible', false), [requests + 1, reloads + 1], `${gesture}, idle minute`);
-      // Gesture right on the tick: still blocked at 59 s, reloads at +1 s (exact 60 s)
-      listeners[gesture]();
-      t.mock.timers.tick(59_000);
-      assert.deepEqual([seen.requests.length, seen.reloads], [requests + 1, reloads + 1], `${gesture}, exact 59 s`);
-      t.mock.timers.tick(1000);
-      assert.deepEqual([seen.requests.length, seen.reloads], [requests + 2, reloads + 2], `${gesture}, exact 60 s`);
+      t.mock.timers.tick(30_000);
+      assert.deepEqual([seen.requests.length, seen.reloads], [requests, reloads], `${gesture}, blocked at 30 s`);
+      t.mock.timers.tick(30_000);
+      assert.deepEqual([seen.requests.length, seen.reloads], [requests + 1, reloads + 1], `${gesture}, idle at 60 s`);
     }
     seen.unsaved = true;
-    assert.deepEqual(minute('visible', false), [10, 7], 'a filter or sort would be lost');
+    assert.deepEqual(poll('visible', false), [7, 4], 'a filter or sort would be lost');
   } finally {
     delete globalThis.consoDateDonnees;
   }

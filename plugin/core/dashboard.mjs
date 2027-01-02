@@ -1,5 +1,11 @@
 // Pure dashboard path and browser-opener helpers shared by Claude and Antigravity. No I/O.
 
+/**
+ * Ms a background refresh waits before reading anything, so the last answer's transcript lines are flushed to disk
+ * and included in that run. Passed to `cli.mjs` as `--auto-delay` by both launchers.
+ */
+export const DASHBOARD_FLUSH_MS = 10_000;
+
 function toWinPath(p) {
   const s = String(p).replace(/\//g, '\\');
   return s.startsWith('\\\\') ? `\\\\${s.slice(2).replace(/\\+/g, '\\')}` : s.replace(/\\+/g, '\\');

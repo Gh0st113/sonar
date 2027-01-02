@@ -76,10 +76,12 @@ test('sonar_open: no transcript path from the model, and cwd only for a workspac
     assert.equal(await used(second), second);
     assert.equal(await used(`${second}${path.sep}`), second);
     // Known only from an older session, or recorded with no list of workspaces; a session without a folder is harmless.
-    processHookPayload({ conversationId: 'c2', cwd: older, hookEventName: 'Stop' }, { dataDir: dir, homeDir: dir, now: T0 - H });
-    processHookPayload({ conversationId: 'c1', cwd: known, workspacePaths: [known, second], hookEventName: 'Stop' }, { dataDir: dir, homeDir: dir, now: T0 });
-    processHookPayload({ conversationId: 'c3', hookEventName: 'Stop' }, { dataDir: dir, homeDir: dir, now: T0 - 2 * H });
-    processHookPayload({ conversationId: 'c1', cwd: known, workspacePaths: [known, second], hookEventName: 'Stop' }, { dataDir: dir, homeDir: dir, now: T0 });
+    // refresh: no-op — these Stop calls must not start the real background dashboard refresh (fake home stays empty).
+    const noRefresh = { refresh: () => {} };
+    processHookPayload({ conversationId: 'c2', cwd: older, hookEventName: 'Stop' }, { dataDir: dir, homeDir: dir, now: T0 - H, ...noRefresh });
+    processHookPayload({ conversationId: 'c1', cwd: known, workspacePaths: [known, second], hookEventName: 'Stop' }, { dataDir: dir, homeDir: dir, now: T0, ...noRefresh });
+    processHookPayload({ conversationId: 'c3', hookEventName: 'Stop' }, { dataDir: dir, homeDir: dir, now: T0 - 2 * H, ...noRefresh });
+    processHookPayload({ conversationId: 'c1', cwd: known, workspacePaths: [known, second], hookEventName: 'Stop' }, { dataDir: dir, homeDir: dir, now: T0, ...noRefresh });
     assert.equal(await used(older), older);
     assert.equal(await used(undefined), known);
     // Anything else shows nothing, not the latest session's folder; a named conversation keeps its own.
