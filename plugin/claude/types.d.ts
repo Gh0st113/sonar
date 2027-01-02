@@ -39,6 +39,7 @@ declare module 'claude-code' {
       /** pane sections open (the desktop collapse chevrons); both true until collapsed */
       limitsOpen: boolean
       sessionOpen: boolean
+      historyOpen: boolean
       /** redraw counter (timer) */
       tick: number
     }

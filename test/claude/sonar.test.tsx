@@ -281,6 +281,67 @@ test('panel: each section collapses from its chevron and reopens (desktop); no t
   await terminal.unmount()
 })
 
+test('panel: the quota history block when the log holds two readings or more (desktop only)', { options: { ...FR.options, quotaLog: true } }, async ($, on) => {
+  mockEngine(on, { git: 'no-repo' })
+  mock.env(on, { USERPROFILE: 'C:\\\\Users\\\\moi' })
+  // Three readings, the last with the session's figures (with or without the session's own append, the alt is the same).
+  const line = (p5: number, p7: number, ts: number) => JSON.stringify({ ts: iso(ts), five_hour: { pct: p5 }, seven_day: { pct: p7 } })
+  mockDisk(on, { [LOG_PATH]: `${line(10, 40, T0 - 120_000)}\n${line(18, 44, T0 - 60_000)}\n${line(23, 41, T0)}\n` })
+  await startSession($)
+  const labels = async (ui: Awaited<ReturnType<typeof $.ui.mount>>) =>
+    (await ui.findAll({ type: 'Button' }) as { props: { label?: string } }[]).map(b => b.props.label)
+  // Three blocks, the history one last; its sparkline: two polylines, the baseline and the warn threshold (70 %) dashed.
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await labels(pane)).toEqual(['▾', '▾', '▾', 'Tableau de bord'])
+  expect(await pane.find({ type: 'Text', text: /^HISTORIQUE DES QUOTAS$/ })).toBeDefined()
+  const boxes = await pane.findAll({ type: 'Box' }) as { props: { borderStyle?: unknown } }[]
+  expect(boxes.filter(b => b.props.borderStyle === 'round')).toHaveLength(3)
+  const spark = (await pane.findAll({ type: 'Svg' } as never) as { props?: { source?: string; alt?: string; height?: number } }[])
+    .map(s => s.props ?? {}).find(s => s.source?.includes('<polyline'))
+  expect(spark?.source).toContain('viewBox="0 0 320 50"')
+  expect(spark?.source).toContain('y1="46"') // the baseline
+  expect(spark?.source).toContain('y1="16.6"') // the warn threshold, 70 % used
+  expect(spark?.source).toContain('stroke-dasharray="3,3"')
+  expect(spark?.source).toContain(`stroke="${'#5b8def'}"`) // the 5 h line, blue
+  expect(spark?.source).toContain(`stroke="${'#3fa66b'}"`) // the week line, green
+  expect(spark?.alt).toBe('Historique des quotas, Limite 5 h 23 %, Semaine 41 %')
+  expect(spark?.height).toBe(50)
+  // Collapsed: the chart goes, the title stays in its block.
+  await pane.press({ key: 'history' })
+  await pane.unmount()
+  const collapsed = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await labels(collapsed)).toEqual(['▾', '▾', '▸', 'Tableau de bord'])
+  expect(await collapsed.find({ type: 'Text', text: /^HISTORIQUE DES QUOTAS$/ })).toBeDefined()
+  const still = (await collapsed.findAll({ type: 'Svg' } as never) as { props?: { source?: string } }[])
+    .map(s => s.props?.source ?? '').some(s => s.includes('<polyline'))
+  expect(still).toBe(false)
+  await collapsed.unmount()
+  // The terminal never has the block (no Button, no Svg).
+  const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await terminal.find({ type: 'Text', text: /HISTORIQUE/ })).toBeUndefined()
+  await terminal.unmount()
+})
+
+test('panel: no history block with a single reading in the log', { options: { ...FR.options, quotaLog: true } }, async ($, on) => {
+  mockEngine(on, { git: 'no-repo' })
+  mock.env(on, { USERPROFILE: 'C:\\\\Users\\\\moi' })
+  // The exact reading the session's measure produces (same key): nothing is appended, the log stays at one line.
+  const single = JSON.stringify({
+    ts: iso(T0),
+    five_hour: { pct: 23, resets_at: iso(T0 + 2 * H).replace('.000Z', 'Z') },
+    seven_day: { pct: 41, resets_at: iso(T0 + 72 * H).replace('.000Z', 'Z') },
+  })
+  const { files: f } = mockDisk(on, { [LOG_PATH]: `${single}\n` })
+  await startSession($)
+  await waitFor()
+  expect(lines(f).length).toBe(1)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await pane.find({ type: 'Text', text: /HISTORIQUE/ })).toBeUndefined()
+  const boxes = await pane.findAll({ type: 'Box' }) as { props: { borderStyle?: unknown } }[]
+  expect(boxes.filter(b => b.props.borderStyle === 'round')).toHaveLength(2)
+  await pane.unmount()
+})
+
 test('/sonar with no placed panel: one line per element, no context or old symbols', FR, async ($, on) => {
   mockEngine(on)
   await startSession($)

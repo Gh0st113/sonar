@@ -21,6 +21,7 @@ svg{display:block;width:100%;height:8px}
 .note{font-size:11px}
 .sec{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:600;letter-spacing:0.05em;color:#9a988f}
 .bloc{border:1px solid #888;border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;row-gap:10px}
+.spark{display:block;width:100%;height:50px}
 .grille{display:flex;flex-wrap:wrap;column-gap:18px;row-gap:10px}
 .grille .col{width:45%}
 .grille .l{white-space:normal}
@@ -41,20 +42,34 @@ function barre(usage, temps, couleur) {
 }
 const jauge = (nom, val, coul, detail, barreHtml) =>
   `<div class="col"><div class="l">${nom} <span class="v" style="color:${coul}">${val}</span> (${detail})</div>${barreHtml}</div>`
+// Like historyDrawing (draw.tsx): the baseline, the warn threshold (70 %) dashed, one polyline per window, x by index.
+function spark(p5, p7) {
+  const W = 320, H = 50, pad = 4
+  const y = (v) => H - pad - (Math.min(100, Math.max(0, v)) / 100) * (H - pad * 2)
+  const pts = (vs) => vs.map((v, i) => `${(pad + (i / (vs.length - 1)) * (W - pad * 2)).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
+  return `<svg class="spark" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">`
+    + `<line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="#888" stroke-opacity="0.25" stroke-width="1"/>`
+    + `<line x1="${pad}" y1="${y(70).toFixed(1)}" x2="${W - pad}" y2="${y(70).toFixed(1)}" stroke="${C.avance}" stroke-opacity="0.25" stroke-dasharray="3,3" stroke-width="1"/>`
+    + `<polyline fill="none" stroke="${C.marge}" stroke-width="1.8" points="${pts(p7)}"/>`
+    + `<polyline fill="none" stroke="${C.temps}" stroke-width="1.8" points="${pts(p5)}"/>`
+    + `</svg>`
+}
 const T = {
   fr: { h5:'Limite 5 h', sem:'Semaine', cache:'Cache', chaud:'chaud', saisie:'Tapez / pour les commandes.',
     r5:'reset 21:10', rs:'17 %/j, reset dim. 11:00', rc:"99 % relu, jusqu'à 18:32", cout:'0,75 $', cout2:'2,40 $', p:(n)=>`${n} %`,
     marge:'de la marge', avance:'un peu trop vite', alerte:'limite en vue', froid:'cache bientôt froid',
     p5:'reset 15:00', ps:'20 %/j, reset ven. 13:00', pc:"92 % relu, jusqu'à 13:42", branche:'branche', depot:'mon-depot, 2 modifiés',
     nomCout:'coût', cout3:'12,84 $', effort:'Moyen', etat:'Sonar : pied + bandeau, durée du cache 1h.',
-    limites:'Limites et cache', session:'Dépôt et session',
+    limites:'Limites et cache', session:'Dépôt et session', histoire:'Historique des quotas',
+    log:'Relevés de quota : ~/.claude/sonar/quota-log.jsonl',
     leg:{ tempo:'écoulé', marge:'de la marge', avance:'un peu vite', alerte:'limite en vue', cache:'cache chaud' } },
   en: { h5:'5h limit', sem:'Week', cache:'Cache', chaud:'warm', saisie:'Type / for commands.',
     r5:'resets 9:10 PM', rs:'17%/d, resets Sun 11:00 AM', rc:'99% reused, until 6:32 PM', cout:'$0.75', cout2:'$2.40', p:(n)=>`${n}%`,
     marge:'room to spare', avance:'a bit too fast', alerte:'limit ahead', froid:'cache cooling soon',
     p5:'resets 3:00 PM', ps:'20%/d, resets Fri 1:00 PM', pc:'92% reused, until 1:42 PM', branche:'branch', depot:'my-repo, 2 modified',
     nomCout:'cost', cout3:'$12.84', effort:'Medium', etat:'Sonar: footer + banner, cache lifetime 1h.',
-    limites:'Usage limits & cache', session:'Workspace & session',
+    limites:'Usage limits & cache', session:'Workspace & session', histoire:'Quota history',
+    log:'Usage limit log: ~/.claude/sonar/quota-log.jsonl',
     leg:{ tempo:'elapsed', marge:'room to spare', avance:'ahead / warn', alerte:'limit ahead', cache:'warm cache' } },
 }
 const [nom, langue] = (location.hash.slice(1) || 'bandeau-fr').split('-')
@@ -97,7 +112,12 @@ const VUES = {
       <div class="ligne"><span class="k">${t.branche}</span><span><b>feat/x</b> <span class="dim">(${t.depot})</span></span></div>
       <div class="ligne"><span class="k">${t.nomCout}</span><span><b>${t.cout3}</b></span></div>
     </div>
-    <div class="dim note">${t.etat}</div></div>`,
+    <div class="bloc">
+      <div class="sec"><span>${t.histoire.toUpperCase()}</span><span class="dim">▾</span></div>
+      ${spark([15, 22, 28, 35, 41, 12, 18, 23], [22, 26, 30, 33, 36, 38, 40, 41])}
+    </div>
+    <div class="dim note" style="white-space:pre-line">${t.etat}
+${t.log}</div></div>`,
 }
 document.getElementById('vue').innerHTML = (VUES[nom] ?? VUES.bandeau)()
 </script></body></html>

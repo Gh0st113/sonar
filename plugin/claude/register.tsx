@@ -18,11 +18,11 @@ import { parseGitStatus, repoNameOf } from '../core/git.mjs'
 import { LOG_WINDOWS, needsHome, archivePathOf, resolveLogPath, readingKey, takeReading } from '../core/quota-log.mjs'
 import { freshQuotas, mergeReading } from '../core/quotas.mjs'
 import { FOOTER_KEYS, SEP_FOOTER, toText } from '../core/view.mjs'
-import { updateLog } from './quota-log.mjs'
+import { historyEntries, updateLog } from './quota-log.mjs'
 import { KEPT_KEY, account, cfg, configure, forcedTtl, homeFolder, orUndefined, setAccount, txt } from './state.ts'
 import { restoreCache } from './session-cache.ts'
 import { openDashboard, refreshDashboard } from './dashboard.ts'
-import { BLOCK, block, currentFooter, currentGauges, drawBanner, gaugeGrid, isBannerOn, legendRow, metaRow, phrase, sectionHeader, setBanner, svgOf } from './draw.tsx'
+import { BLOCK, block, currentFooter, currentGauges, drawBanner, gaugeGrid, historyDrawing, isBannerOn, legendRow, metaRow, phrase, sectionHeader, setBanner, svgOf } from './draw.tsx'
 
 // File plan: state (atoms, then module variables) → constants → reads (measure, readings) → git and timer → /sonar
 // notes → named handlers → register (engine events).
@@ -42,9 +42,10 @@ const ttl = atom({ plugin: 'sonar', key: 'ttl' } as const, null as '5m' | '1h' |
 /** Banner chosen by /sonar (null: the plugin option decides). */
 const bannerChoice = atom({ plugin: 'sonar', key: 'banner' } as const, null as boolean | null)
 const hidden = atom({ plugin: 'sonar', key: 'hidden' } as const, false)
-/** Pane sections open (the desktop chevrons); both open until collapsed, reset at each session start. */
+/** Pane blocks open (the desktop chevrons); all open until collapsed, reset at each session start. */
 const limitsOpen = atom({ plugin: 'sonar', key: 'limitsOpen' } as const, true)
 const sessionOpen = atom({ plugin: 'sonar', key: 'sessionOpen' } as const, true)
+const historyOpen = atom({ plugin: 'sonar', key: 'historyOpen' } as const, true)
 const tick = atom({ plugin: 'sonar', key: 'tick' } as const, 0)
 
 // Module variables: start from zero on a reload (register and session.start are replayed).
@@ -56,6 +57,8 @@ let gitRunning = false
 let logFilePath: string | undefined
 let lastKey = ''
 let pendingWrite: Promise<unknown> = Promise.resolve()
+// Quota history of the pane: the log reread at most every 30 s, never at each drawing (it can hold months).
+let historyCache: { at: number; entries: ReturnType<typeof historyEntries> } = { at: 0, entries: [] }
 // Kept reading in memory (detects early resets immediately without waiting for $.store, survives /clear) and write queue.
 let sessionReading: Reading | undefined
 let pendingKeep: Promise<unknown> = Promise.resolve()
@@ -95,6 +98,24 @@ async function resolveLog($: EngineInterface): Promise<string | undefined> {
   const home = needsHome(cfg.log) ? await homeFolder($) : undefined
   logFilePath ??= resolveLogPath(cfg.log, home)
   return logFilePath
+}
+
+/**
+ * The logged readings for the pane's history block: the log reread at most every 30 s, errors swallowed (no log,
+ * unreadable file: no block).
+ * @param $ engine interface
+ * @returns the entries, oldest first
+ */
+async function paneHistory($: EngineInterface) {
+  const now = await $.clock.now()
+  if (now - historyCache.at < 30_000) return historyCache.entries
+  const path = await resolveLog($)
+  const text = path && (await orUndefined(() => $.fs.exists(path)))
+    ? await orUndefined(() => $.fs.read(path))
+    : undefined
+  const entries = historyEntries(text === undefined ? undefined : String(text))
+  historyCache = { at: now, entries }
+  return entries
 }
 
 type Reading = NonNullable<ReturnType<typeof takeReading>>
@@ -292,12 +313,14 @@ async function onSessionStart(
     await update($, hidden, () => false)
     await update($, limitsOpen, () => true)
     await update($, sessionOpen, () => true)
+    await update($, historyOpen, () => true)
     await update($, cache, () => null)
     await update($, model, () => null)
     await update($, repoState, () => null)
     lastGitAt = 0
     logFilePath = undefined
     lastKey = ''
+    historyCache = { at: 0, entries: [] }
     sessionReading = undefined
     const id = await orUndefined(() => $.env.get('CLAUDE_CODE_ACCOUNT_UUID'))
     setAccount(id && /^[\w-]+$/.test(id) ? id : undefined)
@@ -521,9 +544,10 @@ export const register: Register = (on, options) => {
 
   // Panel opened by /sonar: all the detail, gauges included on the desktop; closed by its cross. Like the
   // Antigravity panel: two distinct blocks — the limits and the cache as a grid of gauges with their legend,
-  // then the branch and the cost as label-left / value-right rows; each block collapses from the chevron of its
-  // title. The blocks are bordered where the surface has a Button (desktop); the terminal, which draws no gauge,
-  // keeps one plain line per item.
+  // then the branch and the cost as label-left / value-right rows — and, when the quota log holds two readings
+  // or more, a third with their history sparkline; each block collapses from the chevron of its title. The blocks
+  // are bordered where the surface has a Button (desktop); the terminal, which draws no gauge, keeps one plain
+  // line per item.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     await read($, tick)
     const js = await currentGauges($)
@@ -535,6 +559,9 @@ export const register: Register = (on, options) => {
     const meta = js.filter(el => FOOTER_KEYS.includes(el.key))
     const limitsShown = await read($, limitsOpen)
     const sessionShown = await read($, sessionOpen)
+    const historyShown = await read($, historyOpen)
+    const history = Button && Svg ? await paneHistory($) : []
+    const drawing = history.length >= 2 ? historyDrawing(history) : undefined
     return (
       <Box flexDirection="column" rowGap={1}>
         {bars.length > 0 ? (
@@ -548,6 +575,12 @@ export const register: Register = (on, options) => {
           <Box flexDirection="column" rowGap={1} {...(Button ? BLOCK : {})}>
             {sectionHeader(u, txt.paneSession, sessionShown, Button, 'session', async () => { await update($, sessionOpen, v => !v) })}
             {sessionShown ? (Svg ? meta.map(el => metaRow(u, el)) : meta.map(el => block(u, el, Svg))) : null}
+          </Box>
+        ) : null}
+        {Svg && drawing ? (
+          <Box flexDirection="column" rowGap={1} {...BLOCK}>
+            {sectionHeader(u, txt.paneHistory, historyShown, Button, 'history', async () => { await update($, historyOpen, v => !v) })}
+            {historyShown ? <Svg source={drawing.source} alt={drawing.alt} height={drawing.height} /> : null}
           </Box>
         ) : null}
         {js.length === 0 ? <Text dimColor>{txt.empty}</Text> : null}

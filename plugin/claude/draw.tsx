@@ -7,6 +7,7 @@ import type { EngineInterface, RenderInput } from 'claude-code'
 import type { SonarRepo, SonarResponse, SonarUsage } from './types'
 import { TTL } from '../core/cache.mjs'
 import { PALETTE, bars, gaugeColor } from '../core/gauge.mjs'
+import { LOG_WINDOWS } from '../core/quota-log.mjs'
 import { freshQuotas, keptQuotas } from '../core/quotas.mjs'
 import { FOOTER_KEYS, SEP, footerItems, gauges } from '../core/view.mjs'
 import { KEPT_KEY, account, cfg, orUndefined, txt } from './state.ts'
@@ -293,6 +294,44 @@ export function metaRow(u: Ui, el: Item) {
       {phrase(u, [{ ...el, label: '' }])}
     </Box>
   )
+}
+
+/** One logged reading, as historyEntries returns it. */
+type LogEntry = { ts?: string; five_hour?: { pct?: number }; seven_day?: { pct?: number } }
+
+/**
+ * The quota history sparkline of the pane: one polyline per logged window over the entries (x by index, like the
+ * Antigravity panel), the baseline and the warn threshold dashed. viewBox and points in px, like the kit's other
+ * images: the drawing scales to the drawn width. Undefined without two plottable points.
+ * @param entries log entries, oldest first
+ * @returns the drawing (SVG source, alt text, height), undefined when there is nothing to plot
+ */
+export function historyDrawing(entries: LogEntry[]) {
+  const W = 320, H = 50, pad = 4
+  if (entries.length < 2) return undefined
+  const windows: Array<'five_hour' | 'seven_day'> = LOG_WINDOWS
+  const y = (pct: number) => H - pad - (Math.min(100, Math.max(0, pct)) / 100) * (H - pad * 2)
+  const pts = (key: 'five_hour' | 'seven_day') => entries.map((e, i) => {
+    const v = e[key]?.pct
+    if (typeof v !== 'number' || !Number.isFinite(v)) return null
+    const x = pad + (i / (entries.length - 1)) * (W - pad * 2)
+    return `${x.toFixed(1)},${y(v).toFixed(1)}`
+  }).filter((p): p is string => p !== null)
+  const colors: Record<string, string> = { five_hour: PALETTE.time, seven_day: PALETTE.spare }
+  const series = windows.map((k) => ({ k, points: pts(k) })).filter((s) => s.points.length > 1)
+  if (series.length === 0) return undefined
+  const warnY = y(cfg.quota.warn).toFixed(1)
+  const source = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">`
+    + `<line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="${GREY}" stroke-opacity="0.25" stroke-width="1"/>`
+    + `<line x1="${pad}" y1="${warnY}" x2="${W - pad}" y2="${warnY}" stroke="${PALETTE.ahead}" stroke-opacity="0.25" stroke-dasharray="3,3" stroke-width="1"/>`
+    + series.map((s) => `<polyline fill="none" stroke="${colors[s.k] ?? GREY}" stroke-width="1.8" points="${s.points.join(' ')}"/>`).join('')
+    + `</svg>`
+  const last = entries[entries.length - 1] ?? {}
+  const alt = [txt.paneHistory, ...windows.flatMap((k) => {
+    const pct = last[k]?.pct
+    return typeof pct === 'number' ? [`${txt.names[k] ?? k} ${Math.round(pct)} %`] : []
+  })].join(', ')
+  return { source, alt, height: H }
 }
 
 /**

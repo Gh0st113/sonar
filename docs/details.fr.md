@@ -41,14 +41,16 @@ Le coût reste au pied, et la branche aussi dans le terminal.
 
 **Le panneau** (`/sonar`) : tout le détail, jauges comprises, avec les heures de remise à zéro, le budget par jour, le taux
 de lecture du cache, la branche et les fichiers modifiés, le coût, une ligne de synthèse (mode d'affichage et durée du
-cache) et, si `quotaLog: true`, le chemin du fichier des relevés. Comme le panneau Antigravity, deux blocs distincts
+cache) et, si `quotaLog: true`, le chemin du fichier des relevés. Comme le panneau Antigravity, des blocs distincts
 aux titres en majuscules : « Limites et cache » (les jauges sur deux colonnes, la légende des couleurs des barres
-dessous) et « Dépôt et session » (la branche et le coût en lignes libellé à gauche / valeur à droite) ; un bloc reste
-caché quand ses segments sont désactivés. Dans Claude Desktop, chaque bloc est délimité par une bordure arrondie et se
-replie par le chevron à droite de son titre (▾ ouvert, ▸ fermé) ; le choix dure pour la session, les deux ouverts au
-départ. Le terminal, qui ne dessine pas de jauge, garde une ligne simple par élément sous les mêmes titres, sans
-bordure. Il se ferme par sa croix. Quand le panneau ne peut pas s'ouvrir, `/sonar` écrit ce détail dans le fil, une
-ligne par élément, suivi de la ligne de synthèse et de l'aide :
+dessous), « Dépôt et session » (la branche et le coût en lignes libellé à gauche / valeur à droite) et, si `quotaLog`
+est actif et que le journal tient deux relevés ou plus, « Historique des quotas » (la courbe des fenêtres journalisées,
+le seuil d'alerte en pointillés ; bureau seulement). Un bloc reste caché quand ses segments sont désactivés. Dans
+Claude Desktop, chaque bloc est délimité par une bordure arrondie et se replie par le chevron à droite de son titre
+(▾ ouvert, ▸ fermé) ; le choix dure pour la session, tous ouverts au départ. Le terminal, qui ne dessine pas de jauge,
+garde une ligne simple par élément sous les mêmes titres, sans bordure ni historique. Il se ferme par sa croix. Quand
+le panneau ne peut pas s'ouvrir, `/sonar` écrit ce détail dans le fil, une ligne par élément, suivi de la ligne de
+synthèse et de l'aide :
 
 ```
 Limite 5 h 23 % (reset 15:00)
@@ -361,7 +363,7 @@ le bandeau, le pied, les états d'une barre et le panneau avec les mêmes couleu
 & 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' --headless --disable-gpu --hide-scrollbars --force-device-scale-factor=2 --window-size=763,142 --screenshot="$PWD\docs\bandeau.png" "file:///$(($PWD -replace '\\','/'))/docs/captures/captures.html#bandeau-fr"
 ```
 
-Tailles : bandeau 763×142, pied 763×78, barres 763×112, panneau 520×325. Après un changement de dessin dans le mod,
+Tailles : bandeau 763×142, pied 763×78, barres 763×112, panneau 520×441. Après un changement de dessin dans le mod,
 reporter les couleurs ou les proportions dans `captures.html`, puis refaire les huit images (`.png` en français,
 `.en.png` en anglais).
 

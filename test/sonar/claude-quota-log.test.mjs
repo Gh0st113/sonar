@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_LOG_SIZE, takeReading } from '../../plugin/core/quota-log.mjs';
-import { appendReading, lastReading, updateLog } from '../../plugin/claude/quota-log.mjs';
+import { appendReading, historyEntries, lastReading, updateLog } from '../../plugin/claude/quota-log.mjs';
 import { H, T0, q5 } from './helpers.mjs';
 
 test('quota log: one line only when the % or the reset time changes', () => {
@@ -33,4 +33,23 @@ test('quota log: archive when the append would exceed 3 MiB, never for an unchan
   assert.equal(updateLog(full, r(1)), undefined);
   // A short log stays in place.
   assert.deepEqual(updateLog(lineOf(1), r(2)), { text: lineOf(1) + lineOf(2) });
+});
+
+test('quota log history: last entries oldest first, damaged lines and unreadable windows skipped, limit kept', () => {
+  const line = (p5, p7, ts = T0) => JSON.stringify({ ts: new Date(ts).toISOString(), five_hour: { pct: p5 }, seven_day: { pct: p7 } });
+  const text = [line(10, 40), line(20, 50, T0 + 60_000), line(30, 60, T0 + 120_000)].join('\n') + '\n';
+  // Oldest first, all readings kept.
+  assert.deepEqual(historyEntries(text).map((e) => e.five_hour.pct), [10, 20, 30]);
+  // Read backward: the limit keeps the LAST entries, still oldest first.
+  assert.deepEqual(historyEntries(text, 2).map((e) => e.five_hour.pct), [20, 30]);
+  // Damaged lines, empty lines, lines without ts or without a readable window: skipped.
+  const messy = `${line(10, 40)}\n{"ts":"2026-\n\n{"noTs":true}\n${JSON.stringify({ ts: new Date(T0).toISOString(), other: 1 })}\n${line(30, 60, T0 + 120_000)}\n`;
+  assert.deepEqual(historyEntries(messy).map((e) => e.five_hour.pct), [10, 30]);
+  // A window without a numeric pct does not make the line readable, but the other window does.
+  const half = `${JSON.stringify({ ts: new Date(T0).toISOString(), five_hour: { pct: 'x' }, seven_day: { pct: 55 } })}\n${line(30, 60, T0 + 60_000)}\n`;
+  assert.deepEqual(historyEntries(half).map((e) => e.seven_day.pct), [55, 60]);
+  // Nothing readable: no entries.
+  assert.deepEqual(historyEntries(''), []);
+  assert.deepEqual(historyEntries('pas du json\n'), []);
+  assert.deepEqual(historyEntries(undefined), []);
 });
