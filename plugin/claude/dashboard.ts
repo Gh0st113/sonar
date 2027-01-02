@@ -291,6 +291,10 @@ export async function refreshDashboard($: EngineInterface, answered = false): Pr
   const args = [cliPath, 'update', '--sonar', '--auto']
   const claudeDir = (await orUndefined(() => $.env.get('CLAUDE_CONFIG_DIR')))?.trim().replace(/[\\/]+$/, '')
   if (claudeDir) args.push('--claude-dir', claudeDir)
+  // Forward the default too: omitting the option would replay the tracker's previous custom path.
+  const rawLog = (cfg.log ?? cfg.logPath).trim()
+  const logPath = resolveLogPath(rawLog, needsHome(rawLog) ? home : undefined)
+  if (logPath) args.push('--quota-log', logPath)
   const res = await orUndefined(() => $.process.run([autoNode!, ...args], { timeoutMs: UPDATE_TIMEOUT_MS }))
   if (res?.exitCode !== AUTO_LATER) return
   const running = currentRun()
