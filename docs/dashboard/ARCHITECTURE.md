@@ -30,7 +30,7 @@ for the lock.
    `view-utils.js`, `overview.js`, `charts-view.js`, `update.js`, `page-settings.js`, `antigravity-toggle.js`,
    `charts.js`, `charts-calc.js`, `charts-core.js`, `charts-caps.js`, `charts-trends.js`,
    `charts-breakdown.js`, `tables.js`, `app.js`, `vendor/d3.v7.min.js`, plus `page/package.json` with
-   `{"type":"module"}` so Node tests can import its ES modules directly). Served locally and 100 % offline by
+   `{"type":"module"}` so Node tests can import its ES modules directly). Served locally and 100% offline by
    `conso-tokens serve` (`lib/server.mjs`) with strict CSP (`script-src 'self'; style-src 'self'; style-src-attr
    'unsafe-inline'`, no inline `<script>` or `<style>`) and `<meta name="conso-local-api" content="1">` injected before
    `</head>` so the sidebar Refresh button is enabled only on the local server (hidden by construction in static
@@ -174,7 +174,7 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `p
   weekly-cap rows (`analyzeFable`): an `etat` code plus fields (`pct`, `forfait`, `fourchette…`, `coupee…`,
   `indicatif…`, `resetNote`), the same columns in every row (`forfait` carries the active plan for each week, or `null`
   before the first declared plan, so the page never recomputes it). Without a cap, `borneBasse` / `borneBasseSortie`
-  (« at least X ») carry the costliest segment of the week: each segment restarts at 0 % and fits within 100 %, so the
+  (« at least X ») carry the costliest segment of the week: each segment restarts at 0% and fits within 100%, so the
   cap is at least that one, never their sum (`null` for a reset declared without its time). A week cut by declared
   resets has one entry per part in `parties` (`[]` otherwise): the same columns for that counter alone, plus
   `debutPartie`; in the row itself, the state, the cap and its range keep describing the part with the highest local %,
@@ -184,8 +184,8 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `p
   opening of the week or at the last declared reset (then `depuisReset`, `consommeDepuis` and `sortieDepuis` are filled
   too): the page's gauge uses them. `pctDepuis` is the last official % read since then (0 without any), which already
   includes all off-PC usage and any promotion, declared or not, plus the cost since that reading ÷ the price of a point.
-  Readings under 10 % are too low to measure a cap and stay out of `projections`: `aggregates.mjs` keeps the latest
-  reading apart, in `compteurHebdo`. The price of a point is the one measured since the meter started, from 10 % and if
+  Readings under 10% are too low to measure a cap and stay out of `projections`: `aggregates.mjs` keeps the latest
+  reading apart, in `compteurHebdo`. The price of a point is the one measured since the meter started, from 10% and if
   at least two thirds of the points were used on this PC. Otherwise it is the cost-weighted median of the 40 latest
   slopes of the same plan: a slope made mostly off this PC cost almost nothing here, so it hardly counts. Without any
   slope, it is the cap of the retained segment ÷ 100. `pctDepuis` is 100 only when the cap is known to be reached: an estimate stops at 99.9.
@@ -227,7 +227,7 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `p
   captured via `settings.capture` and written under the update lock before `aggregate`. If the update fails before
   `export` (or throws), the prior state is restored before replying; if `export` fails after `aggregate` succeeded, the
   new choice is kept. Every reply gives the real state back.
-- `page/` is a standalone modular ES frontend, bilingual (FR / EN) and 100 % offline. Claude Code and Antigravity share
+- `page/` is a standalone modular ES frontend, bilingual (FR / EN) and 100% offline. Claude Code and Antigravity share
   one layout (#152): same blocks, same drawings, separate data. `state.raw` keeps every table and `state.tables` only
   those of the source shown (`installTables` in `app.js`), so nothing can add the two up. In `index.html`,
   `data-pour="claude"` or `data-pour="antigravity"` limits an element to one source (hidden by `theme.css`, from the

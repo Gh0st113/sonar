@@ -348,7 +348,7 @@ for (const [way, start] of Object.entries(WAYS)) {
         ],
         plafond: [
           'conso-tokens-weekly-cap.csv',
-          'Week,Plan,100 % weekly,Used ($),Off PC (pts),End %,Cap ($),Output cap (tokens),Output used (tokens)',
+          'Week,Plan,100% weekly,Used ($),Off PC (pts),End %,Cap ($),Output cap (tokens),Output used (tokens)',
           '2026-12-06,,not reached,9.2,,,,,460000', '2026-12-13,,in progress,28,,,,,1500000',
         ],
       });

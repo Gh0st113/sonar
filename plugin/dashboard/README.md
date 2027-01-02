@@ -2,7 +2,7 @@
 
 **English** · [Français](https://github.com/Gh0st113/sonar/blob/main/docs/dashboard/README.fr.md)
 
-A **100 % local** dashboard for your **Claude Code** and **Google Antigravity** usage: where your week stands, what this
+A **100% local** dashboard for your **Claude Code** and **Google Antigravity** usage: where your week stands, what this
 usage would cost at API prices, and what consumes it.
 
 It reads token counters, timestamps, models and folders, **never your conversation content** (only exception: Claude
@@ -321,7 +321,7 @@ Anthropic [included Fable in Pro limits](https://support.claude.com/en/articles/
 from November 9 to 16, 2026 (11:59 pm PT), so for Pro the current period is `[{ "start": "2026-11-17T08:00Z" }]`.
 Without this key, every Fable answer counts, as on Max. After changing it, run `conso-tokens update`.
 
-**Manual readings (`readings.json` / `releves.json`)** in the data folder (optional, without sonar; under 10 %, a value
+**Manual readings (`readings.json` / `releves.json`)** in the data folder (optional, without sonar; under 10%, a value
 feeds the gauge but not the caps; `fable` and `fableReset` optional):
 
 ```json
@@ -421,10 +421,10 @@ server, the **Refresh** card stays hidden automatically.
   (default `Europe/Paris`).
 - Without sonar, the caps of Claude Code come from the "limit reached" messages and from manual readings. The Fable cap
   card only appears once a Fable weekly limit has been recorded.
-- Off-PC usage is inferred from integer percentages (range shown when spotted; no cap if local share < 10 % or range
-  > 25 %).
+- Off-PC usage is inferred from integer percentages (range shown when spotted; no cap if local share < 10% or range
+  > 25%).
 - An undeclared limit reset can skew that window's cap (`CHECKS` flags confirmed drops ≥ 3 pts on weekly and Fable
-  weekly windows as probable resets; a reading under 10 % is not used to measure a cap).
+  weekly windows as probable resets; a reading under 10% is not used to measure a cap).
 - Claude Code deletes its logs after 30 days by default
   ([`cleanupPeriodDays`](https://code.claude.com/docs/en/settings-reference#cleanupperioddays)), except those of
   sessions run in Claude Desktop or Cowork. The local archive keeps the replies already read. Advisor tokens are counted

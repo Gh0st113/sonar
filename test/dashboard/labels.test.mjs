@@ -122,21 +122,21 @@ const CASES = [
 const EN = [
   'reached',
   'reached, of which 10.9 pts off this PC; cap between $174 and $190',
-  'reached (100 % reading)',
-  'reached (100 % reading, of which 4 pts off this PC)',
-  'not reached (projection of 80 % exceeded)',
-  'in progress (projection of 62 % exceeded)',
-  'projected (30 %)',
-  'in progress (8 %)',
+  'reached (100% reading)',
+  'reached (100% reading, of which 4 pts off this PC)',
+  'not reached (projection of 80% exceeded)',
+  'in progress (projection of 62% exceeded)',
+  'projected (30%)',
+  'in progress (8%)',
   'in progress',
   'not reached',
-  'not reached (ended at 40 %)',
-  'not reached (ended at 56 %, 100 % projected)',
-  'in progress (20 %, of which 12.5 pts off this PC; cap uncertain: between $150 and ?)',
+  'not reached (ended at 40%)',
+  'not reached (ended at 56%, 100% projected)',
+  'in progress (20%, of which 12.5 pts off this PC; cap uncertain: between $150 and ?)',
   'reset used (reset du mardi)',
   'reached; cut by a reset on 10/20 12:00 UTC (segment kept: from 10/22 08:30 UTC); '
     + 'indicative cap: mixes two plans (Pro → Max 5x)',
-  'projected (50 %); indicative cap: mixes two plans (inconnu → Pro)',
+  'projected (50%); indicative cap: mixes two plans (inconnu → Pro)',
 ];
 
 // Keys read by the page: HTML aria-label (data-t-aria) and literal tr('...') calls in JS modules.
@@ -240,8 +240,8 @@ test('promotion (#134): pure with multiplier, mixed indicative, nothing otherwis
   assert.deepEqual([L.isMixedPromo(mixed), L.isMixedPromo(pure)], [true, false]);
   setLang('en');
   try {
-    assert.equal(L.weeklyStatus(pure), 'projected (40 %); promo ×1.5');
-    assert.equal(L.status5h(mixed), 'projected (40 %); indicative cap: partial promo');
+    assert.equal(L.weeklyStatus(pure), 'projected (40%); promo ×1.5');
+    assert.equal(L.status5h(mixed), 'projected (40%); indicative cap: partial promo');
   } finally {
     setLang('fr');
   }
@@ -269,7 +269,7 @@ test('English: same cases, English sentences (native values and read back as tex
       assert.equal(L.weeklyStatus(r), EN[i], name);
       assert.equal(L.weeklyStatus(asText(r)), EN[i], `${name} (text)`);
     });
-    assert.equal(L.status5h({ etat: 'projete', pct: 72 }), 'projected (72 %)');
+    assert.equal(L.status5h({ etat: 'projete', pct: 72 }), 'projected (72%)');
     assert.deepEqual(
       ['cacheRead', 'cacheWrite', 'output', 'input'].map(L.type),
       ['Cache read', 'Cache write', 'Output (replies + reasoning)', 'Fresh input'],
@@ -492,6 +492,16 @@ test('empty: null, "", "null"; 0 and "0" are not empty', () => {
   for (const v of [0, '0', 4, '10.9']) assert.equal(L.empty(v), false, String(v));
 });
 
+test('percent sign: a space before it in French ("100 %"), none in English ("100%")', () => {
+  const spans = lang => [...html.matchAll(new RegExp(`<span lang="${lang}">([^<]*)</span>`, 'g'))].map(m => m[1]);
+  const entries = lang => Object.values(GLOSSARY).map(e => e[lang]).filter(v => typeof v === 'string');
+  const english = [...spans('en'), ...entries('en')], french = [...spans('fr'), ...entries('fr')];
+  // Without these two, an empty list would pass
+  assert.ok(english.some(t => /\d%/.test(t)) && french.some(t => /\d %/.test(t)));
+  assert.deepEqual(english.filter(t => /\d(\s|&nbsp;)+%/.test(t)), []);
+  assert.deepEqual(french.filter(t => /\d%/.test(t)), []);
+});
+
 test('offPcText (#32): empty string or null -> ""; otherwise "≈ N pts sur P %"', () => {
   const decCtx = { dec: s => String(s).replace('.', LANGUAGES[L.lang].decimal) };
   setLang('fr');
@@ -504,7 +514,7 @@ test('offPcText (#32): empty string or null -> ""; otherwise "≈ N pts sur P %"
   assert.equal(offPcText({ ...h({ horsEstime: 4 }), pctFin: '' }, decCtx), '');
   setLang('en');
   try {
-    assert.equal(offPcText(h({ horsEstime: 10.9, pctFin: 100 }), decCtx), '≈ 10.9 pts of 100 %');
+    assert.equal(offPcText(h({ horsEstime: 10.9, pctFin: 100 }), decCtx), '≈ 10.9 pts of 100%');
   } finally {
     setLang('fr');
   }
@@ -695,7 +705,7 @@ test('Fable (#6): bilingual fableStatus, isFableReset and hidden by default on t
   try {
     assert.equal(
       L.fableStatus(cut),
-      'projected (40 %); cut by a reset on 11/17 12:00 UTC (segment kept: from 11/17 12:00 UTC)',
+      'projected (40%); cut by a reset on 11/17 12:00 UTC (segment kept: from 11/17 12:00 UTC)',
     );
     assert.equal(
       L.cutNote(cut),
@@ -2003,7 +2013,7 @@ test('#65: CSV formula neutralization, RFC 4180 encoding, full CSV builders and 
   assert.equal(capCsvEn.rowCount, 2);
   assert.equal(
     capCsvEn.content.split('\r\n')[0],
-    'Week,Plan,100 % weekly,Used ($),Off PC (pts),End %,Cap ($),Output cap (tokens),Output used (tokens)',
+    'Week,Plan,100% weekly,Used ($),Off PC (pts),End %,Cap ($),Output cap (tokens),Output used (tokens)',
   );
   assert.match(capCsvEn.content.split('\r\n')[1], /,95\.5,200000,$/, 'missing usage: empty cell, never 0');
 
@@ -2017,7 +2027,7 @@ test('#65: CSV formula neutralization, RFC 4180 encoding, full CSV builders and 
   assert.equal(fableCsvEn.fileName, 'conso-tokens-fable-cap.csv');
   assert.equal(
     fableCsvEn.content.split('\r\n')[0],
-    'Window,100 % Fable,Used ($),Cap ($),Output cap (tokens)',
+    'Window,100% Fable,Used ($),Cap ($),Output cap (tokens)',
   );
 
   // 4) buildSessionsCsv: full export (> 30 filtered sessions, untruncated) + neutralized formula + pricing
