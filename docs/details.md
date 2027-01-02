@@ -40,8 +40,15 @@ The cost stays in the footer, and so does the branch in the terminal.
 
 **The pane** (`/sonar`): the full detail, gauges included, with reset times, daily budget, cache hit ratio, branch and
 changed files, cost, a summary line (display mode and cache lifetime) and, when `quotaLog: true`, the usage log file
-path. Close it with its cross. When the pane cannot open, `/sonar` writes that detail in the chat, one line per item,
-followed by the summary line and command help:
+path. As in the Antigravity panel, distinct blocks with uppercased titles: "Usage limits & cache" (the gauges in a
+two-per-row grid, the bar-colour legend under them), "Workspace & session" (the branch and the cost as label-left /
+value-right rows) and, when `quotaLog` is on and the log holds two readings or more, "Quota history" (the sparkline
+of the logged windows, the warn threshold dashed; desktop only). A block stays hidden when its segments are off. In
+Claude Desktop each block is delineated by a round border and collapses from the chevron at the right of its title
+(▾ open, ▸ closed); the choice lasts for the session, all open at start. The terminal, which draws no gauge, keeps
+one plain line per item under the same titles, without borders or history. Close it with its cross. When the pane
+cannot open, `/sonar` writes that detail in the chat, one line per item, followed by the summary line and command
+help:
 
 ```
 5h limit 23% (resets 15:00)
@@ -348,7 +355,7 @@ captured by headless Edge, for example:
 & 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' --headless --disable-gpu --hide-scrollbars --force-device-scale-factor=2 --window-size=763,142 --screenshot="$PWD\docs\bandeau.en.png" "file:///$(($PWD -replace '\\','/'))/docs/captures/captures.html#bandeau-en"
 ```
 
-Sizes: banner 763×142, footer 763×78, bars 763×112, pane 520×270. After a drawing change in the mod, carry the
+Sizes: banner 763×142, footer 763×78, bars 763×112, pane 520×441. After a drawing change in the mod, carry the
 colours or proportions over to `captures.html`, then redo the eight images (`.png` in French, `.en.png` in English).
 
 The Antigravity panel (`panneau-antigravity.png`, `panneau-antigravity.en.png`) comes from its real code

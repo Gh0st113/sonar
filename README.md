@@ -43,7 +43,7 @@ point avoids paying more.
 | **The banner**, with `/sonar banner` | above the prompt, one bar per limit and one for the cache (which then leaves the footer) |
 | **The pane**, with `/sonar` | every detail: reset times, daily budget, changed files, dashboard |
 
-<img src="docs/panneau.en.png" alt="/sonar pane: limits, cache, branch and cost" width="480">
+<img src="docs/panneau.en.png" alt="/sonar pane: limits, cache, branch, cost and quota history" width="480">
 
 ### In Antigravity
 

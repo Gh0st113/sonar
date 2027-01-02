@@ -11,7 +11,7 @@ Limites d'utilisation, état du cache, coût de la session et branche git, dans 
 - **Bandeau** (désactivé au départ) : `/sonar bandeau` ajoute une barre par limite et une pour le cache, au-dessus de la
   zone de saisie.
 - **Détail** : `/sonar` ouvre un panneau avec les heures de remise à zéro, le budget par jour, le cache, la branche, le
-  coût et un bouton **Tableau de bord**.
+  coût, l'historique des quotas quand le journal est actif et un bouton **Tableau de bord**.
 - **Tableau de bord** : `/sonar tableau` (ou le bouton **Tableau de bord**) met à jour et ouvre dans votre navigateur le
   tableau de bord HTML autonome `conso-tokens` embarqué (Node.js 22+ requis, sans npm ni serveur local). Pendant les
   7 jours qui suivent, la page reste à jour toute seule.

@@ -43,7 +43,7 @@ un message à ce moment-là évite de payer plus cher.
 | **Le bandeau**, avec `/sonar bandeau` | au-dessus de la saisie, une barre par limite et une pour le cache (qui quitte alors le pied) |
 | **Le panneau**, avec `/sonar` | tout le détail : remises à zéro, budget par jour, fichiers modifiés, tableau de bord |
 
-<img src="docs/panneau.png" alt="Panneau /sonar : limites, cache, branche et coût" width="480">
+<img src="docs/panneau.png" alt="Panneau /sonar : limites, cache, branche, coût et historique des quotas" width="480">
 
 ### Dans Antigravity
 

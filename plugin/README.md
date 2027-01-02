@@ -9,7 +9,7 @@ terminal, and **Antigravity** (Desktop and CLI). This folder is the plugin for b
 
 - **Footer**: cache state and session cost below the prompt, with the git branch in the terminal.
 - **Banner** (off by default): `/sonar banner` adds one bar per limit and one for the cache, above the prompt.
-- **Details**: `/sonar` opens a pane with reset times, daily budget, cache, branch, cost, and a **Dashboard** button.
+- **Details**: `/sonar` opens a pane with reset times, daily budget, cache, branch, cost, the quota history when the log is on, and a **Dashboard** button.
 - **Usage dashboard**: `/sonar dashboard` (or the **Dashboard** button) updates and opens the bundled self-contained
   `conso-tokens` HTML dashboard in your browser (requires Node.js 22+, no npm and no background server). For 7 days
   after that, the page keeps itself up to date.
