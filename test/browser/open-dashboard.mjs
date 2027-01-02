@@ -9,6 +9,7 @@ const SERVE = fileURLToPath(new URL('../../plugin/dashboard/serve.mjs', import.m
 const START_MS = 30_000;
 const STOP_MS = 5_000;
 const CLOSE_MS = 10_000;
+const VISIT_MS = 120_000;
 
 /**
  * Starts the browser: the Chrome of this computer, or the Chromium locked with playwright-core when
@@ -46,14 +47,18 @@ async function watch(context, url) {
   return problems;
 }
 
-/** Closes a browser profile, or gives up: a frozen browser never answers. */
-async function closeWithin(context, ms) {
+/**
+ * Waits for the browser, or gives up: once frozen, it never answers.
+ * @param {Promise<void>} answer what the browser is doing
+ * @param {number} ms how long to wait
+ */
+export async function within(answer, ms) {
   let timer;
   const tooLate = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`still open after ${ms} ms`)), ms);
+    timer = setTimeout(() => reject(new Error(`no answer after ${ms} ms`)), ms);
   });
   try {
-    await Promise.race([context.close(), tooLate]);
+    await Promise.race([answer, tooLate]);
   } finally {
     clearTimeout(timer);
   }
@@ -69,13 +74,16 @@ export const waitForData = page => page.locator('#synthese:not(.dash-skeleton)')
  * @param {(data: Object) => Promise<{ url: string, stop: () => Promise<void> }>} start one of `WAYS`
  * @param {Object} data result of `prepareSmallData` or `prepareNoReply`
  * @param {(page: import('playwright-core').Page) => Promise<void>} check what to check on the page
- * @param {{ locale?: string, closeMs?: number }} [options] language of the browser, and how long it may take to close
+ * @param {{ locale?: string, visitMs?: number, closeMs?: number }} [options] language of the browser, and how long the
+ *   visit and the closing may take
  */
-export async function visit(browser, start, data, check, { locale = 'fr-FR', closeMs = CLOSE_MS } = {}) {
+export async function visit(
+  browser, start, data, check, { locale = 'fr-FR', visitMs = VISIT_MS, closeMs = CLOSE_MS } = {},
+) {
   const { url, stop } = await start(data);
   let context, failure;
   let problems = [];
-  try {
+  const openAndCheck = async () => {
     context = await browser.newContext({ locale, timezoneId: 'Europe/Paris', viewport: { width: 1280, height: 900 } });
     problems = await watch(context, url);
     const page = await context.newPage();
@@ -83,12 +91,15 @@ export async function visit(browser, start, data, check, { locale = 'fr-FR', clo
     await page.goto(url);
     await waitForData(page);
     await check(page);
+  };
+  try {
+    await within(openAndCheck(), visitMs);
   } catch (e) {
     failure = e;
   }
   // A browser that crashed or froze cannot be closed: the server must stop all the same
-  if (context) await closeWithin(context, closeMs).catch(e => problems.push(`closing: ${e.message}`));
-  await stop();
+  if (context) await within(context.close(), closeMs).catch(e => problems.push(`closing: ${e.message}`));
+  await stop().catch(e => problems.push(`stopping: ${e.message}`));
   if (failure) {
     // The first error stays on top, but a script error is often the reason for a missing figure
     throw problems.length
