@@ -11,7 +11,8 @@ const T0 = Date.parse('2026-10-27T12:00:00Z')
 // Expected texts are in French; a test below checks English.
 const FR = { options: { language: 'fr', clock: '24h' } }
 const iso = (ms: number) => new Date(ms).toISOString()
-// Symbols of the old display: none left in the /sonar detail (the footer keeps 🔥 ❄️ ❔ ⎇ and « · »).
+// Symbols of the old display: none left in the /sonar text answer (the footer keeps 🔥 ❄️ ❔ ⎇ and « · »; the
+// pane's legend draws colored ● dots on the desktop, next to the bars they explain).
 const SYMBOLS = /[⚠🔥❄❔⎇●→≈↺·]/u
 
 const QUOTAS = [
@@ -178,6 +179,59 @@ test('/sonar: the panel opens (gauges on desktop, text on terminal); otherwise t
   const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await terminal.find({ type: 'Text', text: /^branche feat\/x \(projet-a, 2 modifiés\)$/ })).toBeDefined()
   await terminal.unmount()
+})
+
+test('panel: Antigravity-like sections — uppercased titles, gauge grid with legend, branch and cost as label/value rows', FR, async ($, on) => {
+  mockEngine(on)
+  await startSession($)
+  const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // Section titles, uppercased (the kit has no text-transform).
+  expect(await desktop.find({ type: 'Text', text: /^LIMITES ET CACHE$/ })).toBeDefined()
+  expect(await desktop.find({ type: 'Text', text: /^DÉPÔT ET SESSION$/ })).toBeDefined()
+  // The gauges in a two-per-row grid (45 % columns); the branch and the cost as label-left / value-right rows.
+  const boxes = await desktop.findAll({ type: 'Box' }) as { props: { width?: unknown; justifyContent?: unknown } }[]
+  expect(boxes.filter(b => b.props.width === '45%')).toHaveLength(2)
+  expect(boxes.filter(b => b.props.width === undefined && b.props.justifyContent === 'space-between')).toHaveLength(2)
+  // The legend: one dot per palette color, each with its label.
+  const dots = (await desktop.findAll({ type: 'Text', text: /^●$/ }) as { props: { color?: string } }[]).map(t => t.props.color)
+  expect(dots).toEqual(['#5b8def', '#3fa66b', '#e0913a', '#e5484d', '#d9480f'])
+  expect(await desktop.find({ type: 'Text', text: /écoulé/ })).toBeDefined()
+  expect(await desktop.find({ type: 'Text', text: /cache chaud/ })).toBeDefined()
+  // The rows: the label alone on the left, the value on the right.
+  expect(await desktop.find({ type: 'Text', text: /^branche$/ })).toBeDefined()
+  expect(await desktop.find({ type: 'Text', text: /^coût$/ })).toBeDefined()
+  expect(await desktop.find({ type: 'Text', text: /^feat\/x$/ })).toBeDefined()
+  expect(await desktop.find({ type: 'Text', text: /^1,23 \$$/ })).toBeDefined()
+  await desktop.unmount()
+  // The terminal keeps the plain lines: the titles, but no grid, no legend, no label/value rows.
+  const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await terminal.find({ type: 'Text', text: /^LIMITES ET CACHE$/ })).toBeDefined()
+  expect(await terminal.find({ type: 'Text', text: /^DÉPÔT ET SESSION$/ })).toBeDefined()
+  expect(await terminal.find({ type: 'Text', text: /^branche feat\/x \(projet-a, 2 modifiés\)$/ })).toBeDefined()
+  expect(await terminal.find({ type: 'Text', text: /^●$/ })).toBeUndefined()
+  const termBoxes = await terminal.findAll({ type: 'Box' }) as { props: { width?: unknown } }[]
+  expect(termBoxes.filter(b => b.props.width === '45%')).toHaveLength(0)
+  await terminal.unmount()
+})
+
+test('panel sections in English', { options: { language: 'en', clock: '24h' } }, async ($, on) => {
+  mockEngine(on)
+  await startSession($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^USAGE LIMITS & CACHE$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^WORKSPACE & SESSION$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /room to spare/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^branch$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('panel: a section stays hidden when its segments are off', { options: { language: 'fr', clock: '24h', segments: 'quotas,cache' } }, async ($, on) => {
+  mockEngine(on)
+  await startSession($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^LIMITES ET CACHE$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^DÉPÔT ET SESSION$/ })).toBeUndefined()
+  await ui.unmount()
 })
 
 test('/sonar with no placed panel: one line per element, no context or old symbols', FR, async ($, on) => {

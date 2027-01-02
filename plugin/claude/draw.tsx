@@ -1,6 +1,6 @@
 /// <reference path="./mjs.d.ts" />
-// What the "sonar" plugin draws: what is displayed (footer, gauges), text lines, SVG gauges and the banner.
-// Pure logic (tested): ../core/. Settings, texts and account: state.ts.
+// What the "sonar" plugin draws: what is displayed (footer, gauges), text lines, SVG gauges, the banner and the
+// pane's sections. Pure logic (tested): ../core/. Settings, texts and account: state.ts.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderInput } from 'claude-code'
 
@@ -166,26 +166,106 @@ function gaugeSvg(el: Item) {
  */
 export const svgOf = (u: Ui, surface: string) => (surface !== 'terminal' && 'Svg' in u ? u.Svg : undefined)
 
-/** Banner column layout, used by block when column is true: a bit less than a third of the row, growing to fill it. */
+/** Banner column layout, used by block when column is 'banner': a bit less than a third of the row, growing to fill it. */
 const COLUMN = { width: '30%', flexGrow: 1, minWidth: 24, justifyContent: 'space-between' } as const
+/** Pane grid column ('grid'): two gauges per row where the banner has three, the bar at the bottom of the column. */
+const GRID_COLUMN = { width: '45%', flexGrow: 1, minWidth: 24, justifyContent: 'space-between' } as const
 /**
  * An element of the banner or the panel: its line, and below it its gauge where Svg exists (not on the terminal).
  * @remarks
- * `column` (banner): each element starts at a bit less than a third of the row and grows to fill it; under `minWidth`,
- * the row wraps. The bar sits at the bottom of its column: a two-line text does not shift it (the columns of a row
- * have the same height, `stretch`). In the panel, the gauge takes its width.
+ * `column`: 'banner' starts each element at a bit less than a third of the row, 'grid' at two per row (the pane's
+ * gauge grid); both grow to fill the row and wrap under `minWidth`. The bar sits at the bottom of its column: a
+ * two-line text does not shift it (the columns of a row have the same height, `stretch`). Without `column` (the
+ * panel's plain lines), the gauge takes its width.
  * @param u resolved UI kit
  * @param el item to draw
  * @param Svg Svg component where the surface draws gauges, undefined otherwise
- * @param column lay out as a banner column (COLUMN)
+ * @param column column layout: 'banner' (COLUMN), 'grid' (GRID_COLUMN), none for a full-width element
  * @returns the block element
  */
-export function block(u: Ui, el: Item, Svg: ReturnType<typeof svgOf>, column = false) {
+export function block(u: Ui, el: Item, Svg: ReturnType<typeof svgOf>, column?: 'banner' | 'grid') {
   const { Box } = u
   return (
-    <Box key={el.key} flexDirection="column" {...(column ? COLUMN : {})}>
+    <Box key={el.key} flexDirection="column" {...(column === 'banner' ? COLUMN : column === 'grid' ? GRID_COLUMN : {})}>
       {phrase(u, [el], SEP, Boolean(Svg))}
       {Svg && el.part !== undefined ? <Svg source={gaugeSvg(el)} alt={`${el.label} ${el.value}`} height={GAUGE.height} /> : null}
+    </Box>
+  )
+}
+
+/**
+ * A section title of the pane: the Antigravity card titles, dim and small; uppercased here, the kit having no
+ * text-transform.
+ * @param u resolved UI kit
+ * @param text the title in its language
+ * @returns the title element
+ */
+export function sectionTitle(u: Ui, text: string) {
+  const { Text } = u
+  return <Text dimColor size="caption" weight="medium">{text.toUpperCase()}</Text>
+}
+
+/**
+ * The pane's gauge grid: the gauges side by side, two per row, wrapping when the pane is narrow, each bar at the
+ * bottom of its column. Where Svg exists (not on the terminal).
+ * @param u resolved UI kit
+ * @param els gauge items to draw
+ * @param Svg Svg component where the surface draws gauges
+ * @returns the grid element
+ */
+export function gaugeGrid(u: Ui, els: Item[], Svg: ReturnType<typeof svgOf>) {
+  const { Box } = u
+  return (
+    <Box flexDirection="row" flexWrap="wrap" alignItems="stretch" columnGap={3} rowGap={1}>
+      {els.map(el => block(u, el, Svg, 'grid'))}
+    </Box>
+  )
+}
+
+/**
+ * The legend under the pane's gauges: what each bar color means, as the Antigravity card's legend (a colored dot
+ * and its label). Where Svg exists: the terminal draws no bar to explain.
+ * @param u resolved UI kit
+ * @returns the legend row element
+ */
+export function legendRow(u: Ui) {
+  const { Box, Text } = u
+  const items: [string, string][] = [
+    [PALETTE.time, txt.legend.pace],
+    [PALETTE.spare, txt.legend.spare],
+    [PALETTE.ahead, txt.legend.fast],
+    [PALETTE.alert, txt.legend.alert],
+    [PALETTE.cache, txt.legend.cache],
+  ]
+  return (
+    <Box flexDirection="row" flexWrap="wrap" columnGap={3} rowGap={1}>
+      {items.map(([color, label]) => (
+        <Text key={label}>
+          <Text color={color}>●</Text>
+          <Text dimColor size="caption">{` ${label}`}</Text>
+        </Text>
+      ))}
+    </Box>
+  )
+}
+
+/**
+ * A row of the pane's session section (branch, cost): the label on the left, dim, the value and its detail on the
+ * right — the Antigravity panel's meta rows. Where Svg exists: the terminal keeps the plain line (block), its kit
+ * drawing no flex row.
+ * @remarks
+ * The value goes through `phrase` without its label: repo and cost have no gauge (no `part`), so the value keeps
+ * the color of its level, as in the panel's plain lines.
+ * @param u resolved UI kit
+ * @param el item to draw (repo or cost)
+ * @returns the row element
+ */
+export function metaRow(u: Ui, el: Item) {
+  const { Box, Text } = u
+  return (
+    <Box key={el.key} flexDirection="row" justifyContent="space-between" columnGap={2}>
+      <Text dimColor size="caption">{el.label}</Text>
+      {phrase(u, [{ ...el, label: '' }])}
     </Box>
   )
 }
@@ -219,7 +299,7 @@ export async function drawBanner($: EngineInterface, e: RenderInput) {
   if (!Svg) return phrase(u, js)
   const { Box, Button } = u
   const desktop = e.surface === 'desktop'
-  const gauges = <Box flexDirection="row" flexWrap="wrap" alignItems="stretch" {...(desktop ? { flexGrow: 1, flexShrink: 1, minWidth: 0 } : {})} columnGap={3} rowGap={1}>{js.map(el => block(u, el, Svg, true))}</Box>
+  const gauges = <Box flexDirection="row" flexWrap="wrap" alignItems="stretch" {...(desktop ? { flexGrow: 1, flexShrink: 1, minWidth: 0 } : {})} columnGap={3} rowGap={1}>{js.map(el => block(u, el, Svg, 'banner'))}</Box>
   // The cross (issue #37), on the desktop only: top right, away from the input just below, apart from the gauges
   // (they share the rest of the row and wrap without it). The label is the glyph "×" itself: the desktop app always
   // draws the label, neither `role="dismiss"` nor children change that. `minWidth={0}`: next to the cross, the gauges

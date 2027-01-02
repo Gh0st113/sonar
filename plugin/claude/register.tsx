@@ -17,12 +17,12 @@ import { hostLanguage, parseCommand, systemLocale } from '../core/config.mjs'
 import { parseGitStatus, repoNameOf } from '../core/git.mjs'
 import { LOG_WINDOWS, needsHome, archivePathOf, resolveLogPath, readingKey, takeReading } from '../core/quota-log.mjs'
 import { freshQuotas, mergeReading } from '../core/quotas.mjs'
-import { SEP_FOOTER, toText } from '../core/view.mjs'
+import { FOOTER_KEYS, SEP_FOOTER, toText } from '../core/view.mjs'
 import { updateLog } from './quota-log.mjs'
 import { KEPT_KEY, account, cfg, configure, forcedTtl, homeFolder, orUndefined, setAccount, txt } from './state.ts'
 import { restoreCache } from './session-cache.ts'
 import { openDashboard, refreshDashboard } from './dashboard.ts'
-import { block, currentFooter, currentGauges, drawBanner, isBannerOn, phrase, setBanner, svgOf } from './draw.tsx'
+import { block, currentFooter, currentGauges, drawBanner, gaugeGrid, isBannerOn, legendRow, metaRow, phrase, sectionTitle, setBanner, svgOf } from './draw.tsx'
 
 // File plan: state (atoms, then module variables) → constants → reads (measure, readings) → git and timer → /sonar
 // notes → named handlers → register (engine events).
@@ -514,16 +514,34 @@ export const register: Register = (on, options) => {
     return <Box flexDirection="column">{view}{below ?? null}</Box>
   }).catch(($, e, next) => next(e))
 
-  // Panel opened by /sonar: all the detail, gauges included on the desktop; closed by its cross.
+  // Panel opened by /sonar: all the detail, gauges included on the desktop; closed by its cross. Like the
+  // Antigravity panel: the limits and the cache as a grid of gauges with their legend, then the branch and the
+  // cost as label-left / value-right rows; the terminal, which draws no gauge, keeps one plain line per item.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     await read($, tick)
     const js = await currentGauges($)
     const u = $.ui.resolve(e)
     const { Box, Text } = u
+    const Svg = svgOf(u, e.surface)
     const Button = e.surface === 'desktop' && 'Button' in u ? u.Button : undefined
+    const bars = js.filter(el => !FOOTER_KEYS.includes(el.key))
+    const meta = js.filter(el => FOOTER_KEYS.includes(el.key))
     return (
       <Box flexDirection="column" rowGap={1}>
-        {js.length > 0 ? js.map(el => block(u, el, svgOf(u, e.surface))) : <Text dimColor>{txt.empty}</Text>}
+        {bars.length > 0 ? (
+          <Box flexDirection="column" rowGap={1}>
+            {sectionTitle(u, txt.paneLimits)}
+            {Svg ? gaugeGrid(u, bars, Svg) : bars.map(el => block(u, el, Svg))}
+            {Svg ? legendRow(u) : null}
+          </Box>
+        ) : null}
+        {meta.length > 0 ? (
+          <Box flexDirection="column" rowGap={1}>
+            {sectionTitle(u, txt.paneSession)}
+            {Svg ? meta.map(el => metaRow(u, el)) : meta.map(el => block(u, el, Svg))}
+          </Box>
+        ) : null}
+        {js.length === 0 ? <Text dimColor>{txt.empty}</Text> : null}
         {Button ? (
           <Box flexDirection="row">
             <Button key="dashboard" label={txt.dashboardLabel} onPress={async () => {
