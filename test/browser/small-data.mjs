@@ -1,4 +1,4 @@
-// A dozen invented replies, small enough to work out every figure by hand: what the page must show is known before
+// Six invented replies, small enough to work out every figure by hand: what the page must show is known before
 // any code runs. Not the generator of test/dashboard/simulated-data/, whose totals only the code can tell.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,7 @@ import { frozenEnv } from '../dashboard/simulated-data/isolated-env.mjs';
 /** Friday evening in Paris (19:00), in the plan week that started on Sunday 13 December at 10:00 UTC. */
 export const NOW = '2026-12-18T18:00:00.000Z';
 
-/** $ per million tokens: [input, output, cache read]; cache write is 1.25 x input. Kept here: no price update moves it. */
+/** $ per million tokens: [input, output, cache read]; cache write is 1.25 x input. No price update moves it. */
 const PRICES = { tarifs: { 'Opus 5.5': [4, 20, 0.2], 'Sonnet 5.5': [2, 10, 0.1] }, paliers: {} };
 
 const claude = (id, timestamp, model, input, write, read, output) => JSON.stringify({
