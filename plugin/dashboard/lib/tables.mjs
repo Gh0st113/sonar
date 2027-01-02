@@ -69,7 +69,7 @@ export function buildTables(data, {
   const { weekStart, startInstant } = createCycle(cycle);
   const unknown = new Set();
   const groupOf = model => {
-    const group = GROUPS[model];
+    const group = Object.hasOwn(GROUPS, model) ? GROUPS[model] : undefined;
     if (group) return group;
     unknown.add(model);
     return autoKey(model);
@@ -80,7 +80,7 @@ export function buildTables(data, {
   const unpricedSet = new Set(
     Array.isArray(data.sansTarif)
       ? data.sansTarif
-      : Object.keys(data.parModele ?? {}).filter(m => data.tarifs && !data.tarifs[m]),
+      : Object.keys(data.parModele ?? {}).filter(m => !(data.tarifs && Object.hasOwn(data.tarifs, m))),
   );
   // { model: value } -> { prefix + series: rounded sum }, with every column in series
   const byGroup = (byModel, prefix = '', round = r2) => {
@@ -141,7 +141,9 @@ export function buildTables(data, {
     let year = startYear, month = startMonth;
     while (year < endYear || (year === endYear && month <= endMonth)) {
       const key = `${year}-${String(month).padStart(2, '0')}`;
-      byMonth.set(key, { cout: 0, appels: 0, jetons: 0, models: {}, modelTokens: {}, manque: '' });
+      byMonth.set(key, {
+        cout: 0, appels: 0, jetons: 0, models: Object.create(null), modelTokens: Object.create(null), manque: '',
+      });
       if (month === 12) { year++; month = 1; } else month++;
     }
     for (const [day, count] of Object.entries(data.parJour)) {
@@ -209,7 +211,8 @@ export function buildTables(data, {
     })),
     mois: continuousMonths(),
     jours: days,
-    projets: Object.entries(data.jourProjet).sort().flatMap(([jour, byFolder]) => Object.entries(byFolder)
+    projets: Object.entries(data.jourProjet).sort((a, b) => compare(a[0], b[0]))
+      .flatMap(([jour, byFolder]) => Object.entries(byFolder)
       .map(([projet, v]) => ({
         jour, projet, cout: r2(v.cout), appels: v.appels, jetons: totalTokens(v), appelsSansTarif: v.appelsSansTarif,
       }))),
@@ -220,7 +223,8 @@ export function buildTables(data, {
       ['output', v.sortie, v.coutSortie],
       ['input', v.entree, v.coutEntree],
     ].map(([type, count, cost]) => ({ jour, type, jetons: count, cout: r2(cost) }))),
-    modeles: Object.entries(data.jourModeleTotal).sort().flatMap(([jour, byModel]) => Object.entries(byModel)
+    modeles: Object.entries(data.jourModeleTotal).sort((a, b) => compare(a[0], b[0]))
+      .flatMap(([jour, byModel]) => Object.entries(byModel)
       .map(([modele, v]) => ({
         jour, modele, cout: r2(v.cout), appels: v.appels, jetons: totalTokens(v),
         sansTarif: unpricedSet.has(modele),

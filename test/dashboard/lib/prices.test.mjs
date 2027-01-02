@@ -116,3 +116,21 @@ test('isValidPrice and isValidTier: validate shape and numeric bounds', () => {
     assert.equal(isValidTier(bad), false, `tier=${JSON.stringify(bad)}`);
   }
 });
+
+test('loadPrices: a __proto__ model key stays an own price and leaves Object.prototype alone', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'conso-prices-'));
+  try {
+    const f = join(dir, 'tarifs.json');
+    writeFileSync(f, '{"tarifs":{"__proto__":[1,2,3]}}');
+    const { result } = withConsoleLog(() => loadPrices([f]));
+    assert.equal(Object.getPrototypeOf(result.prices), Object.prototype);
+    assert.ok(Object.hasOwn(result.prices, '__proto__'));
+    const call = {
+      modele: '__proto__', entree: 1_000_000, ecriture5m: 0, ecriture1h: 0, lectureCache: 0, sortie: 0, reflexion: 0,
+    };
+    const costs = computeCosts(call, result);
+    assert.equal(costs.cout, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

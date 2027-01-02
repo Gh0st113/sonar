@@ -72,6 +72,23 @@ test('quota log: a reading stamped with a now ahead of the real clock (stepped b
   });
 });
 
+test('quota log: a cached reading older than lines already on disk is not appended out of order', async () => {
+  await withTempDir((dir) => {
+    const logPath = path.join(dir, 'quota-log.jsonl');
+    const cfg = { quotaLog: true, quotaLogPath: logPath };
+    const base = Date.now() - 120_000;
+    const line = (t, pct) => `${JSON.stringify({
+      ts: iso(t), source: 'antigravity', pool: 'gemini', five_hour: { pct, resets_at: iso(base + 2 * H) },
+    })}\n`;
+    const text = line(base, 10) + line(base + 60_000, 20);
+    fs.writeFileSync(logPath, text);
+    const groups = [{ id: 'gemini', quotas: [{ kind: 'five_hour', percentUsed: 15, resetsAt: base + 2 * H }] }];
+    const res = persistQuotaReadings(groups, base + 30_000, cfg, dir, dir);
+    assert.equal(res.written, false);
+    assert.equal(fs.readFileSync(logPath, 'utf8'), text);
+  });
+});
+
 test('quota log: another program\'s .jsonl is neither appended to nor rotated, and cannot be chosen', async () => {
   await withTempDir(async (dir) => {
     const opts = { dataDir: dir, homeDir: dir, skipUsageFetch: true };

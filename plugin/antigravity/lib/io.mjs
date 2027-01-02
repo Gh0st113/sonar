@@ -34,7 +34,8 @@ export async function readStdin() {
 
 const LOCK_STALE_MS = 10_000;
 
-let lockedDir;
+const heldDirs = new Set();
+const lockKey = (dir) => (process.platform === 'win32' ? dir.toLowerCase() : dir);
 let lockWaitMs = 200;
 let hurryUntil = 0;
 
@@ -58,8 +59,9 @@ export function setLockWait(ms) {
  */
 export function withLock(dir, fn, waitMs) {
   const resolved = path.resolve(dir);
-  // Re-enter only for the same directory: a nested call on another one must take that directory's lock.
-  if (lockedDir === resolved) return fn();
+  const key = lockKey(resolved);
+  // Re-enter only for a directory this process already holds: a nested call on another one must take its lock.
+  if (heldDirs.has(key)) return fn();
   const file = path.join(dir, '.lock');
   const token = `${process.pid} ${Math.random()}`;
   ensureDir(dir);
@@ -80,11 +82,11 @@ export function withLock(dir, fn, waitMs) {
       pause(5 + Math.random() * 15);
     }
   }
-  lockedDir = resolved;
+  heldDirs.add(key);
   try {
     return fn();
   } finally {
-    lockedDir = undefined;
+    heldDirs.delete(key);
     // Only its own: a lock held too long may have been dropped and taken by another process.
     if (readTextFile(file) === token) remove(file, 3);
   }

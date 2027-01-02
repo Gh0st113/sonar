@@ -158,6 +158,11 @@ test('lock: while another process holds it nothing is written, and a lock left b
     await withTempDir(async (other) => {
       assert.equal(withLock(dir, () => withLock(other, () => fs.existsSync(path.join(other, '.lock')))), true);
       assert.equal(fs.existsSync(path.join(other, '.lock')), false);
+      // The outer lock is still held after the inner call on another directory returns.
+      assert.equal(withLock(dir, () => {
+        assert.equal(withLock(other, () => 'inner'), 'inner');
+        return withLock(dir, () => 'still-in-dir');
+      }), 'still-in-dir');
     });
     assert.equal(persistQuotaReadings(groups, T0, { quotaLog: true }, dir, dir).written, true);
   });

@@ -60,7 +60,7 @@ export function loadPrices(files) {
   const fileModels = new Set();
   for (const [model, price] of Object.entries(filePrices)) {
     if (isValidPrice(price)) {
-      prices[model] = price;
+      Object.defineProperty(prices, model, { value: price, writable: true, enumerable: true, configurable: true });
       fileModels.add(model);
     } else {
       console.log(`WARNING: tarifs.json, invalid price for ${model}: ignored`);

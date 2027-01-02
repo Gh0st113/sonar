@@ -536,3 +536,27 @@ test('GROUPS (#131): Opus 5.6 in dedicated opus56 series, Sonnet 5.6 grouped int
   const opts = { now: Date.parse('2026-11-18T12:00:00Z'), groups: series };
   assert.equal(formatReport(checkData({ ...d, tarifs: BUILTIN_PRICES }, tables, opts)), 'CHECKS: OK');
 });
+
+test('Object.prototype model names stay own columns and never leak into monthly tables or checks', () => {
+  const data = dataFrom([
+    makeCall('2026-11-16T12:00:00Z', { modele: 'constructor', sortie: 50000 }),
+    makeCall('2026-11-17T12:00:00Z', { modele: 'toString', sortie: 50000 }),
+  ]);
+  const { tables, series } = build(data);
+  assert.ok(series.every(k => typeof k === 'string' && k.length > 0));
+  assert.ok(series.includes('m_constructor'));
+  assert.ok(series.includes('m_tostring'));
+  const mois = tables.mois.find(m => m.mois === '2026-11');
+  assert.ok(Object.hasOwn(mois, 'm_constructor'));
+  assert.ok(Object.hasOwn(mois, 'm_tostring'));
+  assert.ok(Object.hasOwn(mois, 'jm_constructor'));
+  assert.equal(mois.jm_constructor, 50000);
+  assert.equal(mois.m_constructor, 0);
+  const json = JSON.stringify(tables);
+  assert.doesNotMatch(json, /NaN|null,"models"/);
+  const report = checkData({ ...data, tarifs: { ...prices } }, tables, {
+    now: Date.parse('2026-11-18T12:00:00Z'), groups: series,
+  });
+  assert.ok(report.anomalies.some(a => a.includes('"constructor" has no price')));
+  assert.ok(!report.anomalies.some(a => /NaN|function Object/.test(a)));
+});

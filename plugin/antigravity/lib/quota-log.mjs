@@ -199,8 +199,9 @@ function appendReadings(logPath, readings, now) {
     const text = readQuotaLogText(logPath);
     if (text === undefined) return { readings, logPath, written: false };
     // Judge future-dated readings against the caller's now, not the real clock: the clock may have stepped
-    // back since the measurement, and a valid reading would be dropped as "from the future".
-    const updated = updateLogPools(text, readings, now);
+    // back since the measurement, and a valid reading would be dropped as "from the future". Never earlier
+    // than the real clock either: a cached measurement can be older than lines already written to the log.
+    const updated = updateLogPools(text, readings, Math.max(now, Date.now()));
     if (!updated) return { readings, logPath, written: false };
     ensureDir(path.dirname(logPath));
     if (updated.archive !== undefined) {

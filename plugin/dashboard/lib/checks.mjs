@@ -266,7 +266,7 @@ export function checkData(d, tables, {
 
   // 4. Models: unpriced (counted as $0). A model outside GROUPS gets its own series automatically: no longer an anomaly
   for (const [m, v] of Object.entries(d.parModele ?? {})) {
-    if (!d.tarifs?.[m])
+    if (!(d.tarifs && Object.hasOwn(d.tarifs, m)))
       anomalies.push(`model "${m}" has no price in tarifs.json or lib/prices.mjs (counted as $0)`);
     else if (v.appels > 0 && !(v.cout > 0))
       anomalies.push(`model "${m}": ${v.appels} calls for $${v.cout} (zero or unreadable price)`);
