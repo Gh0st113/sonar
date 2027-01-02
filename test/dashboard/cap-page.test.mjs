@@ -135,10 +135,10 @@ test('table: text selection blocks mouse click, not keyboard activation', t => {
 
 test('state badge: every state has its badge in both languages', () => {
   const cases = [
-    [{ etat: 'plein' }, 'atteint', 'reached'], [{ etat: 'projete', pct: 40 }, 'à 40 %', 'at 40 %'],
-    [{ etat: 'enCours', pct: null }, 'en cours', 'in progress'], [{ etat: 'enCours', pct: 8 }, 'à 8 %', 'at 8 %'],
+    [{ etat: 'plein' }, 'atteint', 'reached'], [{ etat: 'projete', pct: 40 }, 'à 40 %', 'at 40%'],
+    [{ etat: 'enCours', pct: null }, 'en cours', 'in progress'], [{ etat: 'enCours', pct: 8 }, 'à 8 %', 'at 8%'],
     [{ etat: 'pasAtteint', pct: null }, 'sans relevé', 'no reading'],
-    [{ etat: 'pasAtteint', pct: 56 }, 'fini à 56 %', 'ended at 56 %'],
+    [{ etat: 'pasAtteint', pct: 56 }, 'fini à 56 %', 'ended at 56%'],
     [{ etat: 'depasse', pct: 62 }, 'non mesurable', 'not measurable'], [{ etat: 'reset' }, 'reset', 'reset'],
     [{ statut: 'atteint (ancien export)' }, 'atteint (ancien export)', 'atteint (ancien export)'],
   ];
@@ -233,7 +233,7 @@ test('cut week: total in header row, then one gauge per counter, in both units a
   assert.deepEqual(read().map(l => [l[0], l[1], l[3], l[4]]), [
     ['Dec 20in progress', '2 counters', '1.5Min total', ''],
     ['before the reset on Dec 23', 'reached', '900K', '1.2M'],
-    ['since the reset on Dec 23', 'at 30 %', '600K', '2M'],
+    ['since the reset on Dec 23', 'at 30%', '600K', '2M'],
   ]);
 });
 

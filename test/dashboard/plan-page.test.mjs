@@ -76,7 +76,7 @@ test('collapsible notes: one row per heading with its explanation, in a logical 
   }
   const content = (i, name) => rows[i].find(l => l[1] === name)[0].replace(/<[^>]+>/g, '');
   assert.match(content(1, 'Vue jetons'), /plus de 90 % : la courbe suit surtout la longueur des sessions\./);
-  assert.match(content(1, 'Vue jetons'), /over 90 %, so the curve mostly follows session length\./);
+  assert.match(content(1, 'Vue jetons'), /over 90%, so the curve mostly follows session length\./);
   assert.match(content(2, 'Hors périmètre'), /sur le même quota : .* pas dans les jetons ni les coûts affichés ici\./);
   assert.match(content(2, 'Hors périmètre'), /on the same quota: .* not toward the tokens or costs shown here\./);
   assert.equal(content(2, 'Mise à jour'), content(1, 'Mise à jour'));

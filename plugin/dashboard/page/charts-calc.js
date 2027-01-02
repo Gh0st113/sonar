@@ -34,7 +34,7 @@ export const lossCauses = (causes = labels.CAUSES) => causes.filter(c => c !== '
 
 export function offPcText(r, ctx) {
   if (labels.empty(r.horsEstime) || labels.empty(r.pctFin)) return '';
-  return `≈ ${ctx.dec(r.horsEstime)} ${tr('tip.pts')} ${tr('tip.sur')} ${r.pctFin} %`;
+  return `≈ ${ctx.dec(r.horsEstime)} ${tr('tip.pts')} ${tr('tip.sur')} ${r.pctFin}${tr('tip.pct')}`;
 }
 
 /**

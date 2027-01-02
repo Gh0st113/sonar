@@ -67,7 +67,7 @@ changed, not that it is right). Changing one needs the reason why the old one wa
    for the whole run. With Antigravity on, it adds the `…_antigravity` tables; off, it deletes leftover ones. At the end
    it prints `formatReport(checkData(...))` (`CHECKS: OK` or a list) and, in a clone, a `REPO:` line if the git working
    tree changed (no such line: nothing changed): a data update must not change anything in the repo.
-3. **`page/`** is a standalone, bilingual (FR / EN), 100 % offline ES-module dashboard served by `conso-tokens serve`
+3. **`page/`** is a standalone, bilingual (FR / EN), 100% offline ES-module dashboard served by `conso-tokens serve`
    (`lib/server.mjs`, `127.0.0.1` only) with a strict CSP: **no inline `<script>` or `<style>`** in `page/index.html`.
    The server injects `<meta name="conso-local-api" content="1">` so the Refresh button exists only on the local server.
    Files, CSP and language handling: `../../docs/dashboard/ARCHITECTURE.md`; adding a language: "Adding a language" in `README.md`.

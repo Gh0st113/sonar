@@ -269,17 +269,17 @@ export const PHRASES = {
       return `; cap ${prefix}between ${min} and ${max ?? '?'}`;
     },
     reached: n => `reached${n}`,
-    full: n => `reached (100 % reading${n})`,
+    full: n => `reached (100% reading${n})`,
     exceeded: (inProgress, pct, n) => {
       const state = inProgress ? 'in progress' : 'not reached';
-      return `${state} (projection of ${pct} % exceeded${n})`;
+      return `${state} (projection of ${pct}% exceeded${n})`;
     },
-    projected: (pct, n) => `projected (${pct} %${n})`,
-    inProgress: (pct, n) => (pct == null ? 'in progress' : `in progress (${pct} %${n})`),
+    projected: (pct, n) => `projected (${pct}%${n})`,
+    inProgress: (pct, n) => (pct == null ? 'in progress' : `in progress (${pct}%${n})`),
     notReached: (pct, projected100, n) => {
       if (pct == null) return 'not reached';
-      const proj = projected100 ? ', 100 % projected' : '';
-      return `not reached (ended at ${pct} %${proj}${n})`;
+      const proj = projected100 ? ', 100% projected' : '';
+      return `not reached (ended at ${pct}%${proj}${n})`;
     },
     reset: noteText => `reset used (${noteText})`,
     unknown: state => `unknown state (${state})`,
@@ -299,11 +299,11 @@ export const PHRASES = {
     },
     badge: {
       reached: 'reached', notMeasurable: 'not measurable', noReading: 'no reading', inProgress: 'in progress',
-      reset: 'reset', at: pct => `at ${pct} %`, ended: pct => `ended at ${pct} %`,
+      reset: 'reset', at: pct => `at ${pct}%`, ended: pct => `ended at ${pct}%`,
     },
     date: iso => `${iso.slice(5, 7)}/${iso.slice(8, 10)} ${iso.slice(11, 16)}`,
     fiveReached: 'reached',
-    fiveProjected: pct => `projected (${pct} %)`,
+    fiveProjected: pct => `projected (${pct}%)`,
     tokens: n => (n === 1 ? 'token' : 'tokens'),
     lostTokens: n => (n === 1 ? 'token lost' : 'tokens lost'),
     outputTokens: n => (n === 1 ? 'output token' : 'output tokens'),
