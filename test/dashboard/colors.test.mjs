@@ -157,3 +157,69 @@ test('green badge: text reaches 4.5 contrast on a panel card in both themes', ()
     assert.ok(ratio >= 4.5, `${theme}: ${ratio.toFixed(2)}`);
   }
 });
+
+// Inverse OKLab -> sRGB (CSS Color 4) to verify `color-mix(in oklab, ...)` rules mathematically
+const FROM_OKLAB = [
+  [1, 0.3963377774, 0.2158037573],
+  [1, -0.1055613458, -0.0638541728],
+  [1, -0.0894841775, -1.291485548],
+];
+const FROM_CONES = [
+  [4.0767416621, -3.3077115913, 0.2309699292],
+  [-1.2684380046, 2.6097574011, -0.3413193965],
+  [-0.0041960863, -0.7034186147, 1.707614701],
+];
+const fromLinear = c => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+function mixOklab(hexA, weightA, hexB) {
+  const labA = oklab(hexA, 'normal').map(c => c / 100);
+  const labB = oklab(hexB, 'normal').map(c => c / 100);
+  const mixed = labA.map((c, i) => c * weightA + labB[i] * (1 - weightA));
+  const lms = multiply(FROM_OKLAB, mixed).map(c => c ** 3);
+  return multiply(FROM_CONES, lms).map(c => fromLinear(Math.min(1, Math.max(0, c))));
+}
+
+test('both themes (#139): peak dot (--cc-accent-fg on --cc-accent) and selected model card contrast', () => {
+  assert.match(css, /\.cc-heures-point-pic\s*\{[^}]*fill:\s*var\(--cc-accent-fg\);/s);
+  assert.doesNotMatch(css, /\.cc-heures-point-pic\s*\{[^}]*#fff/is);
+  for (const [view, palettes] of [['Claude', CLAUDE], ['Antigravity', VIEWS]]) {
+    for (const [theme, v] of Object.entries(palettes)) {
+      for (const btn of ['--cc-accent', '--cc-accent-hover']) {
+        const ratio = contrast(components(v[btn]), components(v['--cc-accent-fg']));
+        assert.ok(ratio >= 4.5, `${view} ${theme}, ${btn} vs --cc-accent-fg: ${ratio.toFixed(2)}`);
+      }
+      // Unpressed .cc-seg button:focus-visible outline (--cc-accent on --color-panel)
+      const focusRatio = contrast(components(v['--cc-accent']), components(v['--color-panel']));
+      assert.ok(focusRatio >= 3, `${view} ${theme}, .cc-seg focus ring: ${focusRatio.toFixed(2)}`);
+    }
+  }
+
+  // Selected model card (.cc-vue-element[aria-pressed="true"]): 55 % --cc-vue-c + 45 % --color-fg border (>= 3:1
+  // non-text contrast on both --color-panel and the 6 % tinted surface, including Helium/Sonnet in light and Opus-2
+  // in dark) and >= 4.5:1 muted text contrast on the tinted surface
+  assert.match(css, /--cc-vue-sel:\s*color-mix\(in oklab,\s*var\(--cc-vue-c\)\s+55%,\s*var\(--color-fg\)\);/);
+  assert.match(css, /background:\s*color-mix\(in oklab,\s*var\(--cc-vue-c\)\s+6%,\s*var\(--color-panel\)\);/);
+  assert.match(css, /@media \(forced-colors: active\)\s*\{[^}]*\.cc-vue-element\[aria-pressed="true"\]/s);
+  const checks = [
+    ['Claude', CLAUDE, [...CLAUDE_TINTS, '--cc-vue-neutre']],
+    ['Antigravity', VIEWS, [...ANTIGRAVITY_TINTS, '--cc-vue-neutre']],
+  ];
+  for (const [view, palettes, tints] of checks) {
+    for (const [theme, v] of Object.entries(palettes)) {
+      const panel = components(v['--color-panel']);
+      const muted = components(v['--color-fg-muted']);
+      for (const tint of tints) {
+        const border = mixOklab(v[tint], 0.55, v['--color-fg']);
+        const surface = mixOklab(v[tint], 0.06, v['--color-panel']);
+        const borderRatio = contrast(border, panel);
+        const innerBorderRatio = contrast(border, surface);
+        const textRatio = contrast(muted, surface);
+        assert.ok(borderRatio >= 3, `${view} ${theme}, selected ${tint} border: ${borderRatio.toFixed(2)}`);
+        assert.ok(
+          innerBorderRatio >= 3,
+          `${view} ${theme}, selected ${tint} inner border: ${innerBorderRatio.toFixed(2)}`,
+        );
+        assert.ok(textRatio >= 4.5, `${view} ${theme}, muted text on ${tint} card: ${textRatio.toFixed(2)}`);
+      }
+    }
+  }
+});

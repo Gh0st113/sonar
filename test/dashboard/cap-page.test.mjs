@@ -541,12 +541,16 @@ for (const [name, draw] of [['slopes', drawSlopes], ['5h windows', drawCap5h]]) 
   test(`${name}: overview track only responds to the primary button`, () => {
     const { overview, frame } = scatter(draw, 120);
     const track = overview.querySelector('.cc-heures-apercu-piste');
+    assert.equal(track.getAttribute('role'), 'slider');
+    assert.equal(track.getAttribute('aria-label'), 'Déplacer la fenêtre visible sur la période');
     frame.scrollWidth = 2700;
     track.listeners.pointerdown({ button: 2, clientX: 900 });
     assert.equal(frame.scrollLeft, 1000); // initial position
     track.getBoundingClientRect = () => ({ left: 0, width: 1000 });
     track.listeners.pointerdown({ button: 0, clientX: 0 });
     assert.equal(frame.scrollLeft, 0);
+    assert.equal(track.getAttribute('aria-valuenow'), '0');
+    assert.match(track.getAttribute('aria-valuetext'), /25 août/);
   });
 }
 

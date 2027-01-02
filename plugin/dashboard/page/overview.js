@@ -36,13 +36,14 @@ export function attachDrag(frame) {
   for (const type of ['pointerup', 'pointercancel', 'pointerleave']) frame.addEventListener(type, release);
 }
 
-function attachTrack(track, { frame, ratio, jump }) {
+function attachTrack(track, { frame, ratio, jump, page, onMove }) {
   const goTo = clientX => {
     const rect = track.getBoundingClientRect();
     if (!rect.width) return;
     const r = ratio(), free = Math.max(1e-6, 1 - r);
     const fraction = Math.min(1, Math.max(0, ((clientX - rect.left) / rect.width - r / 2) / free));
     frame.scrollLeft = fraction * (frame.scrollWidth - frame.clientWidth);
+    onMove();
   };
   let dragging = false;
   track.addEventListener('pointerdown', ev => {
@@ -57,12 +58,17 @@ function attachTrack(track, { frame, ratio, jump }) {
   track.addEventListener('pointercancel', stop);
   track.addEventListener('keydown', ev => {
     const maxScroll = Math.max(0, frame.scrollWidth - frame.clientWidth);
+    const stepPx = jump(), pagePx = page();
     const targets = {
-      ArrowLeft: frame.scrollLeft - jump(), ArrowRight: frame.scrollLeft + jump(), Home: 0, End: maxScroll,
+      ArrowLeft: frame.scrollLeft - stepPx, ArrowDown: frame.scrollLeft - stepPx,
+      ArrowRight: frame.scrollLeft + stepPx, ArrowUp: frame.scrollLeft + stepPx,
+      PageDown: frame.scrollLeft - pagePx, PageUp: frame.scrollLeft + pagePx,
+      Home: 0, End: maxScroll,
     };
     if (!Object.hasOwn(targets, ev.key)) return;
     ev.preventDefault();
     frame.scrollLeft = Math.min(maxScroll, Math.max(0, targets[ev.key]));
+    onMove();
   });
 }
 
@@ -84,7 +90,7 @@ export function clearOverview(overviewEl) {
  *   step: number,
  *   title: string,
  *   drawBackground: (svg: Object, trackWidth: number, height: number) => void,
- *   onScroll?: (position: number, visibleWidth: number) => void,
+ *   onScroll?: (position: number, visibleWidth: number) => string | void,
  * }} opts strip configuration (`wide`: chart scrolls; `step`: width of one column)
  */
 export function attachOverview(overviewEl, container, {
@@ -96,6 +102,23 @@ export function attachOverview(overviewEl, container, {
     return Math.min(1, visible / Math.max(visible, width - margin));
   };
   let overviewFrame = null;
+  let overviewTrack = null;
+  const sync = () => {
+    // Drawing already replaced (source then period changed in the same frame): would overwrite with old dates
+    if (frame.isConnected === false) return;
+    const visible = visibleWidth(frame, container, margin), r = ratio();
+    const maxScroll = Math.max(1, Math.max(visible, width - margin) - visible);
+    const fraction = Math.min(1, Math.max(0, frame.scrollLeft / maxScroll));
+    if (overviewFrame) {
+      overviewFrame.style.width = `${r * 100}%`;
+      overviewFrame.style.left = `${fraction * (1 - r) * 100}%`;
+    }
+    const valueText = onScroll(frame.scrollLeft, visible);
+    if (overviewTrack) {
+      overviewTrack.setAttribute('aria-valuenow', String(Math.round(fraction * 100)));
+      if (typeof valueText === 'string' && valueText) overviewTrack.setAttribute('aria-valuetext', valueText);
+    }
+  };
   if (overviewEl) {
     overviewEl.hidden = false;
     const action = wide ? [el('span', '', tr('vue.apercuAction'))] : [];
@@ -111,24 +134,21 @@ export function attachOverview(overviewEl, container, {
     overviewFrame.style.left = '0%';
     track.append(overviewFrame);
     if (wide) {
+      overviewTrack = track;
       track.tabIndex = 0;
-      const jump = () => Math.max(step, visibleWidth(frame, container, margin) * 0.25);
-      attachTrack(track, { frame, ratio, jump });
+      track.dataset.tAria = 'vue.apercuPiste.aria';
+      track.setAttribute('role', 'slider');
+      track.setAttribute('aria-label', tr('vue.apercuPiste.aria'));
+      track.setAttribute('aria-orientation', 'horizontal');
+      track.setAttribute('aria-valuemin', '0');
+      track.setAttribute('aria-valuemax', '100');
+      track.setAttribute('aria-valuenow', '100');
+      const page = () => visibleWidth(frame, container, margin);
+      const jump = () => Math.max(step, page() * 0.25);
+      attachTrack(track, { frame, ratio, jump, page, onMove: sync });
     }
   }
   if (!wide) return;
-  const sync = () => {
-    // Drawing already replaced (source then period changed in the same frame): would overwrite with old dates
-    if (frame.isConnected === false) return;
-    const visible = visibleWidth(frame, container, margin), r = ratio();
-    const maxScroll = Math.max(1, Math.max(visible, width - margin) - visible);
-    const fraction = Math.min(1, Math.max(0, frame.scrollLeft / maxScroll));
-    if (overviewFrame) {
-      overviewFrame.style.width = `${r * 100}%`;
-      overviewFrame.style.left = `${fraction * (1 - r) * 100}%`;
-    }
-    onScroll(frame.scrollLeft, visible);
-  };
   frame.addEventListener('scroll', sync, { passive: true });
   requestAnimationFrame(sync);
 }
