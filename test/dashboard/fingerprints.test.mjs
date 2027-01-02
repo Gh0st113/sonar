@@ -2,6 +2,7 @@
 // single byte. The simulated data (fixed seed) is aggregated and exported under a frozen clock, and each file's
 // fingerprint is compared to the recorded hash below.
 // An INTENDED change to tables fails this test: verify that only the expected tables differ, then update the hashes.
+import './clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -12,16 +13,9 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isolatedEnv } from './simulated-data/isolated-env.mjs';
+import { frozenEnv } from './simulated-data/isolated-env.mjs';
 
 const INSTANT = '2026-12-20T12:00:00.000Z';
-// Preloaded into each process: explicit dates stay normal, only "now" is frozen
-const FROZEN_CLOCK = 'data:text/javascript,' + encodeURIComponent(`
-  const Real = Date, instant = Real.parse('${INSTANT}');
-  globalThis.Date = class extends Real {
-    constructor(...args) { super(...(args.length ? args : [instant])); }
-    static now() { return instant; }
-  };`);
 
 // Test-local prices: updating tarifs.json must not alter fingerprints
 const PRICES = {
@@ -101,7 +95,7 @@ const script = name => fileURLToPath(new URL(name, DASH));
 const fingerprint = content => createHash('sha256').update(content).digest('hex').slice(0, 16);
 
 function run(name, args, env) {
-  const r = spawnSync(process.execPath, ['--import', FROZEN_CLOCK, script(name), ...args], { env, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [script(name), ...args], { env, encoding: 'utf8' });
   assert.equal(r.status, 0, `${name}: ${r.stderr}`);
   return r.stdout;
 }
@@ -137,7 +131,7 @@ function withSimulatedData(fn) {
   const root = mkdtempSync(join(tmpdir(), 'conso-fingerprints-'));
   try {
     const home = join(root, 'home'), base = join(root, 'base');
-    const env = isolatedEnv(home, base);
+    const env = frozenEnv(home, { base, now: INSTANT });
     run(GENERATOR, [home], env);
     mkdirSync(base);
     writeFileSync(join(base, 'tarifs.json'), JSON.stringify(PRICES));

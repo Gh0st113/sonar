@@ -48,9 +48,7 @@ jobs:
           USERPROFILE: ${{ runner.temp }}/simulated-home
           CONSO_TOKENS_DIR: ${{ runner.temp }}/simulated-home/.conso-tokens
         run: |
-          node ../../test/dashboard/simulated-data/generate.mjs "$SIMULATED_HOME"
-          HOME="$SIMULATED_HOME" USERPROFILE="$SIMULATED_HOME" node aggregate.mjs
-          HOME="$SIMULATED_HOME" USERPROFILE="$SIMULATED_HOME" node export.mjs
+          node ../../test/dashboard/simulated-data/prepare.mjs "$SIMULATED_HOME"
           test -s "$CONSO_TOKENS_DIR/data/donnees.json"
           test -s "$CONSO_TOKENS_DIR/data/export/_tables.json"
           test -s "$CONSO_TOKENS_DIR/data/dashboard.html"

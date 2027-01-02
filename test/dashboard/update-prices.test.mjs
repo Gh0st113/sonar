@@ -1,5 +1,6 @@
 // Tests for update-prices.mjs (13/11): node --test update-prices.test.mjs
 // Starts from a saved copy of the Pricing page (test-pricing-20261113.md), breaking it one way per test.
+import './clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';

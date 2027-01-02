@@ -1,5 +1,6 @@
 // Tests for log reading (reading.mjs) on hand-written lines, with no message content:
 // advisor tokens (#14), 5m/1h cache write breakdown, archive corrected by a log still on disk.
+import '../clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, statSync, utimesSync } from 'node:fs';

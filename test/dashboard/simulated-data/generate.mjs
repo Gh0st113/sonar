@@ -5,8 +5,7 @@
 // Adds fake Antigravity transcripts (<dir>/.gemini) and <dir>/.conso-tokens/config.local.json, which enables
 // that source and declares the simulated reset. Nothing is written outside <dir>.
 //
-// Usage: node generate.mjs <dir>, then run the dashboard with the environment of isolated-env.mjs (see "Running
-// dashboard consistency checks" in docs/maintaining.md).
+// Usage: through prepare.mjs, or node generate.mjs <dir> with the environment of isolated-env.mjs.
 import { mkdirSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DAY_MS, HOUR_MS, MINUTE_MS, iso, parisHour } from '../../../plugin/dashboard/lib/time.mjs';

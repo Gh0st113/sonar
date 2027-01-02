@@ -1,5 +1,6 @@
 // Tests for the local HTTP server (lib/server.mjs), CSS variables (page/theme.css) and page/data.js.
 // Ephemeral port (0) on 127.0.0.1 and temp directories: no effect on real data.
+import '../clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -15,7 +16,7 @@ import {
   errorMessage, runDefaultUpdate,
 } from '../../../plugin/dashboard/lib/server.mjs';
 import { LOCK_NAME } from '../../../plugin/dashboard/lib/files.mjs';
-import { isolatedEnv } from '../simulated-data/isolated-env.mjs';
+import { frozenEnv, isolatedEnv } from '../simulated-data/isolated-env.mjs';
 import {
   DEFAULT_TABLES, FIXED_PERIODS, DEFAULT_PERIOD, isValidPeriod, isValidIsoDay, parseDateRange,
   dataTimeZone, parisDayOfMoment, firstDataDay, lastDataDay, dataYears, periodBounds,
@@ -1188,7 +1189,7 @@ test('simulated data: served, refreshed by /api/update, and never mixed with the
   const canary = join(realProfile, 'projects', 'real-folder-canary');
   mkdirSync(canary, { recursive: true });
   writeFileSync(join(canary, 'real-session.jsonl'), JSON.stringify({
-    type: 'assistant', timestamp: new Date(Date.now() - 36e5).toISOString(), uuid: 'real', sessionId: 'real-session',
+    type: 'assistant', timestamp: '2026-12-18T12:00:00.000Z', uuid: 'real', sessionId: 'real-session',
     message: { id: 'msg_real', model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: 10 } },
   }) + '\n');
   // Read by mistake, this broken config would stop the update
@@ -1199,7 +1200,7 @@ test('simulated data: served, refreshed by /api/update, and never mixed with the
   let srv = null;
   try {
     for (const name of poisoned) process.env[name] = realProfile;
-    const env = isolatedEnv(home);
+    const env = frozenEnv(home);
     const dataDir = join(env.CONSO_TOKENS_DIR, 'data');
     const gen = childProcess.spawnSync(process.execPath, [generator, home], { env, encoding: 'utf8' });
     assert.equal(gen.status, 0, gen.stderr);

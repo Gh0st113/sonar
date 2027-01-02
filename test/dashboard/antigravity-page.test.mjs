@@ -1,5 +1,6 @@
 // Antigravity view of the page (#130): source selection, null vs 0, rounding, labels, anonymous mode and CSV.
 // Run: node --test
+import './clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

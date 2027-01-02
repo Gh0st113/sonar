@@ -1,4 +1,5 @@
 // Tests for cli.mjs and root scripts: --help / -h on all commands without writing anything to disk.
+import './clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

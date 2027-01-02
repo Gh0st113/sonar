@@ -1,4 +1,5 @@
 // "Read Antigravity" switch, server side: POST /api/update with a choice, rejections, lock and state meta tag.
+import '../clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

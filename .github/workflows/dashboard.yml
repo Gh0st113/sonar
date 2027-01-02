@@ -1,7 +1,7 @@
 # Tests for the bundled conso-tokens dashboard, on every PR and push that changes plugin/dashboard/, test/dashboard/
 # or a file they depend on.
 # Runs from plugin/dashboard/; the checks in test/dashboard/lib/checks.test.mjs need exported data, simulated by
-# test/dashboard/simulated-data/generate.mjs.
+# test/dashboard/simulated-data/prepare.mjs.
 name: dashboard
 
 on:
@@ -44,6 +44,13 @@ jobs:
   test:
     name: Node ${{ matrix.node }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    env:
+      # Wrong on purpose: whatever obeys these variables instead of its own folders reads a broken profile and fails
+      CLAUDE_CONFIG_DIR: ${{ github.workspace }}/test/dashboard/simulated-data/wrong-profile
+      SONAR_DATA_DIR: ${{ github.workspace }}/test/dashboard/simulated-data/wrong-profile
+      SONAR_AGY_QUOTA_LOG: ${{ github.workspace }}/test/dashboard/simulated-data/wrong-profile/quota-log.jsonl
+      CONSO_TOKENS_ANTIGRAVITY: '1'
+      CONSO_TOKENS_SONAR: '1'
     strategy:
       fail-fast: false
       matrix:
@@ -63,11 +70,7 @@ jobs:
       - name: Build simulated data
         env:
           SIMULATED_HOME: ${{ runner.temp }}/simulated-home
-          CONSO_TOKENS_DIR: ${{ runner.temp }}/simulated-home/.conso-tokens
-        run: |
-          node ../../test/dashboard/simulated-data/generate.mjs "$SIMULATED_HOME"
-          HOME="$SIMULATED_HOME" USERPROFILE="$SIMULATED_HOME" node aggregate.mjs
-          HOME="$SIMULATED_HOME" USERPROFILE="$SIMULATED_HOME" node export.mjs
+        run: node ../../test/dashboard/simulated-data/prepare.mjs "$SIMULATED_HOME"
 
       - name: Tests
         env:

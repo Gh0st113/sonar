@@ -3,6 +3,7 @@
 // file's ceiling (the test reminds you) so they cannot creep back in.
 // Counted in characters (code points), not bytes: "…" or "é" counts as 1.
 // Run: node --test
+import './clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
