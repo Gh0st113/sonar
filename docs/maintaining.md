@@ -64,8 +64,9 @@ The page tests of `test/dashboard/` use a minimal DOM: no style sheet, no click 
 
 - **Figures are worked out by hand** from `small-data.mjs`, in comments next to them. If the page shows something else, find
   out which one is wrong; never copy what the page shows.
-- **Open the page with `visit()`**: the test then also fails on a console error or warning, a script error or a request that
-  leaves the page's own folder or server (blocked, so nothing reaches the Internet).
+- **Open the page with `visit()`**: the test then also fails on a console error or warning, a failed `console.assert`, a
+  script error, a WebSocket, or a request that leaves the page's own folder or server (blocked, so nothing reaches the
+  Internet).
 - A test that adds replies prepares its own data folder: the one of the other tests never changes.
 - CI uses the Chromium that goes with the locked `playwright-core` (`SONAR_TEST_BROWSER=bundled`), and decides. To update
   it, change the exact version in `package.json` and the lock file, in a PR of its own.

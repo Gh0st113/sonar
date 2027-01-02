@@ -8,6 +8,7 @@ import { NOW } from './small-data.mjs';
 const SERVE = fileURLToPath(new URL('../../plugin/dashboard/serve.mjs', import.meta.url));
 const START_MS = 30_000;
 const STOP_MS = 5_000;
+const CLOSE_MS = 10_000;
 
 /**
  * Starts the browser: the Chrome of this computer, or the Chromium locked with playwright-core when
@@ -19,8 +20,9 @@ export const launchBrowser = () => chromium.launch(
 );
 
 /**
- * Writes down what a user would never see: errors and warnings in the console, and every request that leaves the
- * folder of the page (local file) or its server. Such a request is also blocked: nothing reaches the Internet.
+ * Writes down what a user would never see: script errors; errors, warnings and failed `console.assert` in the console;
+ * every request that leaves the folder of the page (local file) or its server; every WebSocket, since the page needs
+ * none. Such a request is also blocked: nothing reaches the Internet.
  * @param {import('playwright-core').BrowserContext} context new browser profile
  * @param {string} url address of the dashboard
  * @returns {Promise<string[]>} problems, filled in as they happen
@@ -44,6 +46,19 @@ async function watch(context, url) {
   return problems;
 }
 
+/** Closes a browser profile, or gives up: a frozen browser never answers. */
+async function closeWithin(context, ms) {
+  let timer;
+  const tooLate = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`still open after ${ms} ms`)), ms);
+  });
+  try {
+    await Promise.race([context.close(), tooLate]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Waits until the page has read its data, even when there is none to show. */
 export const waitForData = page => page.locator('#synthese:not(.dash-skeleton)').waitFor();
 
@@ -54,11 +69,11 @@ export const waitForData = page => page.locator('#synthese:not(.dash-skeleton)')
  * @param {(data: Object) => Promise<{ url: string, stop: () => Promise<void> }>} start one of `WAYS`
  * @param {Object} data result of `prepareSmallData` or `prepareNoReply`
  * @param {(page: import('playwright-core').Page) => Promise<void>} check what to check on the page
- * @param {{ locale?: string }} [options] language of the browser
+ * @param {{ locale?: string, closeMs?: number }} [options] language of the browser, and how long it may take to close
  */
-export async function visit(browser, start, data, check, { locale = 'fr-FR' } = {}) {
+export async function visit(browser, start, data, check, { locale = 'fr-FR', closeMs = CLOSE_MS } = {}) {
   const { url, stop } = await start(data);
-  let context;
+  let context, failure;
   let problems = [];
   try {
     context = await browser.newContext({ locale, timezoneId: 'Europe/Paris', viewport: { width: 1280, height: 900 } });
@@ -69,12 +84,15 @@ export async function visit(browser, start, data, check, { locale = 'fr-FR' } = 
     await waitForData(page);
     await check(page);
   } catch (e) {
-    // A script error is often the reason for a missing figure
-    throw problems.length ? new Error(`${e.message}\nMeanwhile:\n${problems.join('\n')}`, { cause: e }) : e;
-  } finally {
-    // A browser that crashed cannot be closed: the server must stop all the same, and the first error stay on top
-    await context?.close().catch(e => problems.push(`closing: ${e.message}`));
-    await stop();
+    failure = e;
+  }
+  // A browser that crashed or froze cannot be closed: the server must stop all the same
+  if (context) await closeWithin(context, closeMs).catch(e => problems.push(`closing: ${e.message}`));
+  await stop();
+  if (failure) {
+    // The first error stays on top, but a script error is often the reason for a missing figure
+    throw problems.length
+      ? new Error(`${failure.message}\nMeanwhile:\n${problems.join('\n')}`, { cause: failure }) : failure;
   }
   assert.deepEqual(problems, []);
 }
