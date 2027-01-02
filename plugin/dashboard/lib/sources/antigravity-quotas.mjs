@@ -4,6 +4,7 @@
 // Nothing is ever written under ~/.gemini, and this log contains no conversation text.
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { rotatedArchivesOf } from './scan.mjs';
 
 const parseTime = v => {
   const t = typeof v === 'string' ? Date.parse(v) : NaN;
@@ -72,13 +73,12 @@ export function quotasFile(home, env = process.env) {
 }
 
 /**
- * Reads all Antigravity weekly quota readings from the sonar quota log. A missing log (sonar plugin not installed)
- * returns `[]` without error.
- * @param {string} home user home directory
+ * Reads one Antigravity sonar quota log file (the active log or a rotated archive). Missing files return `[]`
+ * silently; other read errors and malformed JSON lines emit warnings without aborting the remaining files.
+ * @param {string} file log file path
  * @returns {Array<{ quota: string, t: number, pct: number, resetAt: number | null }>} parsed readings
  */
-export function readQuotas(home) {
-  const file = quotasFile(home);
+function readQuotasFile(file) {
   let content;
   try {
     content = readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
@@ -101,6 +101,36 @@ export function readQuotas(home) {
   }
   if (unreadable) {
     console.error(`WARNING: Antigravity quotas (${file}): ${unreadable} unreadable line(s) skipped`);
+  }
+  return readings;
+}
+
+/**
+ * Builds the deduplication key of a parsed Antigravity weekly quota reading.
+ * @param {{ quota: string, t: number, pct: number, resetAt: number | null }} r parsed reading
+ * @returns {string} unique reading identity key
+ */
+const quotaReadingKey = r => `${r.quota}\0${r.t}\0${r.pct}\0${r.resetAt}`;
+
+/**
+ * Reads all Antigravity weekly quota readings from the sonar quota log and its rotated `quota-log.<date>.jsonl`
+ * archives (oldest first). Baseline lines carried over into the restarted log at the 3 MiB rotation boundary are
+ * deduplicated. A missing log (sonar plugin not installed) returns `[]` without error.
+ * @param {string} home user home directory
+ * @param {Object} [env=process.env] environment variables
+ * @returns {Array<{ quota: string, t: number, pct: number, resetAt: number | null }>} parsed readings
+ */
+export function readQuotas(home, env = process.env) {
+  const file = quotasFile(home, env);
+  const seen = new Set();
+  const readings = [];
+  for (const f of [...rotatedArchivesOf(file), file]) {
+    for (const reading of readQuotasFile(f)) {
+      const key = quotaReadingKey(reading);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      readings.push(reading);
+    }
   }
   return readings;
 }

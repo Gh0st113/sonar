@@ -207,12 +207,14 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 
 ### Weekly quotas (`quotas`)
 - **Need**: Show official Gemini quota gauge and Claude/GPT quota without estimating caps.
-- **Rule**: Reads `gemini` and `3p` pools from sonar's log (`presence` lines included); Claude/GPT sits folded below.
+- **Rule**: Reads `gemini` and `3p` pools from sonar's log and its rotated `quota-log.<timestamp>.jsonl` archives
+  (`presence` lines included, deduplicating baseline lines carried over across rotation); Claude/GPT sits folded below.
   Weeks open on first use (`0%` with no fixed reset = "not started"). Drop `>= 5` pts without bounce marks an early
   reset; pace restarts only if `pct === 0` or `pct <= 5` within `1 h`. Past resets show unknown; older exports without
   `quotas` suggest `Refresh` only when served locally.
 - **Left out on purpose**: No dollar cap (point price varies too much across Gemini models).
 - **How to check**: `test/dashboard/lib/quotas-antigravity.test.mjs` (early reset, bounce filter, undated drop);
+  `test/dashboard/lib/sources/antigravity-quotas.test.mjs` (rotated archives and carried-over baseline deduplication);
   `test/dashboard/quotas-page.test.mjs` (not started, past reset, folded Claude/GPT line, older-export Refresh gating).
 - **Code**: `plugin/dashboard/lib/quotas-antigravity.mjs`, `plugin/dashboard/lib/sources/antigravity-quotas.mjs`.
 
@@ -391,11 +393,13 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Need**: Feed official `%` readings from the sonar plugin's log when it is installed.
 - **Rule**: `--quota-log <file>` (default `~/.claude/sonar/quota-log.jsonl`) reads one JSON line per `%` or reset-time
   change; lines from another source are skipped. Past 3 MiB the Claude mod moves the log to
-  `quota-log.<timestamp>.jsonl` beside it and starts over: the rotated archives are read too, oldest first, so a
-  rotation never erases past weeks of cap projections.
-- **How to check**: `test/dashboard/lib/reading.test.mjs` (archives read oldest first, look-alike files ignored,
-  active file missing).
-- **Code**: `plugin/dashboard/lib/reading.mjs` (`readSonar`).
+  `quota-log.<timestamp>.jsonl` beside it and starts over: the rotated archives are read too, oldest first (with
+  identical readings deduplicated and optional UTF-8 BOM stripped), so a rotation never erases past weeks
+  of cap projections.
+- **How to check**: `test/dashboard/lib/reading.test.mjs` (archives read oldest first, deduplication,
+  `win32` case folding, look-alike files ignored, active file missing).
+- **Code**: `plugin/dashboard/lib/reading.mjs` (`readSonar`), `plugin/dashboard/lib/sources/scan.mjs`
+  (`rotatedArchivesOf`).
 
 ## Ways to open it
 

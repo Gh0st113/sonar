@@ -81,12 +81,14 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `p
   cost (`null`, or `$0` for 0 tokens) from that date, and `cout: null` if no other counter is priced.
 - `reading.mjs`: archive (`readArchive` / `writeArchive`), the readings file (`chooseReadingsFile`,
   `readManualReadings`), the Antigravity archive (`readAntigravityArchive` / `writeAntigravityArchive`, same
-  guarantees) and the sonar log (`readSonar` keeps the lines without `source` or with
+  guarantees) and the sonar log (`readSonar` reads rotated `quota-log.<timestamp>.jsonl` archives and the active file
+  oldest first, deduplicating identical readings, and keeps the lines without `source` or with
   `source: "claude-code"`; readings of another tool are counted and left out). It re-exports the functions of
   `sources/`, so `aggregate.mjs` has a single import.
-- `sources/scan.mjs` is what every log source shares and knows no log format: `listFiles`, `recordEntry` (stores a
-  counter in an archive Map and tells whether it changed) and `scanFiles(files, index, readFile, options)`, the
-  incremental loop.
+- `sources/scan.mjs` is what every log source shares and parses no log payload: `listFiles`, `rotatedArchivesOf`
+  (sibling `.<yyyy-MM-ddTHHmmssZ>` rotated quota logs, oldest first, case-insensitive stem/extension on `win32`),
+  `recordEntry` (stores a counter in an archive Map and tells whether it changed) and
+  `scanFiles(files, index, readFile, options)`, the incremental loop.
 - `sources/claude-code.mjs` reads the Claude Code and Cowork logs (`readLogs`, the only code that opens them, so the
   "never conversation content" rule lives there).
   `callsFromLine` (pure) turns one log line into answers: the main model's (top-level `usage`), then one per advisor
@@ -127,9 +129,11 @@ read and write files, and print. Everything else is in `lib/`; only `config`, `p
   It runs on every pass and is never archived: a folder may arrive after a transcript that will not be read again.
   Several folders: the first one counts. No folder: `NO_FOLDER` (`'Antigravity (sans dossier)'`), never `null`, which means Cowork in `aggregates.mjs`.
 - `sources/antigravity-quotas.mjs` reads the weekly quota readings of the sonar plugin for Antigravity
-  (`readQuotas`), found by `quotasFile`: `SONAR_AGY_QUOTA_LOG`, else `quotaLogPath` in the plugin's `config.json`, else
-  `~/.gemini/sonar/quota-log.jsonl`. The rules copy those of the plugin, which the npm package cannot import; a test
-  compares the answers of `isAllowedLogPath` and `isSafeLogPath`. One `{ quota, t, pct, resetAt }` per line. `quota` is the `pool` of the
+  (`readQuotas`), found by `quotasFile` (`SONAR_AGY_QUOTA_LOG`, else `quotaLogPath` in the plugin's `config.json`, else
+  `~/.gemini/sonar/quota-log.jsonl`) together with its rotated `quota-log.<timestamp>.jsonl` archives (oldest first,
+  deduplicating baseline lines carried over across the 3 MiB rotation boundary). The rules copy those of the plugin,
+  which the npm package cannot import; a test compares the answers of `isAllowedLogPath` and `isSafeLogPath`. One
+  `{ quota, t, pct, resetAt }` per line. `quota` is the `pool` of the
   log: `gemini`, or `3p` for the Claude and GPT models. `presence` lines (nothing changed for 15 minutes) count as readings.
 - `quotas-antigravity.mjs` is pure: those readings → one row per quota (`weeklyQuotas`), the last official percentage and
   the start of its counter (`debut`): seven days before the reset, or the time of an early reset. A drop of 5 points or
