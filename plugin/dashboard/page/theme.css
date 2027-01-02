@@ -608,7 +608,7 @@ html, body {
   z-index: 5;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px 16px;
   padding: 12px 28px;
@@ -647,6 +647,7 @@ html, body {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  padding-top: 4px;
 }
 
 /* Clear visual separation between period filters and the unit toggle */
@@ -859,6 +860,17 @@ html, body {
 #modeles .cc-titre { min-height: 28px; }
 #modeles [data-draw="vuePartOpus"] { margin-left: auto; }
 #modeles [data-vue-tout] { padding: 3px 10px; font-size: 0.78rem; }
+#tendances .cc-titre, .cc-heures-tete {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+#tendances .cc-ctrl, .cc-heures-tete .cc-ctrl { flex-wrap: nowrap; align-items: center; }
+#tendances .cc-titre .cc-seg button, .cc-heures-tete .cc-seg button {
+  min-height: 24px;
+  padding: 3px 9px;
+  font-size: 0.78rem;
+}
 
 /* Collapsible explanatory notes */
 .cc-aide {
@@ -1048,6 +1060,7 @@ html, body {
 }
 
 .cc-defil { overflow-x: auto; overflow-y: hidden; }
+.cc-defil[tabindex]:focus-visible { outline: 2px solid var(--cc-accent); outline-offset: 2px; }
 .cc-defil svg { display: block; }
 .cc-axe-fixe {
   position: absolute;
@@ -1209,7 +1222,15 @@ html, body {
 }
 .cc-vue-cles[data-absent] { min-height: 96px; padding: var(--cds-pad-lg); background: var(--color-panel); }
 .cc-vue-elements[data-absent] { min-height: 60px; }
-.cc-vue-cle { display: grid; gap: 4px; align-content: center; padding: 16px 18px; background: var(--color-panel); }
+.cc-vue-cle {
+  display: grid;
+  gap: 4px;
+  align-content: center;
+  min-width: 0;
+  overflow-wrap: break-word;
+  padding: 16px 18px;
+  background: var(--color-panel);
+}
 .cc-vue-cle span { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); line-height: 1.4; }
 .cc-vue-cle .cc-vue-chiffre { font-size: 1.6rem; line-height: 1.15; }
 .cc-vue-cle.cc-vue-grand { grid-row: span 2; }
@@ -1266,13 +1287,21 @@ html, body {
 .cc-vue-puce { width: 24px; height: 24px; border-radius: 3px; font-size: 0.72rem; }
 .cc-vue-puce-grande { width: 34px; height: 36px; font-size: 0.95rem; }
 .cc-vue-part {
+  min-width: 0;
   text-align: right;
   font-size: var(--cds-font-size-caption);
   color: var(--color-fg-muted);
   line-height: 1.35;
 }
 .cc-vue-part b { display: block; color: var(--color-fg); font-size: 1rem; font-weight: 600; }
-.cc-vue-part .cc-pastille { display: block; width: fit-content; margin: 3px 0 0 auto; }
+.cc-vue-part .cc-pastille {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 3px 0 0 auto;
+  white-space: normal;
+  text-align: center;
+}
 .cc-vue-valeur { display: grid; }
 .cc-vue-valeur .cc-vue-chiffre { font-size: 1.45rem; line-height: 1.2; }
 .cc-vue-nom { font-size: 0.875rem; font-weight: 600; line-height: 1.3; }
@@ -1284,10 +1313,17 @@ html, body {
   border-top: 1px solid var(--color-border-line);
   padding-top: 10px;
 }
-.cc-vue-faits > span { display: flex; justify-content: space-between; gap: 8px; }
-.cc-vue-faits > span > :first-child { color: var(--color-fg-muted); }
+.cc-vue-faits > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cc-vue-faits > span > :first-child { color: var(--color-fg-muted); min-width: 0; }
+.cc-vue-faits > span > :nth-child(2) { margin-left: auto; }
 /* No extra height: rows of neighbouring cards stay aligned */
-.cc-vue-faits .cc-pastille { margin: 0; padding-block: 0; line-height: 1.2; }
+.cc-vue-faits .cc-pastille { margin: 0; padding-block: 0; line-height: 1.2; white-space: normal; }
 .cc-vue-titre-rappel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .cc-vue-rappel { display: inline-flex; align-items: center; gap: 8px; font-size: var(--cds-font-size-caption); }
 
@@ -1296,7 +1332,8 @@ html, body {
 
 /* Plan week: this PC, then what was used elsewhere */
 .cc-forfait-corps, .cc-forfait-tete { display: grid; gap: 8px; }
-.cc-forfait-tete { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 4px 20px; }
+.cc-forfait-tete { grid-template-columns: minmax(0, auto) minmax(16rem, 1fr); align-items: baseline; gap: 4px 20px; }
+.cc-forfait-tete :is(h2, h3) { overflow-wrap: break-word; }
 .cc .cc-forfait-tete p { max-width: none; text-align: right; }
 .cc-forfait-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; }
 .cc-forfait-ligne strong { font-size: 1.6rem; line-height: 1; }
@@ -1390,13 +1427,19 @@ html, body {
   border-color: color-mix(in oklab, var(--cc-accent) 52%, var(--color-border-line));
   background: color-mix(in oklab, var(--cc-accent) 9%, var(--cc-heures-fond));
 }
-.cc-heures-moment-tete { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cc-heures-moment-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
 .cc-heures-moment-nom { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; }
 .cc-heures-moment-nom b { font-size: 0.875rem; font-weight: 600; }
 .cc-heures-moment.cc-heures-pic .cc-heures-moment-nom b,
 .cc-heures-moment.cc-heures-pic strong { color: var(--cc-accent); }
 .cc-heures-moment-nom small { color: var(--color-fg-muted); font-size: 0.76rem; white-space: nowrap; }
-.cc-heures-moment-part { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.cc-heures-moment-part { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: auto; }
 .cc-heures-moment-part strong { font-size: 1rem; font-weight: 600; font-family: var(--font-anthropic-serif); }
 .cc-heures-badge {
   padding: 1px 6px;
@@ -1407,12 +1450,18 @@ html, body {
   font-weight: 700;
   letter-spacing: 0.04em;
 }
-.cc-vue-chaud { display: grid; grid-template-columns: minmax(0, 2.55fr) minmax(228px, 1fr); gap: 16px; }
-/* minmax(0, ...): without it, a long history widens the page instead of scrolling inside the card */
+.cc-vue-chaud {
+  display: grid;
+  grid-template-columns: minmax(0, 2.55fr) minmax(228px, 1fr);
+  gap: 10px 16px;
+}
+/* minmax(0, ...): without it, a long history widens the page instead of scrolling inside the card;
+   subgrid keeps both headers and 12-slot heat maps aligned when the French week heading wraps. */
 .cc-heures-bloc {
+  grid-row: span 3;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto 1fr;
+  grid-template-rows: subgrid;
   gap: 10px;
   padding: 14px 16px;
   border: 1px solid var(--color-border-line);
@@ -1420,6 +1469,7 @@ html, body {
   background: var(--cc-heures-fond);
   min-width: 0;
 }
+.cc-heures-bloc:has([data-absent]) { grid-row: span 2; }
 /* The overview strip acts as the scrollbar: hiding the browser scrollbar avoids overlapping the dates */
 .cc-heures-bloc .cc-defil, #pentes .cc-defil, #plafond5h .cc-defil { scrollbar-width: none; }
 .cc-heures-bloc .cc-defil::-webkit-scrollbar, #pentes .cc-defil::-webkit-scrollbar,
@@ -1432,14 +1482,11 @@ html, body {
   background: var(--cc-heures-fond);
 }
 .cc-heures-tete {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
   gap: 8px 12px;
   min-height: 40px;
 }
 .cc-heures-titres { display: grid; gap: 2px; min-width: 0; }
+.cc-heures-titres:only-child { grid-column: 1 / -1; }
 .cc .cc-heures-titres h3 { margin: 0; font-size: 0.9375rem; font-weight: 600; line-height: 1.25; }
 .cc .cc-heures-titres p { margin: 0; max-width: none; font-size: 0.78rem; line-height: 1.3; }
 .cc-chart.cc-vue-carte { min-height: 120px; }
@@ -1583,6 +1630,7 @@ html, body {
 @media (max-width: 760px) {
   .cc .cc-plafond-large { display: none; }
   .cc-vue-chaud { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .cc-heures-bloc, .cc-heures-bloc:has([data-absent]) { grid-row: auto; grid-template-rows: auto; }
   .cc-heures-tete { min-height: 0; }
 }
 
@@ -1715,6 +1763,16 @@ html, body {
 
   .cc-nav a.cc-nav-actif { border-left-color: transparent; border-bottom-color: var(--cc-accent); }
 
+  /* Scroll shadows hint when horizontal controls or navigation links extend off-screen */
+  .cc-topbar-ctrl, .cc-nav {
+    background:
+      linear-gradient(to right, var(--cc-sidebar-bg) 35%, transparent) left / 28px 100% no-repeat local,
+      linear-gradient(to left, var(--cc-sidebar-bg) 35%, transparent) right / 28px 100% no-repeat local,
+      linear-gradient(to right, var(--color-border-line), transparent) left / 12px 100% no-repeat scroll,
+      linear-gradient(to left, var(--color-border-line), transparent) right / 12px 100% no-repeat scroll,
+      var(--cc-sidebar-bg);
+  }
+
   .cc-contenu { order: 6; padding: 16px 16px 44px; }
   .cc-grid, .cc-vue-deux { grid-template-columns: minmax(0, 1fr); }
   .cc-vue-cles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1731,10 +1789,14 @@ html, body {
   .cc-prefs { gap: 2px; }
   .cc-github { width: 28px; }
   .cc-sidebar-entete h1 { font-size: 1.05rem; }
-  .cc-topbar-ctrl { gap: 8px; }
-  .cc-topbar-ctrl [data-t-aria="unite.aria"] { margin-left: 8px; }
-  .cc-topbar-ctrl .cc-seg button { padding: 4px 7px; font-size: 0.78rem; }
-  .cc-topbar-ctrl .cc-seg button[data-unite] { padding: 4px 10px; }
+  .cc-topbar-ctrl { gap: 6px; padding-inline: 12px; }
+  .cc-topbar-ctrl [data-t-aria="unite.aria"] { margin-left: 0; }
+  .cc-topbar-ctrl .cc-seg button { min-height: 24px; padding: 4px 6px; font-size: 0.75rem; }
+  .cc-topbar-ctrl .cc-seg button[data-unite] { padding: 4px 8px; }
+  .cc-topbar-ctrl .cc-select { padding: 4px 6px; font-size: 0.75rem; }
+  .cc-maj-compact { padding: 4px 7px; }
+  #tendances .cc-titre, .cc-heures-tete { grid-template-columns: minmax(0, 1fr); }
+  .cc-vue-cle { padding: 12px 14px; }
   .cc-dates-panneau { gap: 6px; padding: 6px 12px; }
   .cc-date-input { padding: 3px 6px; font-size: 0.78rem; }
   .cc .cc-hide-narrow { display: none; }
@@ -1744,4 +1806,9 @@ html, body {
   .cc-plafond-ligne:not(.cc-plafond-total) .cc-num .cc-plafond-note { display: none; }
   :is(.cc-plafond-ligne, .cc-plafond-partie) :is(td:first-child, .cc-num) .cc-plafond-note { white-space: normal; }
   .cc-sessions-compte { margin-left: 0; }
+}
+
+@media (max-width: 460px) {
+  .cc-vue-element, .cc-heures-moments { grid-template-columns: minmax(0, 1fr); }
+  .cc-vue-element svg { height: 34px; }
 }

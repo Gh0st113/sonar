@@ -1,7 +1,7 @@
 // Drawings for the page shared by both sources (#152): plan week, key figures, model tiles, hours heat maps,
 // token types, context, folders, sessions and data quality. Calculations live in view-calc.js,
 // trends in charts-trends.js.
-import { attachOverview, clearOverview } from './overview.js';
+import { attachDrag, attachOverview, clearOverview } from './overview.js';
 import { labels } from './labels.js';
 import { LANGUAGES, tr, multiYear, formatShortRange } from './glossary.js';
 import { WEEK_MS } from './charts-calc.js';
@@ -449,6 +449,19 @@ function fillHeatScale(node, ctx, max, unitText) {
   );
 }
 
+/** Left margin for heat maps with period names + hour ticks, or compact hour ticks alone, in px. */
+const FULL_AXIS_W = 116, HOURS_AXIS_W = 38;
+
+/**
+ * Resolves the left SVG margin for a heat map axis mode.
+ * @param {boolean | 'hours'} withPeriods axis mode (`true` for periods + hours, `'hours'` for hours only)
+ * @returns {number} left margin in px
+ */
+function axisMargin(withPeriods) {
+  if (withPeriods === 'hours') return HOURS_AXIS_W;
+  return withPeriods ? FULL_AXIS_W : 0;
+}
+
 /**
  * Renders a 12-slot hours heat map grouped by period of day, spanning the full panel width while capping each cell
  * at `maxCell` (with background rails on sparse grids).
@@ -456,7 +469,7 @@ function fillHeatScale(node, ctx, max, unitText) {
  * @param {object} ctx page context
  * @param {object} opts grid configuration
  * @param {Array<{ cells: object[], title: string }>} opts.columns column data
- * @param {boolean} opts.withPeriods whether to render period names and hour ticks on the left
+ * @param {boolean | 'hours'} opts.withPeriods whether to render period names and hours, hours only, or none
  * @param {number} opts.minStep minimum column pitch before scrolling, in px
  * @param {number} opts.maxCell maximum cell width, in px
  * @param {(innerWidth: number) => Array<{ i: number, text: string, end?: boolean }>} opts.getLabels X-axis labels
@@ -466,7 +479,7 @@ function fillHeatScale(node, ctx, max, unitText) {
  */
 function drawGrid(node, ctx, { columns, withPeriods, minStep, maxCell, getLabels, decimals, peak }) {
   const d3 = globalThis.d3;
-  const margins = { t: 0, r: 0, b: 22, l: withPeriods ? 116 : 0 };
+  const margins = { t: 0, r: 0, b: 22, l: axisMargin(withPeriods) };
   const height = slotTop(12) + margins.b;
   const frameWidth = node.clientWidth || 600;
   const width = Math.max(frameWidth, Math.round(margins.l + margins.r + columns.length * minStep));
@@ -481,15 +494,18 @@ function drawGrid(node, ctx, { columns, withPeriods, minStep, maxCell, getLabels
   // First group: pinned on the left by createScroll when the heat map scrolls
   const axis = svg.append('g');
   if (withPeriods) {
-    periodNames().forEach((name, i) => {
-      const top = slotTop(i * 3);
-      axis.append('text').attr('class', 'cc-vue-fort').attr('x', 68).attr('y', top + 34)
-        .attr('text-anchor', 'end').text(name);
-      axis.append('line').attr('x1', 75).attr('x2', 75).attr('y1', top + 3).attr('y2', top + 3 * CELL_H - 3)
-        .attr('stroke', 'var(--color-border-line)').attr('stroke-width', 1.5);
-    });
+    const tickX = withPeriods === 'hours' ? HOURS_AXIS_W - 5 : 110;
+    if (withPeriods !== 'hours') {
+      periodNames().forEach((name, i) => {
+        const top = slotTop(i * 3);
+        axis.append('text').attr('class', 'cc-vue-fort').attr('x', 68).attr('y', top + 34)
+          .attr('text-anchor', 'end').text(name);
+        axis.append('line').attr('x1', 75).attr('x2', 75).attr('y1', top + 3).attr('y2', top + 3 * CELL_H - 3)
+          .attr('stroke', 'var(--color-border-line)').attr('stroke-width', 1.5);
+      });
+    }
     for (let row = 0; row < 12; row++) {
-      axis.append('text').attr('class', 'cc-heures-tick').attr('x', 110).attr('y', slotTop(row) + 14)
+      axis.append('text').attr('class', 'cc-heures-tick').attr('x', tickX).attr('y', slotTop(row) + 14)
         .attr('text-anchor', 'end').text(viewPhrases(ctx).axisHour(row * HOURS_PER_SLOT));
     }
   }
@@ -637,18 +653,39 @@ function drawHours(node, ctx) {
   drawHoursOverview(node, ctx, h, grid);
 }
 
+/**
+ * Renders the Monday-to-Sunday average 2-hour heat map. Below 760 px it stacks under the main grid and draws its own
+ * Y-axis; below 284 px inner width (< 392 px viewport) it drops the redundant period words so all 7 days fit without
+ * hiding Monday under `.cc-axe-fixe`.
+ * @param {Element} node target container
+ * @param {object} ctx page context
+ */
 function drawTypicalWeek(node, ctx) {
   prepareZone(node);
   const h = computeHours(ctx);
   if (!h) return;
-  const days = dayNames();
+  const days = dayNames(), minStep = 24;
   // Below 760 px, this map stacks under the other and no longer shares its period names (theme.css)
   const standalone = Boolean(globalThis.matchMedia?.('(max-width: 760px)').matches);
-  drawGrid(node, ctx, {
+  const frameWidth = node.clientWidth || 600;
+  let withPeriods = false;
+  if (standalone) {
+    withPeriods = frameWidth < FULL_AXIS_W + days.length * minStep ? 'hours' : true;
+  }
+  const grid = drawGrid(node, ctx, {
     columns: h.week.map((cells, i) => ({ cells, title: viewPhrases(ctx).averageDay(days[i]) })),
-    withPeriods: standalone, minStep: 24, maxCell: 38, decimals: true, peak: h.weeklyPeak,
+    withPeriods, minStep, maxCell: 38, decimals: true, peak: h.weeklyPeak,
     getLabels: () => days.map((day, i) => ({ i, text: day.slice(0, 3) })),
   });
+  if (grid.wide) {
+    attachDrag(grid.scroll.frame);
+    grid.scroll.frame.tabIndex = 0;
+    const label = node.getAttribute?.('aria-label');
+    if (label) {
+      grid.scroll.frame.setAttribute('role', 'region');
+      grid.scroll.frame.setAttribute('aria-label', label);
+    }
+  }
 }
 
 function drawHoursPeriods(node, ctx) {
