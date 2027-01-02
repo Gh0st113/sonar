@@ -28,4 +28,6 @@ maintainer and release guide: `docs/maintaining.md` / `docs/maintaining.fr.md`.
   bodies stay `//`. Void functions get no `@returns`. Never write the sequence `*/` inside a `/** */` block: it closes the
   comment early and breaks the loader parse.
 - **Workflow**: one branch and one pull request per change; one GitHub release per merged version.
+- **Releases are immutable**: once published, a release's tag and files can never change, and its tag name cannot be reused. Fix a bad release with a new version number.
+- **GitHub Actions**: pin every `uses:` to a full 40-character commit SHA, with the version in a comment (`# vX.Y.Z`). A plain tag makes the workflow fail.
 - **Public repository**: never commit personal data, local paths, tokens or logs.
