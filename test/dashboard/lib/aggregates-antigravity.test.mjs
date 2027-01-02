@@ -219,6 +219,9 @@ test('quotas: exported as read; duplicate, impossible % or dates reported', () =
   assert.match(anomalies({ ...QUOTA, pct: 101 }), /quota gemini: 101%/);
   assert.match(anomalies({ ...QUOTA, pct: null }), /pct = null/);
   assert.match(anomalies({ ...QUOTA, debut: '2026-12-23T09:00:00.000Z' }), /counter started/);
+  // Exact limits: 100% and one hour are still allowed
+  assert.equal(anomalies({ ...QUOTA, pct: 100, debut: '2026-12-22T10:00:00.000Z' }), '');
+  assert.match(anomalies({ ...QUOTA, debut: '2026-12-22T10:00:00.001Z' }), /counter started/);
 });
 
 test('checks: every fault is caught', () => {
@@ -231,6 +234,8 @@ test('checks: every fault is caught', () => {
     [t => { t.sessions_antigravity[0].reflexion = 0; }, /sum of reflexion in "sessions_antigravity" = 0 != total null/],
     [t => { t.compactages_antigravity[0].entree = 8; }, /sum of entree in "compactages_antigravity"/],
     [t => { t.jours_antigravity[0].jetons = NaN; }, /jours_antigravity\[0\]\.jetons = NaN/],
+    [t => { t.jours_antigravity[0].jetons = Infinity; }, /jours_antigravity\[0\]\.jetons = Infinity/],
+    [t => { t.jours_antigravity[0].jour = undefined; }, /jours_antigravity\[0\]\.jour = undefined/],
     [t => { t.jours_antigravity[0].coutSuppose = -1; }, /coutSuppose = -1/],
     [t => { t.projets_antigravity[0].projet = null; }, /projet = null/],
     [t => { t.heures_antigravity[0].heure = 24; }, /heures_antigravity\[0\]\.heure = 24/],
@@ -250,6 +255,8 @@ test('checks: every fault is caught', () => {
       /2026-12-21, gemini-4-carbon: no row in "modeles_/],
     [t => { t.heures_antigravity[0].modele = 'gemini-4-carbon'; },
       /2026-12-20, gemini-4-carbon: hour sum of cout = 15\.9 != 6\.9/],
+    [t => { t.heures_antigravity[0].jour = '2026-12-21'; },
+      /2026-12-20, gemini-4-hydrogen-tiered: no row in "heures_antigravity"/],
   ];
   for (const [fault, expected] of breakCases) {
     const t = makeTables();
@@ -258,6 +265,70 @@ test('checks: every fault is caught', () => {
   }
   const mixed = checkAntigravity(compute(), makeTables(), ['parent-0']).anomalies;
   assert.match(mixed.join(), /1 session\(s\) counted in both/);
+});
+
+const TOKEN_FIGURES = ['appels', 'jetons', 'entree', 'ecritureCache', 'lectureCache', 'sortie', 'reflexion'];
+const FIGURES = [...TOKEN_FIGURES, 'cout', 'coutSuppose', 'appelsSansTarif', 'appelsIncomplets'];
+// Written out rather than imported from the code: a figure dropped there by mistake must fail here
+const CHECKED = {
+  jours: FIGURES, projets: FIGURES, heures: FIGURES, sessions: FIGURES,
+  modeles: [...FIGURES, 'coutEntree', 'coutEcriture', 'coutLecture', 'coutSortie', ...SIZES],
+  compactages: TOKEN_FIGURES,
+};
+test('checks: one wrong figure is caught in every table, for every column that has a total', () => {
+  for (const [name, fields] of Object.entries(CHECKED)) {
+    for (const field of fields) {
+      const t = makeTables(), [row] = t[`${name}_antigravity`];
+      row[field] = (row[field] ?? 0) + 1;
+      const { anomalies } = checkAntigravity(compute(), t);
+      const reported = start => anomalies.some(a => a.startsWith(start));
+      assert.ok(reported(`sum of ${field} in "${name}_antigravity" = `), `${name}.${field}: ${anomalies}`);
+      // Hours and models also check each other, day by day
+      if (['heures', 'modeles'].includes(name) && FIGURES.includes(field)) {
+        assert.ok(reported(`2026-12-20, gemini-4-hydrogen-tiered: hour sum of ${field} = `), `${name}.${field}`);
+      }
+    }
+  }
+});
+
+test('checks: an empty or missing table is caught when there are replies', () => {
+  for (const name of Object.keys(CHECKED)) {
+    const calls = name === 'compactages' ? 2 : 5;
+    for (const empty of [t => { t[`${name}_antigravity`] = []; }, t => { delete t[`${name}_antigravity`]; }]) {
+      const t = makeTables();
+      empty(t);
+      const { anomalies } = checkAntigravity(compute(), t);
+      assert.ok(anomalies.includes(`sum of appels in "${name}_antigravity" = null != total ${calls}`), name);
+    }
+  }
+});
+
+test('checks: cost margin is a few millionths of a dollar, no more', () => {
+  const costs = (field, gap) => {
+    const t = makeTables();
+    t.modeles_antigravity[0][field] += gap;
+    return checkAntigravity(compute(), t).anomalies.join('\n');
+  };
+  assert.equal(costs('coutEntree', 1e-6), '');
+  // 1.50 + 7.50 = $9, and ten millionths too many
+  assert.match(costs('coutEntree', 1e-5), /sum of coutEntree in "modeles_antigravity"/);
+  assert.match(costs('coutEntree', 1e-5),
+    /detail 2026-12-20, gemini-4-hydrogen-tiered: types = \$9\.00001 != cost \$9/);
+  assert.match(costs('cout', 1e-5), /sum of cout in "modeles_antigravity"/);
+  assert.match(costs('cout', 1e-5), /2026-12-20, gemini-4-hydrogen-tiered: hour sum of cout = 9 != 9\.00001/);
+});
+
+test('checks: model not provided, allowed and named in the messages', () => {
+  const data = compute([step('parent-01', '2026-12-20T10:00:00Z', null, 10, 20, 30)], []);
+  const t = buildAntigravityTables(data);
+  assert.deepEqual(checkAntigravity(data, t), {
+    anomalies: [], toVerify: ['Antigravity: 1 unpriced reply(ies), unknown cost: model not provided'],
+  });
+  t.modeles_antigravity[0]['0-50k'] = 0;
+  t.heures_antigravity[0].sortie = 31;
+  const { anomalies } = checkAntigravity(data, t);
+  assert.ok(anomalies.includes('detail 2026-12-20, model not provided: context sizes = 0 != 1 calls'));
+  assert.ok(anomalies.includes('2026-12-20, model not provided: hour sum of sortie = 31 != 30'));
 });
 
 test('unpriced cache write (Helium from 2027-01-12): counted as incomplete, no anomaly (#209)', () => {
