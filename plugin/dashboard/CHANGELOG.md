@@ -20,6 +20,8 @@ All notable changes to `conso-tokens` are listed here. The format follows
   reaches 3 MiB.
 - A background refresh (`update --sonar --auto`) that carries `--quota-log` records it in `sonar-refresh.json`, so a
   later run without the option (the other app, an older plugin) replays the current path instead of a stale one.
+- An `--auto` carrying `--quota-log` is checked against the saved Claude profile even without `--claude-dir`, so the
+  default profile cannot overwrite another profile's tracker; a bare `--auto` remains available to Antigravity.
 
 ## [0.16.0] - 2026-12-30
 

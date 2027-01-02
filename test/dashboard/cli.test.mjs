@@ -282,6 +282,7 @@ test('update --sonar --auto: a passed --quota-log is used and keeps the tracker 
   const m = sonarHome();
   try {
     const oldQuotas = join(m.base, 'old-quotas.jsonl'), quotas = join(m.base, 'quotas.jsonl');
+    const defaultQuotas = join(m.home, '.claude', 'sonar', 'quota-log.jsonl');
     writeFileSync(quotas, `${JSON.stringify({
       ts: '2026-11-15T10:00:00.000Z', seven_day: { pct: 20, resets_at: '2026-11-22T10:00:00Z' },
     })}\n`);
@@ -296,6 +297,75 @@ test('update --sonar --auto: a passed --quota-log is used and keeps the tracker 
     // A later run without the option (the other app, an older plugin) replays the new path, not the stale one.
     m.patchTracker({ lastRunAt: 0 });
     assert.match(m.update(['--auto']).stdout, /1 sonar readings/);
+
+    // Clearing the custom setting forwards the resolved default explicitly, replacing the tracker override.
+    mkdirSync(join(m.home, '.claude', 'sonar'), { recursive: true });
+    writeFileSync(defaultQuotas, `${JSON.stringify({
+      ts: '2026-11-15T10:00:00.000Z', seven_day: { pct: 30, resets_at: '2026-11-22T10:00:00Z' },
+    })}\n${JSON.stringify({
+      ts: '2026-11-16T10:00:00.000Z', seven_day: { pct: 40, resets_at: '2026-11-22T10:00:00Z' },
+    })}\n`);
+    m.patchTracker({ lastRunAt: 0 });
+    const cleared = m.update(['--auto', '--quota-log', defaultQuotas]);
+    assert.equal(cleared.status, 0, cleared.stderr);
+    assert.match(cleared.stdout, /2 sonar readings/);
+    assert.equal(m.readTracker().claude.quotaLog, defaultQuotas);
+    m.patchTracker({ lastRunAt: 0 });
+    assert.match(m.update(['--auto']).stdout, /2 sonar readings/);
+  } finally {
+    rmSync(m.base, { recursive: true, force: true });
+  }
+});
+
+test('update --sonar --auto: --quota-log records the default Claude profile when configDir is absent', () => {
+  const m = sonarHome();
+  try {
+    const quotas = join(m.base, 'quotas.jsonl');
+    writeFileSync(quotas, `${JSON.stringify({
+      ts: '2026-11-15T10:00:00.000Z', seven_day: { pct: 20, resets_at: '2026-11-22T10:00:00Z' },
+    })}\n`);
+    assert.equal(m.update().status, 0);
+    const { configDir: _, ...claude } = m.readTracker().claude;
+    m.patchTracker({ claude, lastRunAt: 0 });
+
+    const auto = m.update(['--auto', '--quota-log', quotas]);
+    assert.equal(auto.status, 0, auto.stderr);
+    assert.match(auto.stdout, /1 sonar readings/);
+    assert.equal(m.readTracker().claude.configDir, null);
+    assert.equal(m.readTracker().claude.quotaLog, quotas);
+  } finally {
+    rmSync(m.base, { recursive: true, force: true });
+  }
+});
+
+test('update --sonar --auto: --quota-log cannot cross Claude profiles', () => {
+  const m = sonarHome();
+  try {
+    const alt = join(m.base, 'claude-alt');
+    const quotas = join(m.base, 'quotas.jsonl'), altQuotas = join(m.base, 'alt-quotas.jsonl');
+    m.writeReply(join(alt, 'projects'), 'msg_alt');
+    writeFileSync(quotas, `${JSON.stringify({
+      ts: '2026-11-15T10:00:00.000Z', seven_day: { pct: 20, resets_at: '2026-11-22T10:00:00Z' },
+    })}\n`);
+    writeFileSync(altQuotas, `${JSON.stringify({
+      ts: '2026-11-15T10:00:00.000Z', seven_day: { pct: 30, resets_at: '2026-11-22T10:00:00Z' },
+    })}\n`);
+    assert.equal(m.update(['--claude-dir', alt, '--quota-log', altQuotas]).status, 0);
+    m.patchTracker({ lastRunAt: 0 });
+
+    const blocked = m.update(['--auto', '--quota-log', quotas]);
+    assert.deepEqual([blocked.status, blocked.stdout, blocked.stderr], [0, '', '']);
+    assert.equal(m.readTracker().claude.configDir, alt);
+    assert.equal(m.readTracker().claude.quotaLog, altQuotas);
+    assert.equal(m.readTracker().lastRunAt, 0);
+    assert.equal(m.readData().reponsesUniques, 1);
+
+    // The bare auto form used by Antigravity still reuses the saved profile and its quota log.
+    const autoAgy = m.update(['--auto']);
+    assert.equal(autoAgy.status, 0, autoAgy.stderr);
+    assert.match(autoAgy.stdout, /^dashboard -> /m);
+    assert.equal(m.readTracker().claude.configDir, alt);
+    assert.equal(m.readTracker().claude.quotaLog, altQuotas);
   } finally {
     rmSync(m.base, { recursive: true, force: true });
   }
