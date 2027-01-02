@@ -424,11 +424,13 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
   nor a gesture (wheel, pointer, key) in the last 60 s, the page reads `dashboard-date.js` (date and non-empty sources
   `consoSourcesDonnees`) and reloads if it is newer. The Reload link always reloads; over HTTP, neither is active.
 - **Settings**: `sonar-refresh.json` (data folder) keeps `openedAt`, `lastRunAt` and the paths given by each app
-  (`claude.configDir` from `CLAUDE_CONFIG_DIR` / `--claude-dir`, `claude.logs`, `claude.quotaLog` — forwarded even when
-  `quotaLog` is off — and `antigravity.dataDir`), so that one app never drops the readings or profile of the other;
-  returning to the default Claude profile resets `claude.configDir` to `null`, and an `--auto --claude-dir` from a
-  different Claude profile exits `0` without mixing archives. Deleting the file stops the refresh until the next
-  opening.
+  (`claude.configDir` from `CLAUDE_CONFIG_DIR` / `--claude-dir`, `claude.logs`, `claude.quotaLog` — forwarded even
+  when `quotaLog` is off — and `antigravity.dataDir`), so one app never drops the other's readings or profile.
+  Returning to the default Claude profile resets `claude.configDir` to `null`. An incoming `--quota-log` identifies
+  the default Claude `--auto` even without `--claude-dir`: it records `configDir: null` when that key is absent and
+  updates `claude.quotaLog` for later bare autos. Any identified Claude `--auto` from a different saved profile exits
+  `0` without mixing archives. A bare `--auto` remains available to Antigravity and older plugins. Deleting the file
+  stops the refresh until the next opening.
 - **Not covered**: `--auto` never turns the Antigravity reading on: that takes an opening. The page does not
   reload by itself when that would lose a filter, a sort, dates being entered, selected text or the tool on display
   (including when another tab changed `cc-outils`/`cc-ouverture` or when Claude Code gains its first replies while
