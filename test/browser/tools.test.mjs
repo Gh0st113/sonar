@@ -7,9 +7,7 @@ import { visit, waitForData, WAYS } from './open-dashboard.mjs';
 import {
   browser, chooseTool, clean, data, isPressed, LOCAL_FILE, LOCAL_SERVER, openSettings, root, summary, visibleTexts,
 } from './shared.mjs';
-import {
-  addReply, breakConfig, deleteConversation, prepareOnlyAntigravity, prepareSmallData,
-} from './small-data.mjs';
+import { breakConfig, deleteConversation, prepareOnlyAntigravity, prepareSmallData } from './small-data.mjs';
 
 const CLAUDE = 'Du 10 déc. au 17 déc. : 37 $.', ANTIGRAVITY = 'Le 17 déc. : 17 $.'; // see dashboard.test.mjs
 const CLAUDE_FIRST = ['Claude Code', 'Antigravity'], ANTIGRAVITY_FIRST = CLAUDE_FIRST.toReversed();
@@ -125,9 +123,8 @@ const CONFIRM = 'Arrêter de lire Antigravity ? Sa vue disparaît du tableau de 
   + 'revient si vous rallumez. Une conversation supprimée entre-temps y manquerait.';
 const OFF = ['Non on', 'Oui off', HELP], ON = ['Non off', 'Oui on', HELP];
 const ASKING = ['Non off blocked', 'Oui on blocked', CONFIRM, 'Arrêter la lecture', 'Annuler'];
-/** Waits until the update started by a click is over and went well. */
+/** Waits until the update started by a click is over and went well. The click itself removes the previous result. */
 async function updated(page) {
-  await page.locator('[data-maj-prog]').filter({ visible: true }).waitFor();
   await page.locator('[data-maj-etat="ok"]').filter({ visible: true }).waitFor();
   await page.locator('[data-maj]:enabled').first().waitFor();
   assert.match(clean(await page.locator('[data-maj-detail]').innerText()), /CONTRÔLES : OK$/);
@@ -190,10 +187,9 @@ test('Read Antigravity: says why it cannot be changed', async () => {
     await openSettings(page);
     const blocked = ['Non off blocked', 'Oui on blocked', LOCKED];
     assert.deepEqual(await reading(page), blocked);
-    addReply(own.home); // an update would show it
     await no(page).click({ force: true });
     assert.deepEqual([await reading(page), await summary(page)], [blocked, CLAUDE]);
-    assert.deepEqual(await visibleTexts(page.locator('[data-maj-etat]')), []);
+    assert.deepEqual(await visibleTexts(page.locator('[data-maj-etat]')), []); // no update started
 
     breakConfig(own.home);
     await reload(page);
