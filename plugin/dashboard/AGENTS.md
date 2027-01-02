@@ -121,6 +121,8 @@ names); fix it when you touch it, in a change of its own if it is more than form
 - GitHub Actions (`.github/workflows/dashboard.yml`) runs `npm test` on every PR and on `main` that changes
   `plugin/dashboard/`, `test/dashboard/` or a file they depend on (Ubuntu and Windows, Node 22 / 24 / 26), on simulated data (asserted non-empty so `checks` cannot skip), then fails if the working tree
   changed or if git-ignored `data/` or `donnees/` appeared.
+- `../../test/browser/` opens the page in a real browser, as a local file and through `serve`, on a few replies whose
+  figures are worked out by hand: see `../../docs/maintaining.md`. Separate workflow (`browser.yml`), never published.
 - `package.test.mjs` checks that `files` in `package.json` lists every file the command reaches (`tarifs.json`
   included), every `lib/` module and every page asset the server serves (`STATIC_ASSETS`, verified against the
   `page/index.html` and `page/*.js` graph). `style.test.mjs` is a ratchet on lines over 120 characters: per-file

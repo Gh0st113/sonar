@@ -1,0 +1,64 @@
+# Opens the dashboard in a real browser (test/browser/), on every PR and push that changes the dashboard or these tests.
+# Separate from dashboard.yml: the only workflow that installs playwright-core and its browser. Never used to publish.
+name: browser
+
+on:
+  pull_request:
+    paths:
+      - 'plugin/dashboard/**'
+      - 'test/browser/**'
+      - 'test/dashboard/clean-env.mjs'
+      - 'test/dashboard/simulated-data/**'
+      - '.github/workflows/browser.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'plugin/dashboard/**'
+      - 'test/browser/**'
+      - 'test/dashboard/clean-env.mjs'
+      - 'test/dashboard/simulated-data/**'
+      - '.github/workflows/browser.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  chromium:
+    name: Chromium on Ubuntu
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # Wrong on purpose, as in dashboard.yml: whatever obeys these variables reads a broken profile and fails
+      CLAUDE_CONFIG_DIR: ${{ github.workspace }}/test/dashboard/simulated-data/wrong-profile
+      SONAR_DATA_DIR: ${{ github.workspace }}/test/dashboard/simulated-data/wrong-profile
+      SONAR_AGY_QUOTA_LOG: ${{ github.workspace }}/test/dashboard/simulated-data/wrong-profile/quota-log.jsonl
+      CONSO_TOKENS_ANTIGRAVITY: '1'
+      CONSO_TOKENS_SONAR: '1'
+    defaults:
+      run:
+        working-directory: test/browser
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      # Exact version and checksum from package-lock.json
+      - name: Install playwright-core
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      # The Chromium build that goes with this version of playwright-core, not the Chrome of the runner
+      - name: Install its Chromium
+        run: node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
+
+      - name: Tests
+        env:
+          SONAR_TEST_BROWSER: bundled
+        run: npm test
+
+      - name: Working tree unchanged
+        run: git diff --exit-code && test -z "$(git status --porcelain)"
