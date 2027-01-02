@@ -1,0 +1,12 @@
+{
+  "name": "sonar-browser-tests",
+  "private": true,
+  "description": "Opens the dashboard in a real browser. Never shipped, never run by the npm publication.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

@@ -23,6 +23,7 @@ test/                         # Tous les tests sont hors de plugin/ pour allége
   claude/                     # Tests du mod Claude (sonar.test.tsx)
   run-claude.mjs              # Monte test/claude/sonar.test.tsx dans une copie temporaire de plugin/
   dashboard/                  # Suite conso-tokens (unitaire, DOM, serveur, cliquet style, paquet npm)
+  browser/                    # Tableau de bord dans un vrai navigateur (package.json à part : playwright-core, version exacte)
 docs/                         # Documentation bilingue et captures (hors de plugin/)
   dashboard/                  # Architecture, guide de release et captures PNG de conso-tokens
 .claude-plugin/               # Entrée du marketplace Claude pointant vers ./plugin
@@ -53,7 +54,24 @@ agy plugin validate plugin --strict
 
 # 4. Suite du tableau de bord conso-tokens embarqué (test/dashboard/)
 npm --prefix plugin/dashboard test
+
+# 5. Tableau de bord dans un vrai navigateur (test/browser/), avec le Chrome de cet ordinateur
+npm --prefix test/browser ci --ignore-scripts   # une fois
+npm --prefix test/browser test
 ```
+
+### Le tableau de bord dans un vrai navigateur (`test/browser/`)
+
+Les tests de page de `test/dashboard/` utilisent un DOM minimal : ni feuille de style, ni clic sur ce qui est vraiment
+au-dessus, ni `file://`. `test/browser/` ouvre la vraie page des deux façons : en fichier local (ce que fait sonar) et par
+`serve`.
+
+- **Les chiffres sont calculés à la main** à partir de `small-data.mjs`, en commentaire à côté de chacun. Si la page affiche
+  autre chose, chercher lequel des deux est faux ; ne jamais recopier ce que la page affiche.
+- La CI utilise le Chromium qui va avec le `playwright-core` verrouillé (`SONAR_TEST_BROWSER=bundled`), et c'est elle qui
+  décide. Pour le mettre à jour, changer la version exacte dans `package.json` et le fichier de verrouillage, dans une PR
+  à part.
+- `publish-dashboard.yml` ne l'installe jamais, et rien n'en est livré.
 
 ### Contrepartie : `npm run test:claude` vs `claude plugin test`
 
@@ -119,9 +137,10 @@ toute la suite comme en CI, sur les mêmes données, sans rien écrire dans le d
 |---|---|---|
 | [.github/workflows/tests.yml](../.github/workflows/tests.yml) | Chaque PR et push sur `main` | `npm test` sous Ubuntu + Windows (Node 22) et `npm run test:claude` sous Ubuntu + Windows avec `@anthropic-ai/claude-code` épinglé |
 | [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push sur `main` touchant le tableau de bord, ses tests, les fichiers de sonar dont ils dépendent, `.gitattributes`, `.gitignore` ou ses workflows | Génère les données simulées dans un dossier temporaire (horloge figée), lance `npm --prefix plugin/dashboard test` avec les variables menant aux vrais journaux réglées exprès sur un profil cassé sous Ubuntu + Windows (Node 22 / 24 / 26), vérifie que le dépôt git reste propre |
+| [.github/workflows/browser.yml](../.github/workflows/browser.yml) | PR / push sur `main` touchant le tableau de bord ou `test/browser/` | Tableau de bord dans le Chromium verrouillé, sur Ubuntu |
 | [.github/workflows/publish-dashboard.yml](../.github/workflows/publish-dashboard.yml) | Push d'un tag `conso-tokens-v*` | Vérifie que le tag correspond à `plugin/dashboard/package.json`, lance les tests sur données simulées, publie `conso-tokens` sur npm en publication de confiance (provenance) |
 
-Le ruleset GitHub `protect-main` exige les quatre vérifications de `tests.yml` avant toute fusion ; filtré par chemins, `dashboard.yml` n'est pas inscrit dans le ruleset afin de ne pas bloquer les autres PR, mais doit aussi être au vert dès qu'une PR le déclenche.
+Le ruleset GitHub `protect-main` exige les quatre vérifications de `tests.yml` avant toute fusion ; filtrés par chemins, `dashboard.yml` et `browser.yml` ne sont pas inscrits dans le ruleset afin de ne pas bloquer les autres PR, mais doivent aussi être au vert dès qu'une PR les déclenche.
 
 Chaque `uses:` doit être épinglé par l'empreinte complète du commit (40 caractères), avec la version en commentaire
 (`uses: actions/checkout@<sha> # vX.Y.Z`) : un réglage du dépôt fait échouer tout workflow qui utilise un simple tag ou
@@ -142,7 +161,7 @@ nouvelle version, jamais en refaisant la même. Les releases publiées avant le 
    `plugin/.antigravity-plugin/plugin.json` (`test/sonar/mcp-server.test.mjs` vérifie qu'ils correspondent).
 2. Mettre à jour la documentation bilingue (`README*.md`, `plugin/README*.md`, `docs/details*.md`) si le comportement
    change.
-3. Fusionner la PR une fois la CI au vert (`tests.yml` et, si concerné, `dashboard.yml`).
+3. Fusionner la PR une fois la CI au vert (`tests.yml` et, si concernés, `dashboard.yml` et `browser.yml`).
 4. Créer une release GitHub taguée `vX.Y.Z` sur le commit de fusion.
 
 ### Publier le paquet autonome `conso-tokens` (`conso-tokens-vX.Y.Z`)
