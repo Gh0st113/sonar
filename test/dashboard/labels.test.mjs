@@ -493,13 +493,16 @@ test('empty: null, "", "null"; 0 and "0" are not empty', () => {
 });
 
 test('percent sign: a space before it in French ("100 %"), none in English ("100%")', () => {
-  const spans = lang => [...html.matchAll(new RegExp(`<span lang="${lang}">([^<]*)</span>`, 'g'))].map(m => m[1]);
+  const spans = lang => [...html.matchAll(new RegExp(`<span[^>]* lang="${lang}"[^>]*>([^<]*)`, 'g'))].map(m => m[1]);
   const entries = lang => Object.values(GLOSSARY).map(e => e[lang]).filter(v => typeof v === 'string');
-  const english = [...spans('en'), ...entries('en')], french = [...spans('fr'), ...entries('fr')];
-  // Without these two, an empty list would pass
-  assert.ok(english.some(t => /\d%/.test(t)) && french.some(t => /\d %/.test(t)));
-  assert.deepEqual(english.filter(t => /\d(\s|&nbsp;)+%/.test(t)), []);
-  assert.deepEqual(french.filter(t => /\d%/.test(t)), []);
+  const french = /\d(\s|&nbsp;)+%/, english = /\d%/;
+  for (const texts of [spans, entries]) {
+    // Without these two, an empty list would pass
+    assert.ok(texts('en').some(t => english.test(t)));
+    assert.ok(texts('fr').some(t => french.test(t)));
+    assert.deepEqual(texts('en').filter(t => french.test(t)), []);
+    assert.deepEqual(texts('fr').filter(t => english.test(t)), []);
+  }
 });
 
 test('offPcText (#32): empty string or null -> ""; otherwise "≈ N pts sur P %"', () => {
