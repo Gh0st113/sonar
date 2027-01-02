@@ -1,4 +1,5 @@
 // Reading the sonar plugin's Antigravity quota log. Run: node --test
+import '../../clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

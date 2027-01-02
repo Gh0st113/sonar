@@ -1,5 +1,6 @@
 // Tests for the local HTTP server (lib/server.mjs), CSS variables (page/theme.css) and page/data.js.
 // Ephemeral port (0) on 127.0.0.1 and temp directories: no effect on real data.
+import '../clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';

@@ -1,5 +1,6 @@
 // "Read Antigravity" switch, file side: precedence (config.local.json wins), page-settings.json, reloaded state,
 // and history preserved when turned off. Temporary folders and simulated data only.
+import '../clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

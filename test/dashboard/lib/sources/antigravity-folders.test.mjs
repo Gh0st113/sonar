@@ -1,4 +1,5 @@
 // Tests for Antigravity folders and sub-agents: fabricated databases, indexes and paths, never real ones.
+import '../../clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

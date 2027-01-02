@@ -14,14 +14,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isolatedEnv } from './simulated-data/isolated-env.mjs';
 
-const INSTANT = '2026-12-20T12:00:00.000Z';
-// Preloaded into each process: explicit dates stay normal, only "now" is frozen
-const FROZEN_CLOCK = 'data:text/javascript,' + encodeURIComponent(`
-  const Real = Date, instant = Real.parse('${INSTANT}');
-  globalThis.Date = class extends Real {
-    constructor(...args) { super(...(args.length ? args : [instant])); }
-    static now() { return instant; }
-  };`);
+const FROZEN_CLOCK = new URL('./simulated-data/frozen-clock.mjs', import.meta.url).href;
 
 // Test-local prices: updating tarifs.json must not alter fingerprints
 const PRICES = {

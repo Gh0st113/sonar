@@ -1,4 +1,5 @@
 // Tests for aggregate.mjs: strict option validation, active lock refusal, dead lock recovery, --help.
+import './clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

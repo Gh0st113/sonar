@@ -40,10 +40,15 @@ run started by sonar (`--sonar`), the base folder is `~/.conso-tokens/` instead;
 cases (absolute path or `~/…`). Inside the repository, no other place is accepted: the data could be published.
 
 Simulated data, for tests and screenshots only (never shipped, no user command): `../../test/dashboard/simulated-data/`.
-`generate.mjs <dir>` fills a fake home folder; the tests that use it take their environment from `isolatedEnv`
-(`isolated-env.mjs`), and "Running dashboard consistency checks" in `../../docs/maintaining.md` gives the commands.
+`prepare.mjs <dir>` fills a fake home folder and runs the dashboard on it, with a frozen clock; the tests that use the
+generator take their environment from `isolatedEnv` (`isolated-env.mjs`), and "Running dashboard consistency checks" in
+`../../docs/maintaining.md` gives the commands.
 Changing `HOME` and `USERPROFILE` is not enough: `CLAUDE_CONFIG_DIR`, `SONAR_DATA_DIR` and `SONAR_AGY_QUOTA_LOG` lead to
 real logs and must be unset too. `isolated-env.test.mjs` fails if the code reads a variable that is not handled there.
+A test that starts a dashboard script or reads a source imports `clean-env.mjs` first: the CI sets these variables to a
+wrong place, so a test that forgets it fails there. **Expected values** come from a hand calculation, an official price or
+a fixed file, never from what the code printed (only exception: `fingerprints.test.mjs`, which says that something
+changed, not that it is right). Changing one needs the reason why the old one was wrong.
 
 ## Pipeline
 

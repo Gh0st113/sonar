@@ -1,4 +1,5 @@
 // Tests for export.mjs: option validation, detection of cycle/timezone/config changes after aggregation.
+import './clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

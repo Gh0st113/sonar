@@ -5,7 +5,7 @@ import { join } from 'node:path';
  * Variables to drop: the first three point straight at real logs whatever the home folder is, the last two (set by
  * sonar) change which sources are read and where the dashboard writes.
  */
-const DROPPED_VARIABLES = [
+export const DROPPED_VARIABLES = [
   'CLAUDE_CONFIG_DIR', 'SONAR_DATA_DIR', 'SONAR_AGY_QUOTA_LOG', 'CONSO_TOKENS_ANTIGRAVITY', 'CONSO_TOKENS_SONAR',
 ];
 

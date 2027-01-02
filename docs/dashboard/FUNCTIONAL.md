@@ -463,7 +463,8 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 ### Simulated data
 - **Need**: Test and screenshot every view without touching real logs or configs. Internal: not in the npm package, no
   command for users.
-- **Rule**: `test/dashboard/simulated-data/generate.mjs <dir>` fills a fake home folder with 8 fixed-seed weeks
+- **Rule**: `test/dashboard/simulated-data/prepare.mjs <dir>` runs the generator, then the dashboard, under a frozen
+  clock: same data every day (`--today` for screenshots). It fills a fake home folder with 8 fixed-seed weeks
   (`~$180` weekly, `~$45` 5 h, `~$120` Fable, Mythos, full reset) + Antigravity. The tests that use it run the scripts
   with the environment of `isolated-env.mjs`, which also drops `CLAUDE_CONFIG_DIR`, `SONAR_DATA_DIR` and
   `SONAR_AGY_QUOTA_LOG`: these lead to real logs whatever the home folder is.

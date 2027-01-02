@@ -1,6 +1,7 @@
 // Tests for the dashboard run from a sonar clone (plugin/dashboard): base folder, --sonar option, and data
 // safety guard. Code is copied into a fake repository with a fake home directory: nothing is read or written
 // elsewhere. Run: node --test
+import './clean-env.mjs';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

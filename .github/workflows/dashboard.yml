@@ -1,7 +1,7 @@
 # Tests for the bundled conso-tokens dashboard, on every PR and push that changes plugin/dashboard/, test/dashboard/
 # or a file they depend on.
 # Runs from plugin/dashboard/; the checks in test/dashboard/lib/checks.test.mjs need exported data, simulated by
-# test/dashboard/simulated-data/generate.mjs.
+# test/dashboard/simulated-data/prepare.mjs.
 name: dashboard
 
 on:
@@ -63,17 +63,19 @@ jobs:
       - name: Build simulated data
         env:
           SIMULATED_HOME: ${{ runner.temp }}/simulated-home
-          CONSO_TOKENS_DIR: ${{ runner.temp }}/simulated-home/.conso-tokens
-        run: |
-          node ../../test/dashboard/simulated-data/generate.mjs "$SIMULATED_HOME"
-          HOME="$SIMULATED_HOME" USERPROFILE="$SIMULATED_HOME" node aggregate.mjs
-          HOME="$SIMULATED_HOME" USERPROFILE="$SIMULATED_HOME" node export.mjs
+        run: node ../../test/dashboard/simulated-data/prepare.mjs "$SIMULATED_HOME"
 
       - name: Tests
         env:
           HOME: ${{ runner.temp }}/simulated-home
           USERPROFILE: ${{ runner.temp }}/simulated-home
           CONSO_TOKENS_DIR: ${{ runner.temp }}/simulated-home/.conso-tokens
+          # Wrong on purpose: a test that obeys these variables instead of its own folders must fail (clean-env.mjs)
+          CLAUDE_CONFIG_DIR: ${{ runner.temp }}/wrong-profile
+          SONAR_DATA_DIR: ${{ runner.temp }}/wrong-profile
+          SONAR_AGY_QUOTA_LOG: ${{ runner.temp }}/wrong-profile/quota-log.jsonl
+          CONSO_TOKENS_ANTIGRAVITY: '1'
+          CONSO_TOKENS_SONAR: '1'
         run: |
           test -s "$CONSO_TOKENS_DIR/data/donnees.json"
           test -s "$CONSO_TOKENS_DIR/data/export/_tables.json"
