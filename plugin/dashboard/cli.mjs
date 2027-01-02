@@ -129,13 +129,14 @@ const isRecent = (ts, durationMs, now) => ts <= now && now - ts < durationMs;
  * @param {{ openedAt: number, lastRunAt: number, claude: Object }} tracker sonar refresh tracker state
  * @param {number} now reference timestamp in ms
  * @param {string | null} resolvedClaudeDir resolved `--claude-dir`, if provided
+ * @param {boolean} hasClaudeQuotaLog true when an incoming `--quota-log` identifies a Claude auto
  * @returns {number | null} exit code when nothing should run, or null to proceed
  */
-function skipAuto(tracker, now, resolvedClaudeDir) {
+function skipAuto(tracker, now, resolvedClaudeDir, hasClaudeQuotaLog) {
   // --auto does not count as an open: otherwise the 7-day window would extend forever
   if (!isRecent(tracker.openedAt, MAX_OPEN_AGE_MS, now)) return 0;
-  // --auto from another Claude profile (different --claude-dir): skip without mixing archives
-  if (resolvedClaudeDir !== null && tracker.claude.configDir !== undefined
+  // A passed quota log identifies Claude's default profile too; a bare auto remains available to Antigravity.
+  if ((resolvedClaudeDir !== null || hasClaudeQuotaLog) && tracker.claude.configDir !== undefined
     && !sameDir(resolvedClaudeDir, tracker.claude.configDir)) return 0;
   return isRecent(tracker.lastRunAt, AUTO_GAP_MS, now) ? LATER : null;
 }
@@ -160,8 +161,9 @@ async function prepareSonar(auto, options, { logDirs, quotaLog }, claudeDirOpt) 
   const file = join(DATA_DIR, TRACKER_FILE);
   const isAntigravity = process.env.CONSO_TOKENS_ANTIGRAVITY === '1';
   const resolvedClaudeDir = claudeDirOpt ? resolve(claudeDirOpt) : null;
+  const hasClaudeQuotaLog = quotaLog !== null;
   // Read first without locking: usually there is nothing to do and nothing is written
-  const skip = auto ? skipAuto(readTracker(file), Date.now(), resolvedClaudeDir) : null;
+  const skip = auto ? skipAuto(readTracker(file), Date.now(), resolvedClaudeDir, hasClaudeQuotaLog) : null;
   if (skip !== null) return { code: skip };
   const waitMs = auto ? 0 : CLICK_WAIT_MS;
   let tracker;
@@ -169,12 +171,15 @@ async function prepareSonar(auto, options, { logDirs, quotaLog }, claudeDirOpt) 
     tracker = readTracker(file);
     const now = Date.now();
     if (auto) {
-      const skipLocked = skipAuto(tracker, now, resolvedClaudeDir);
+      const skipLocked = skipAuto(tracker, now, resolvedClaudeDir, hasClaudeQuotaLog);
       if (skipLocked !== null) return skipLocked;
-      // Previously opened from Antigravity alone (or 0.18.1): a Claude --auto with --claude-dir records it once
-      if (resolvedClaudeDir !== null && tracker.claude.configDir === undefined) {
+      // After an Antigravity-only open, record the Claude profile once, including the default profile (null).
+      if ((resolvedClaudeDir !== null || hasClaudeQuotaLog) && tracker.claude.configDir === undefined) {
         tracker.claude.configDir = resolvedClaudeDir;
       }
+      // A background refresh that carries --quota-log keeps the tracker current: a later run without it (the
+      // other app, an older plugin) replays this path instead of a stale one.
+      if (quotaLog !== null) tracker.claude.quotaLog = resolve(quotaLog);
     } else {
       tracker.openedAt = now;
       if (isAntigravity) {

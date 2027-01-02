@@ -1703,7 +1703,10 @@ test('dashboard refresh: after an answer, at most every 3 minutes, and caught up
   expect(updates).toEqual([])
 
   await answer()
-  expect(updates).toEqual([['node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto']])
+  expect(updates).toEqual([[
+    'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto',
+    '--quota-log', '/Users/alice/.claude/sonar/quota-log.jsonl',
+  ]])
 
   // Two answers during the wait: one refresh, from the timer, once the 3 minutes are over.
   await answer()
@@ -1736,6 +1739,68 @@ test('dashboard refresh: after an answer, at most every 3 minutes, and caught up
 
   expect(probes).toBe(1)
   expect(opened).toBe(0)
+})
+
+test('dashboard refresh: --auto forwards a custom quotaLogPath like a manual open does', { options: { ...FR.options, quotaLog: true, quotaLogPath: '/custom/quotas.jsonl' } }, async ($, on) => {
+  const updates: string[][] = []
+  const clock = mockEngine(on, {
+    git: 'no-repo',
+    onProcess: (argv) => {
+      if (argv[0] !== 'node') return undefined
+      if (argv[1] === '--version') return { exitCode: 0, stdout: 'v22.11.0\n', stderr: '' }
+      updates.push(argv)
+      return { exitCode: 0, stdout: 'dashboard -> /Users/alice/.conso-tokens/data/dashboard.html\n', stderr: '' }
+    },
+  })
+  on('env.get', (_, e) => ({ value: ({ CLAUDE_PLUGIN_ROOT: '/plugins/sonar', HOME: '/Users/alice' } as Record<string, string>)[e.name] }))
+  await startSession($)
+  await $.turn.complete({ turnId: 't', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+  await clock.advance(1_000)
+  expect(updates).toEqual([[
+    'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto', '--quota-log', '/custom/quotas.jsonl',
+  ]])
+})
+
+test('dashboard refresh: --auto forwards the default path when quotaLogPath is cleared', { options: { ...FR.options, quotaLog: true, quotaLogPath: '' } }, async ($, on) => {
+  const updates: string[][] = []
+  const clock = mockEngine(on, {
+    git: 'no-repo',
+    onProcess: (argv) => {
+      if (argv[0] !== 'node') return undefined
+      if (argv[1] === '--version') return { exitCode: 0, stdout: 'v22.11.0\n', stderr: '' }
+      updates.push(argv)
+      return { exitCode: 0, stdout: 'dashboard -> /Users/alice/.conso-tokens/data/dashboard.html\n', stderr: '' }
+    },
+  })
+  on('env.get', (_, e) => ({ value: ({ CLAUDE_PLUGIN_ROOT: '/plugins/sonar', HOME: '/Users/alice' } as Record<string, string>)[e.name] }))
+  await startSession($)
+  await $.turn.complete({ turnId: 't', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+  await clock.advance(1_000)
+  expect(updates).toEqual([[
+    'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto',
+    '--quota-log', '/Users/alice/.claude/sonar/quota-log.jsonl',
+  ]])
+})
+
+test('dashboard refresh: --auto resolves ~/ quotaLogPath even when quotaLog is off', { options: { ...FR.options, quotaLog: false, quotaLogPath: '~/custom/quotas.jsonl' } }, async ($, on) => {
+  const updates: string[][] = []
+  const clock = mockEngine(on, {
+    git: 'no-repo',
+    onProcess: (argv) => {
+      if (argv[0] !== 'node') return undefined
+      if (argv[1] === '--version') return { exitCode: 0, stdout: 'v22.11.0\n', stderr: '' }
+      updates.push(argv)
+      return { exitCode: 0, stdout: 'dashboard -> /Users/alice/.conso-tokens/data/dashboard.html\n', stderr: '' }
+    },
+  })
+  on('env.get', (_, e) => ({ value: ({ CLAUDE_PLUGIN_ROOT: '/plugins/sonar', HOME: '/Users/alice' } as Record<string, string>)[e.name] }))
+  await startSession($)
+  await $.turn.complete({ turnId: 't', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+  await clock.advance(1_000)
+  expect(updates).toEqual([[
+    'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto',
+    '--quota-log', '/Users/alice/custom/quotas.jsonl',
+  ]])
 })
 
 test('dashboard refresh: --auto forwards CLAUDE_CONFIG_DIR and handles code 3 racing with a click (success vs failure)', FR, async ($, on) => {
@@ -1796,6 +1861,7 @@ test('dashboard refresh: --auto forwards CLAUDE_CONFIG_DIR and handles code 3 ra
   await Promise.all([firstAnswer, clickOk])
   expect(updates[0]).toEqual([
     'node', '/plugins/sonar/dashboard/cli.mjs', 'update', '--sonar', '--auto', '--claude-dir', '/Users/alice/.claude-alt',
+    '--quota-log', '/Users/alice/.claude/sonar/quota-log.jsonl',
   ])
   expect(updates).toHaveLength(2)
   await clock.advance(600_000)
