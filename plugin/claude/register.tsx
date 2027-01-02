@@ -22,7 +22,7 @@ import { updateLog } from './quota-log.mjs'
 import { KEPT_KEY, account, cfg, configure, forcedTtl, homeFolder, orUndefined, setAccount, txt } from './state.ts'
 import { restoreCache } from './session-cache.ts'
 import { openDashboard, refreshDashboard } from './dashboard.ts'
-import { block, currentFooter, currentGauges, drawBanner, gaugeGrid, isBannerOn, legendRow, metaRow, phrase, sectionHeader, setBanner, svgOf } from './draw.tsx'
+import { BLOCK, block, currentFooter, currentGauges, drawBanner, gaugeGrid, isBannerOn, legendRow, metaRow, phrase, sectionHeader, setBanner, svgOf } from './draw.tsx'
 
 // File plan: state (atoms, then module variables) → constants → reads (measure, readings) → git and timer → /sonar
 // notes → named handlers → register (engine events).
@@ -520,9 +520,10 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   // Panel opened by /sonar: all the detail, gauges included on the desktop; closed by its cross. Like the
-  // Antigravity panel: the limits and the cache as a grid of gauges with their legend, then the branch and the
-  // cost as label-left / value-right rows; each section collapses from the chevron of its title (where the surface
-  // has a Button, for the session); the terminal, which draws no gauge, keeps one plain line per item.
+  // Antigravity panel: two distinct blocks — the limits and the cache as a grid of gauges with their legend,
+  // then the branch and the cost as label-left / value-right rows; each block collapses from the chevron of its
+  // title. The blocks are bordered where the surface has a Button (desktop); the terminal, which draws no gauge,
+  // keeps one plain line per item.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     await read($, tick)
     const js = await currentGauges($)
@@ -537,14 +538,14 @@ export const register: Register = (on, options) => {
     return (
       <Box flexDirection="column" rowGap={1}>
         {bars.length > 0 ? (
-          <Box flexDirection="column" rowGap={1}>
+          <Box flexDirection="column" rowGap={1} {...(Button ? BLOCK : {})}>
             {sectionHeader(u, txt.paneLimits, limitsShown, Button, 'limits', async () => { await update($, limitsOpen, v => !v) })}
             {limitsShown ? (Svg ? gaugeGrid(u, bars, Svg) : bars.map(el => block(u, el, Svg))) : null}
             {limitsShown && Svg ? legendRow(u) : null}
           </Box>
         ) : null}
         {meta.length > 0 ? (
-          <Box flexDirection="column" rowGap={1}>
+          <Box flexDirection="column" rowGap={1} {...(Button ? BLOCK : {})}>
             {sectionHeader(u, txt.paneSession, sessionShown, Button, 'session', async () => { await update($, sessionOpen, v => !v) })}
             {sessionShown ? (Svg ? meta.map(el => metaRow(u, el)) : meta.map(el => block(u, el, Svg))) : null}
           </Box>

@@ -190,9 +190,11 @@ test('panel: Antigravity-like sections — uppercased titles, gauge grid with le
   expect(await desktop.find({ type: 'Text', text: /^DÉPÔT ET SESSION$/ })).toBeDefined()
   // The gauges in a two-per-row grid (45 % columns); the branch and the cost as label-left / value-right rows
   // (the space-between rows without alignItems — the two section headers carry alignItems center).
-  const boxes = await desktop.findAll({ type: 'Box' }) as { props: { width?: unknown; justifyContent?: unknown; alignItems?: unknown } }[]
+  const boxes = await desktop.findAll({ type: 'Box' }) as { props: { width?: unknown; justifyContent?: unknown; alignItems?: unknown; borderStyle?: unknown } }[]
   expect(boxes.filter(b => b.props.width === '45%')).toHaveLength(2)
   expect(boxes.filter(b => b.props.width === undefined && b.props.justifyContent === 'space-between' && b.props.alignItems === undefined)).toHaveLength(2)
+  // Two distinct blocks: each section is delineated by its own round border (desktop only).
+  expect(boxes.filter(b => b.props.borderStyle === 'round')).toHaveLength(2)
   // The legend: one dot per palette color, each with its label.
   const dots = (await desktop.findAll({ type: 'Text', text: /^●$/ }) as { props: { color?: string } }[]).map(t => t.props.color)
   expect(dots).toEqual(['#5b8def', '#3fa66b', '#e0913a', '#e5484d', '#d9480f'])
@@ -210,8 +212,9 @@ test('panel: Antigravity-like sections — uppercased titles, gauge grid with le
   expect(await terminal.find({ type: 'Text', text: /^DÉPÔT ET SESSION$/ })).toBeDefined()
   expect(await terminal.find({ type: 'Text', text: /^branche feat\/x \(projet-a, 2 modifiés\)$/ })).toBeDefined()
   expect(await terminal.find({ type: 'Text', text: /^●$/ })).toBeUndefined()
-  const termBoxes = await terminal.findAll({ type: 'Box' }) as { props: { width?: unknown } }[]
+  const termBoxes = await terminal.findAll({ type: 'Box' }) as { props: { width?: unknown; borderStyle?: unknown } }[]
   expect(termBoxes.filter(b => b.props.width === '45%')).toHaveLength(0)
+  expect(termBoxes.filter(b => b.props.borderStyle === 'round')).toHaveLength(0)
   await terminal.unmount()
 })
 
@@ -245,13 +248,14 @@ test('panel: each section collapses from its chevron and reopens (desktop); no t
   expect(await labels(pane)).toEqual(['▾', '▾', 'Tableau de bord'])
   await pane.press({ key: 'limits' })
   await pane.unmount()
-  // Limits collapsed: the title stays, the grid and the legend go; the session section is untouched.
+  // Limits collapsed: the title stays in its block, the grid and the legend go; the session section is untouched.
   const collapsed = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await labels(collapsed)).toEqual(['▸', '▾', 'Tableau de bord'])
   expect(await collapsed.find({ type: 'Text', text: /^LIMITES ET CACHE$/ })).toBeDefined()
   expect(await collapsed.find({ type: 'Text', text: /écoulé/ })).toBeUndefined()
-  const boxes = await collapsed.findAll({ type: 'Box' }) as { props: { width?: unknown } }[]
+  const boxes = await collapsed.findAll({ type: 'Box' }) as { props: { width?: unknown; borderStyle?: unknown } }[]
   expect(boxes.filter(b => b.props.width === '45%')).toHaveLength(0)
+  expect(boxes.filter(b => b.props.borderStyle === 'round')).toHaveLength(2)
   expect(await collapsed.find({ type: 'Text', text: /^feat\/x$/ })).toBeDefined()
   // The session section collapses too.
   await collapsed.press({ key: 'session' })

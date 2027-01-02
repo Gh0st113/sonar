@@ -46,6 +46,10 @@ const GAUGE_THEME: Record<string, string> = {
 const LEVEL_THEME = { warn: 'warning', alert: 'error' } as const
 /** Svg is drawn as an image: no theme colors, a grey readable on light and dark backgrounds. */
 const GREY = '#888'
+/** A pane section block, where the surface has a Button (desktop): a round border delineates the section, like the
+ * Antigravity cards. No background fill: the app's own background shows through, on light and dark themes alike.
+ * The terminal and VS Code keep the plain stack. */
+export const BLOCK = { borderStyle: 'round', borderColor: GREY, paddingX: 2, paddingY: 1 } as const
 /** Drawing of a gauge (gaugeSvg): wide and without viewBox, its rectangles in %. */
 const GAUGE = { width: 2000, height: 8 }
 
