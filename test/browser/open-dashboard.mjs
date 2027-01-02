@@ -29,7 +29,8 @@ async function watch(context, url) {
   const problems = [], home = new URL('.', url).href;
   context.on('weberror', e => problems.push(`script error: ${e.error().message}`));
   context.on('console', message => {
-    if (['error', 'warning'].includes(message.type())) problems.push(`console ${message.type()}: ${message.text()}`);
+    const type = message.type();
+    if (['error', 'warning', 'assert'].includes(type)) problems.push(`console ${type}: ${message.text()}`);
   });
   const leaves = address => !address.href.startsWith(home) && !['data:', 'blob:'].includes(address.protocol);
   await context.route(leaves, route => {
@@ -69,10 +70,10 @@ export async function visit(browser, start, data, check, { locale = 'fr-FR' } = 
     await check(page);
   } catch (e) {
     // A script error is often the reason for a missing figure
-    if (problems.length) e.message += `\nMeanwhile:\n${problems.join('\n')}`;
-    throw e;
+    throw problems.length ? new Error(`${e.message}\nMeanwhile:\n${problems.join('\n')}`, { cause: e }) : e;
   } finally {
-    await context?.close();
+    // A browser that crashed cannot be closed: the server must stop all the same, and the first error stay on top
+    await context?.close().catch(e => problems.push(`closing: ${e.message}`));
     await stop();
   }
   assert.deepEqual(problems, []);

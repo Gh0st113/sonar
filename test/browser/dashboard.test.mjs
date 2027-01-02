@@ -186,13 +186,40 @@ for (const [way, start] of Object.entries(WAYS)) {
   }));
 }
 
+/**
+ * Every text of the page with at least two letters: on screen, in the collapsed help, and for screen readers. Commands
+ * and file names (`<code>`) are left out.
+ * @param {import('playwright-core').Page} page page whose Settings menu is open
+ * @returns {Promise<string[]>} texts, each one once
+ */
+const allTexts = async page => [...new Set((await page.evaluate(() => {
+  for (const help of document.querySelectorAll('details')) help.open = true;
+  const texts = [], walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const parent = walker.currentNode.parentElement;
+    if (parent.checkVisibility() && !parent.closest('code')) texts.push(walker.currentNode.data);
+  }
+  for (const name of ['aria-label', 'placeholder', 'title', 'data-absent']) {
+    for (const el of document.querySelectorAll(`[${name}]`)) {
+      if (el.checkVisibility()) texts.push(el.getAttribute(name));
+    }
+  }
+  return texts;
+})).map(clean))].filter(text => /\p{L}{2}/u.test(text)).sort();
+/** Names, and words spelled the same: each one was checked by hand. A new one here needs the same check. */
+const SAME_IN_BOTH_LANGUAGES = [
+  '100 % local', '3 sessions', 'Antigravity', 'Auto', 'Claude Code', 'Dates…', 'English', 'Europe/Paris', 'Français',
+  'Op', 'Opus 5.5', 'Pause', 'Sessions', 'So', 'Sonnet 5.5', 'Source', 'blog', 'conso-tokens', 'dollars', 'shop',
+  '⬇ CSV',
+];
+
 for (const [way, start] of Object.entries(WAYS)) {
   test(`English, then French, and the choice is kept: ${way}`, () => visit(browser, start, data, async page => {
     const expectFrench = async () => {
       assert.equal(await page.locator('html').getAttribute('lang'), 'fr');
       assert.deepEqual(await keyFigures(page), CLAUDE);
       assert.equal(await page.locator('#synthese').getAttribute('aria-label'), 'Chiffres clés');
-      await expectNowhere(page, /\b(the|of|with|from|your)\b/i);
+      await expectNowhere(page, /\b(the|of|with|from)\b/i);
     };
     // An English browser opens the page in English
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
@@ -206,8 +233,11 @@ for (const [way, start] of Object.entries(WAYS)) {
     await expectNowhere(page, /[àâçéèêîôùû]/i);
 
     await openSettings(page);
+    const english = new Set(await allTexts(page));
     await page.locator('[data-langue="fr"]').click();
     await expectFrench();
+    // A text left in the other language would be the same on both pages
+    assert.deepEqual((await allTexts(page)).filter(text => english.has(text)), SAME_IN_BOTH_LANGUAGES);
     await page.reload();
     await waitForData(page);
     await expectFrench();
@@ -265,46 +295,124 @@ test('no reply yet: the page says so, without an error or a strange figure', asy
   }
 });
 
-/** Buttons that redraw the page: [selector, how many]. The last ones are inside the Settings menu. */
-const CHOICES = [['[data-periode]', 5], ['[data-unite]', 2], ['[data-grain]', 3], ['[data-grain-heures]', 3]];
-const SETTINGS = [['[data-theme-choix]', 3], ['[data-anonyme]', 2], ['[data-langue]', 2]];
+const summary = async page => (await visibleTexts(page.locator('[data-draw="vueResume"]'))).join();
+const trendsTitle = async page => (await visibleTexts(page.locator('[data-draw="vueTitreTendances"]'))).join();
+const hoursTitle = async page => (await visibleTexts(page.locator('[data-draw="vueGrainHeures"]'))).join();
+const folders = async page => (await breakdown(page)).folders.join();
+const firstLink = async page => (await visibleTexts(page.locator('.cc-nav a'))).at(0);
+const background = page => page.evaluate(() => {
+  const canvas = document.createElement('canvas').getContext('2d');
+  canvas.fillStyle = getComputedStyle(document.body).backgroundColor;
+  canvas.fillRect(0, 0, 1, 1);
+  const [red, green, blue] = canvas.getImageData(0, 0, 1, 1).data;
+  return red + green + blue < 384 ? 'dark' : 'light';
+});
+/** For each group of buttons: what to read on the page, and what it must say after a click on each button. */
+const CHOICES = {
+  claude: [
+    ['data-unite', summary, { jetons: 'Du 10 déc. au 17 déc. : 9,2 M jetons.', usd: 'Du 10 déc. au 17 déc. : 37 $.' }],
+    ['data-periode', summary, {
+      7: 'Du 11 déc. au 17 déc. : 28 $.', // without the $9.20 of the 10th
+      30: 'Du 10 déc. au 17 déc. : 37 $.', 90: 'Du 10 déc. au 17 déc. : 37 $.',
+      365: 'Du 10 déc. au 17 déc. : 37 $.', tout: 'Du 10 déc. au 17 déc. : 37 $.',
+    }],
+    ['data-grain', trendsTitle, {
+      jours: 'Coût par jour', mois: 'Coût par mois', semaines: 'Coût par semaine de forfait',
+    }],
+    ['data-grain-heures', hoursTitle, {
+      semaines: 'Semaine par semaine, du lundi au dimanche · 2 semaines', // from Monday 7 and from Monday 14
+      mois: 'Mois par mois · 1 mois', jours: 'Jour par jour · 8 jours',
+    }],
+  ],
+  antigravity: [
+    ['data-unite', summary, { jetons: 'Le 17 déc. : 6,6 M jetons.', usd: 'Le 17 déc. : 17 $.' }],
+    ['data-periode', summary, Object.fromEntries(['7', '30', '90', '365', 'tout'].map(p => [p, 'Le 17 déc. : 17 $.']))],
+    ['data-grain', trendsTitle, { jours: 'Coût par jour', mois: 'Coût par mois', semaines: 'Coût par semaine' }],
+    ['data-grain-heures', hoursTitle, {
+      semaines: 'Semaine par semaine, du lundi au dimanche · 1 semaine',
+      mois: 'Mois par mois · 1 mois', jours: 'Jour par jour · 1 jour',
+    }],
+  ],
+};
+/** Same, inside the Settings menu. Folder numbers: by cost for Claude, then those only Antigravity knows. */
+const settings = (hidden, shown) => [
+  ['data-theme-choix', background, { dark: 'dark', light: 'light', auto: 'light' }], // the browser asks for light
+  ['data-anonyme', folders, { 1: hidden, 0: shown }],
+  ['data-langue', firstLink, { en: 'Overview', fr: 'Synthèse' }],
+];
+const SETTINGS = {
+  claude: settings('Dossier 1: 25 $,Dossier 2: 12 $', 'shop: 25 $,blog: 12 $'),
+  antigravity: settings('Dossier 3: 17 $', 'design: 17 $'),
+};
+/** What reacts to the mouse in each chart, and in the sessions. */
+const HOVERED = {
+  vueTendances: 'svg rect[fill="transparent"]', vueHeures: '.cc-vue-cases rect', vueSemaine: '.cc-vue-cases rect',
+  chPlafond: 'rect[fill="transparent"]', vueSessions: 'tr',
+};
+const STRANGE = /NaN|undefined|\bnull\b|Infinity|∞/;
 
 for (const [way, start] of Object.entries(WAYS)) {
-  test(`every choice works, without an error or the Internet: ${way}`, () => visit(browser, start, data, async page => {
-    const clickAll = async choices => {
-      for (const [selector, count] of choices) {
-        const buttons = await page.locator(selector).filter({ visible: true }).all();
-        assert.equal(buttons.length, count, selector);
-        for (const button of buttons) {
-          await button.click();
-          assert.equal(await button.getAttribute('aria-pressed'), 'true');
-          await expectNowhere(page, /NaN|undefined|Infinity|∞/);
+  test(`period, unit, granularity, theme, folder names, language, tooltips: ${way}`, () => (
+    visit(browser, start, data, async page => {
+      const clickAll = async choices => {
+        for (const [attribute, read, expected] of choices) {
+          const buttons = page.locator(`[${attribute}]`).filter({ visible: true });
+          assert.equal(await buttons.count(), Object.keys(expected).length, attribute);
+          for (const [value, text] of Object.entries(expected)) {
+            const button = page.locator(`[${attribute}="${value}"]`);
+            await button.click();
+            assert.equal(await button.getAttribute('aria-pressed'), 'true');
+            assert.equal(await read(page), text, `${attribute}="${value}"`);
+            if (text.startsWith('Dossier')) await expectNowhere(page, /\b(shop|blog|design)\b/);
+            await expectNowhere(page, STRANGE);
+          }
         }
+      };
+      for (const tool of ['claude', 'antigravity']) {
+        await chooseTool(page, tool);
+        await clickAll(CHOICES[tool]);
+        const tooltips = {};
+        for (const [name, target] of Object.entries(HOVERED)) {
+          if (name === 'chPlafond' && tool === 'antigravity') continue; // Claude Code only
+          await page.locator(`[data-draw="${name}"] ${target}`).first().hover();
+          const shown = await visibleTexts(page.locator('.cc-tip'));
+          assert.equal(shown.length, 1, name);
+          assert.doesNotMatch(shown[0], STRANGE);
+          [tooltips[name]] = shown;
+        }
+        if (tool === 'claude') {
+          assert.equal(tooltips.vueTendances, 'Du dimanche 6 décembre 11:00 au dimanche 13 décembre 11:00 '
+            + '(Europe/Paris) Total : 9,20 $ Opus 5.5 : 9,20 $ Jetons : 460 k Réponses : 1');
+          assert.equal(tooltips.vueSessions, 'Opus 5.5 Contexte relu (cache) : 5 M Entrée neuve : 1 M '
+            + 'Écriture du cache : 200 k Sortie : 500 k Sous-agents : 0');
+        }
+        await openSettings(page);
+        await clickAll(SETTINGS[tool]);
+        await page.locator('[data-reglages-bouton]').click(); // closes it
       }
-    };
-    for (const tool of ['claude', 'antigravity']) {
-      await chooseTool(page, tool);
-      await clickAll(CHOICES);
-      for (const chart of await page.locator('.cc-chart svg').filter({ visible: true }).all()) await chart.hover();
-      await page.locator('[data-draw="vueSessions"] tr').first().hover();
-    }
-    await openSettings(page);
-    await clickAll(SETTINGS);
-  }));
+    })
+  ));
 }
 
-test('a console error, a script error or a request to the Internet makes a visit fail', () => assert.rejects(
-  visit(browser, LOCAL_FILE, data, page => page.evaluate(async () => {
+test('a console message, a script error or a request to the Internet makes a visit fail', async () => {
+  const provoke = page => page.evaluate(async () => {
     console.error('on purpose');
+    console.warn('on purpose');
+    console.assert(false, 'on purpose');
     queueMicrotask(() => { throw new Error('thrown on purpose'); });
-    new WebSocket('wss://sonar.invalid/');
+    await new Promise(resolve => { new WebSocket('wss://sonar.invalid/').onclose = resolve; });
     await fetch('https://sonar.invalid/').catch(() => {});
-  })),
-  ({ actual: problems }) => {
-    for (const expected of [
-      'console error: on purpose', 'script error: thrown on purpose',
-      'request: wss://sonar.invalid/', 'request: https://sonar.invalid/',
-    ]) assert.ok(problems.includes(expected), `${expected} not in:\n${problems.join('\n')}`);
-    return true;
-  },
-));
+  });
+  const expected = [
+    'console error: on purpose', 'console warning: on purpose', 'console assert: on purpose',
+    'script error: thrown on purpose', 'request: wss://sonar.invalid/', 'request: https://sonar.invalid/',
+  ];
+  const missing = problems => expected.filter(problem => !problems.includes(problem));
+  await assert.rejects(visit(browser, LOCAL_FILE, data, provoke), e => assert.deepEqual(missing(e.actual), []) ?? true);
+  // When the test itself fails too, its own error comes first
+  await assert.rejects(visit(browser, LOCAL_FILE, data, async page => {
+    await provoke(page);
+    throw new Error('figure missing');
+  }), e => e.message.startsWith('figure missing\nMeanwhile:\n')
+    && assert.deepEqual(missing(e.message.split('\n')), []) === undefined);
+});
