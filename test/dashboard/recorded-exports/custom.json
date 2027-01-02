@@ -1,19 +1,49 @@
 {
 "donnees.json": {
- "genereLe": "hash 711830611de4d05f",
- "lignesUsage": "hash 71d49d02f2d6a072",
- "illisibles": "hash 5feceb66ffc86f38",
- "reponsesUniques": "hash 242d1f9ba9fbda48",
- "reset": "hash 81dc4da0a3188064",
- "timeZone": "hash 17962c91ea3eb182",
- "total": "hash eeeb844e17698e7f",
+ "genereLe": "2026-12-20T12:00:00.000Z",
+ "lignesUsage": 8005,
+ "illisibles": 0,
+ "reponsesUniques": 8001,
+ "reset": {
+  "jour": "dimanche",
+  "heureUTC": "10:00",
+  "fuseau": "UTC"
+ },
+ "timeZone": "Europe/Paris",
+ "total": {
+  "entree": 250257,
+  "ecritureCache": 104523806,
+  "lectureCache": 1565635099,
+  "sortie": 14560342,
+  "reflexion": 0,
+  "cout": 1134.5171636599994,
+  "coutEntree": 0.9981901999999965,
+  "coutEcriture": 522.6159614999984,
+  "coutLecture": 319.85041396000014,
+  "coutSortie": 291.0525980000003,
+  "appels": 8001
+ },
  "plafonds": "hash d328e4857346aad7",
  "projections": "hash 16cdf9e86dd60fe6",
- "compteurHebdo": "hash 2716f37b45323d53",
+ "compteurHebdo": {
+  "releve": "2026-12-19T13:21:51.824Z",
+  "pct": 71,
+  "debutSegment": "2026-12-13T10:00:00.000Z",
+  "coutAuReleve": 128.86,
+  "coutPondere": 100.82
+ },
  "segmentsHebdo": "hash ebb8e7aaa71c3baa",
  "segmentsFable": "hash 471e9a03f7173101",
  "resetsDeclares": "hash 622976b177c884a1",
- "promotions": "hash 75e24dd977d84f46",
+ "promotions": [
+  {
+   "debut": 1797292800000,
+   "fin": 1797465600000,
+   "multiplicateur": 2,
+   "fable": false,
+   "note": "promotion inventee"
+  }
+ ],
  "parSemaine": "hash 60cd19ef60a05c5a",
  "parJour": "hash 0dc977cec4a2b8d3",
  "jourProjet": "hash ece10e499b5bb0c4",

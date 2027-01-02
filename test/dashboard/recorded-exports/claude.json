@@ -1,30 +1,4 @@
 {
-"donnees.json": {
- "genereLe": "hash 711830611de4d05f",
- "lignesUsage": "hash 71d49d02f2d6a072",
- "illisibles": "hash 5feceb66ffc86f38",
- "reponsesUniques": "hash 242d1f9ba9fbda48",
- "reset": "hash 81dc4da0a3188064",
- "timeZone": "hash 17962c91ea3eb182",
- "total": "hash eeeb844e17698e7f",
- "plafonds": "hash b081825e05b7d796",
- "projections": "hash a09703c0a8d6c2a2",
- "compteurHebdo": "hash 29d22a0a3474dcb1",
- "segmentsHebdo": "hash ae2ee99f932d6212",
- "segmentsFable": "hash fd5e2607f1894e29",
- "resetsDeclares": "hash 73108f9e34d75b3a",
- "promotions": "hash 4f53cda18c2baa0c",
- "parSemaine": "hash f771f98ee328118b",
- "parJour": "hash 0dc977cec4a2b8d3",
- "jourProjet": "hash ece10e499b5bb0c4",
- "jourModeleTotal": "hash b04c132ad0dd556d",
- "jourTailles": "hash 9254c5e429a5ca9e",
- "parModele": "hash 2468f6e17866c8f7",
- "sessions": "hash 2f262b24475f5a8a",
- "details": "hash d705f11f058a756a",
- "heures": "hash 0355599797e9c998",
- "jourReconstructions": "hash 7426139a5d2941b0"
-},
 "_tables.json": [
 "contexte",
 "details",
@@ -353,6 +327,78 @@
 {"jour":"2026-12-17","semaine":"2026-12-13","modele":"Sonnet 5.5","cout":8.175475,"appels":123,"jetons":25895235,"entree":3649,"ecritureCache":1375874,"lectureCache":24285720,"sortie":229992,"sansTarif":false,"coutEntree":0.007298,"coutEcriture":3.439685,"coutLecture":2.428572,"coutSortie":2.29992,"0-50k":2,"50-100k":3,"100-150k":6,"150-250k":102,"250k+":10},
 {"jour":"2026-12-19","semaine":"2026-12-13","modele":"Fable 5.2","cout":23.165038,"appels":99,"jetons":21130714,"entree":3139,"ecritureCache":1219616,"lectureCache":19733030,"sortie":174929,"sansTarif":false,"coutEntree":0.025112,"coutEcriture":12.19616,"coutLecture":3.946606,"coutSortie":6.99716,"0-50k":2,"50-100k":6,"100-150k":3,"150-250k":72,"250k+":16}
 ],
+"donnees.json": {
+ "genereLe": "2026-12-20T12:00:00.000Z",
+ "lignesUsage": 8005,
+ "illisibles": 0,
+ "reponsesUniques": 8001,
+ "reset": {
+  "jour": "dimanche",
+  "heureUTC": "10:00",
+  "fuseau": "UTC"
+ },
+ "timeZone": "Europe/Paris",
+ "total": {
+  "entree": 250257,
+  "ecritureCache": 104523806,
+  "lectureCache": 1565635099,
+  "sortie": 14560342,
+  "reflexion": 0,
+  "cout": 1134.5171636599994,
+  "coutEntree": 0.9981901999999965,
+  "coutEcriture": 522.6159614999984,
+  "coutLecture": 319.85041396000014,
+  "coutSortie": 291.0525980000003,
+  "appels": 8001
+ },
+ "plafonds": "hash b081825e05b7d796",
+ "projections": "hash a09703c0a8d6c2a2",
+ "compteurHebdo": {
+  "releve": "2026-12-19T13:21:51.824Z",
+  "pct": 71,
+  "debutSegment": "2026-12-13T10:00:00.000Z",
+  "coutAuReleve": 128.86
+ },
+ "segmentsHebdo": [
+  {
+   "semaine": "2026-11-29",
+   "debut": "2026-11-29T10:00:00.000Z",
+   "fin": "2026-12-04T13:00:00.000Z",
+   "cout": 153.11,
+   "sortie": 1869516
+  },
+  {
+   "semaine": "2026-11-29",
+   "debut": "2026-12-04T13:00:00.000Z",
+   "fin": "2026-12-06T10:00:00.000Z",
+   "cout": 72.51,
+   "sortie": 1055943
+  }
+ ],
+ "segmentsFable": "hash fd5e2607f1894e29",
+ "resetsDeclares": {
+  "semaines": {},
+  "precis": [
+   {
+    "quand": "2026-12-04T13:00:00.000Z",
+    "type": "all",
+    "note": "demo",
+    "semaine": "2026-11-29"
+   }
+  ]
+ },
+ "promotions": [],
+ "parSemaine": "hash f771f98ee328118b",
+ "parJour": "hash 0dc977cec4a2b8d3",
+ "jourProjet": "hash ece10e499b5bb0c4",
+ "jourModeleTotal": "hash b04c132ad0dd556d",
+ "jourTailles": "hash 9254c5e429a5ca9e",
+ "parModele": "hash 2468f6e17866c8f7",
+ "sessions": "hash 2f262b24475f5a8a",
+ "details": "hash d705f11f058a756a",
+ "heures": "hash 0355599797e9c998",
+ "jourReconstructions": "hash 7426139a5d2941b0"
+},
 "forfaits.json": [],
 "heures.json": [
 {"jour":"2026-11-01","heure":15,"modele":"Opus 5.5","cout":5.867367,"appels":41,"jetons":7639821,"entree":1282,"ecritureCache":518371,"lectureCache":7026918,"sortie":93250,"sansTarif":false},

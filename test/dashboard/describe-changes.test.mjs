@@ -41,19 +41,47 @@ test('column added or removed: shown as absent on the other side, never confused
   assert.match(describe([{ ...first, sortie: null }], [first]), /sortie \(absent\) -> null/);
 });
 
-test('rows with the same first columns are numbered', () => {
-  const before = [{ moment: 'a', pct: 1 }, { moment: 'a', pct: 1 }, { moment: 'b', pct: 3 }];
-  const after = structuredClone(before);
-  after[1].pct = 2;
-  // pct would make these rows unique on one side only: not an identity
-  assert.equal(describe(after, before),
-    'modeles.json: of 3 row(s), 1 changed; fields: pct (1)\n  moment=a #2: pct 1 -> 2');
+// Two readings of the same minute, as in the 5-hour caps: the percentage is a figure, not an identity
+const READINGS = [
+  { moment: '19:32', etat: 'projete', pct: 55, plafond: 45.52 },
+  { moment: '19:32', etat: 'projete', pct: 56, plafond: 45 },
+  { moment: '20:10', etat: 'projete', pct: 60, plafond: 46 },
+];
+test('rows with the same identity: numbered, and never mistaken for one another', () => {
+  const [first, second, third] = READINGS;
+  assert.equal(describe([second, third], READINGS), 'modeles.json: of 3 row(s), 1 removed\n'
+    + '  - moment "19:32", etat "projete", pct 55, plafond 45.52');
+  assert.equal(describe([first, { ...second, pct: 57 }, third], READINGS),
+    'modeles.json: of 3 row(s), 1 changed; fields: pct (1)\n  moment=19:32 #2: pct 56 -> 57');
+  // Both changed: the closest rows go together
+  assert.equal(describe([{ ...second, pct: 58 }, { ...first, pct: 54 }, third], READINGS), [
+    'modeles.json: of 3 row(s), 2 changed; fields: pct (2); rows also in another order',
+    '  moment=19:32 #1: pct 55 -> 54', '  moment=19:32 #2: pct 56 -> 58',
+  ].join('\n'));
+  assert.equal(describe([second, first, third], READINGS), 'modeles.json: same values, rows in another order');
+  // A row present twice, then once
+  assert.match(describe([first], [first, first]), /^modeles\.json: of 2 row\(s\), 1 removed\n {2}- moment "19:32"/);
 });
 
-test('same values in another order: said as such, rows and columns', () => {
-  const sentence = 'modeles.json: same values, but rows or columns are in another order';
-  assert.equal(describe([...TABLE].reverse()), sentence);
-  assert.equal(describe(TABLE.map(({ jour, ...rest }) => ({ ...rest, jour }))), sentence);
+test('changed figure on a row unique by its figures only: changed, not removed and added', () => {
+  const [, second] = READINGS;
+  assert.equal(describe([{ ...second, pct: 57 }, READINGS[2]], [second, READINGS[2]]),
+    'modeles.json: of 2 row(s), 1 changed; fields: pct (1)\n  moment=19:32: pct 56 -> 57');
+});
+
+test('table without any identity column: closest rows, named by position', () => {
+  const rows = [{ cout: 1, appels: 5 }, { cout: 2, appels: 6 }, { cout: 3, appels: 7 }];
+  assert.equal(describe([{ cout: 9, appels: 9 }, rows[0], { ...rows[1], cout: 4 }, rows[2]], rows), [
+    'modeles.json: of 3 row(s), 1 changed, 1 added; fields: cout (1)', '  row #2: cout 2 -> 4', '  + cout 9, appels 9',
+  ].join('\n'));
+});
+
+test('another order: said as such, rows and columns, alone or with a change', () => {
+  assert.equal(describe([...TABLE].reverse()), 'modeles.json: same values, rows in another order');
+  assert.equal(describe(TABLE.map(({ jour, ...rest }) => ({ ...rest, jour }))),
+    'modeles.json: same values, columns in another order');
+  const [a, b, c] = TABLE;
+  assert.match(describe([c, b, { ...a, cout: 3 }]), /1 changed; fields: cout \(1\); rows also in another order\n/);
 });
 
 test('objects: one row per key, nested fields with dots, lists and plain values', () => {
@@ -73,9 +101,35 @@ test('long lists are cut, with the number left out; the count per field stays co
   const before = Array.from({ length: 30 }, (_, i) => ({ jour: `day ${i}`, cout: i }));
   const text = describe(before.map(r => ({ ...r, cout: r.cout + 1 })), before);
   assert.match(text, /^modeles\.json: of 30 row\(s\), 30 changed; fields: cout \(30\)\n/);
-  assert.match(text, /jour=day 9: cout 9 -> 10\n {2}… and 20 more rows$/);
+  assert.match(text, /jour=day 9: cout 9 -> 10\n {2}… and 20 more changed rows$/);
   const wide = value => [Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`f${i}`, value]))];
   assert.match(describe(wide(1), wide(0)), /f7 0 -> 1, … and 4 more fields$/);
+});
+
+test('many rows removed: the added ones are still shown', () => {
+  const rows = prefix => Array.from({ length: 12 }, (_, i) => ({ jour: `${prefix} ${i}`, cout: i }));
+  const text = describe(rows('new'), rows('old'));
+  assert.match(text, /- jour "old 9", cout 9\n {2}… and 2 more removed rows\n {2}\+ jour "new 0", cout 0\n/);
+});
+
+test('a day written twice: the other days keep their identity', () => {
+  const day = (jour, cout, appels) => ({ jour, cout, appels });
+  assert.equal(describe(
+    [day('2026-12-18', 12, 5), day('2026-12-19', 15, 6), day('2026-12-19', 5, 2)],
+    [day('2026-12-18', 10, 5), day('2026-12-19', 20, 8)],
+  ), [
+    'modeles.json: of 2 row(s), 2 changed, 1 added; fields: cout (2), appels (1)',
+    '  jour=2026-12-18: cout 10 -> 12', '  jour=2026-12-19: cout 20 -> 15, appels 8 -> 6',
+    '  + jour "2026-12-19", cout 5, appels 2',
+  ].join('\n'));
+});
+
+test('field names with a dot, and an object that stops holding only objects', () => {
+  const changes = (before, after) => describeChanges({ f: before }, { f: after });
+  assert.match(changes({ 'a.b': 1, a: { b: 2 } }, { 'a.b': 9, a: { b: 2 } }), /\n {2}"a\.b" 1 -> 9$/);
+  const models = { opus: { cout: 10 }, sonnet: { cout: 4 } };
+  assert.equal(changes(models, { ...models, total: 14 }),
+    'f: of 1 row(s), 1 changed; fields: total (1)\n  total (absent) -> 14');
 });
 
 test('missing and new files', () => {
