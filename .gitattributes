@@ -3,5 +3,6 @@
 *.sh text eol=lf
 *.mjs text eol=lf
 *.js text eol=lf
+test/dashboard/recorded-exports/*.json text eol=lf
 # Vendored third-party files must keep their exact bytes (published SHA-256), whatever core.autocrlf says
 plugin/dashboard/page/vendor/** -text

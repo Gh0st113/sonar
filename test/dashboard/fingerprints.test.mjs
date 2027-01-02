@@ -1,7 +1,12 @@
 // Safety net for other sources (#64, #130): without them, donnees.json and exported tables must not change by a
 // single byte. The simulated data (fixed seed) is aggregated and exported under a frozen clock, and each file's
 // fingerprint is compared to the recorded hash below.
-// An INTENDED change to tables fails this test: verify that only the expected tables differ, then update the hashes.
+// The values behind the hashes are in recorded-exports/ (simulated data only), one row per line: a failure says which
+// rows and fields moved, and a pull request that changes a figure shows it.
+// An INTENDED change to tables fails this test. Read the list, explain why the old figures were wrong, then:
+//   UPDATE_RECORDED_EXPORTS=1 node --test test/dashboard/fingerprints.test.mjs   # rewrites recorded-exports/
+//   (PowerShell: $env:UPDATE_RECORDED_EXPORTS = '1' first, and Remove-Item Env:UPDATE_RECORDED_EXPORTS after)
+// and copy the new hashes here by hand. Both are needed: the recorded files alone do not make the test pass.
 import './clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,6 +18,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { describeChanges } from './describe-changes.mjs';
 import { frozenEnv } from './simulated-data/isolated-env.mjs';
 
 const INSTANT = '2026-12-20T12:00:00.000Z';
@@ -109,12 +115,63 @@ function readOutputs(dataDir) {
   };
 }
 
-function fingerprints(outputs) {
-  // Prices copied into donnees.json also come from BUILTIN_PRICES: a new model is not a mismatch
+// Prices copied into donnees.json also come from BUILTIN_PRICES: a new model is not a mismatch
+function withoutPrices(outputs) {
   const { tarifs, paliers, ...data } = JSON.parse(outputs['donnees.json']);
   assert.ok(tarifs && paliers);
-  return Object.fromEntries(Object.entries({ ...outputs, 'donnees.json': JSON.stringify(data) })
+  return data;
+}
+
+function fingerprints(outputs) {
+  return Object.fromEntries(Object.entries({ ...outputs, 'donnees.json': JSON.stringify(withoutPrices(outputs)) })
     .map(([name, content]) => [name, fingerprint(content)]));
+}
+
+const RECORDED = new URL('./recorded-exports/', import.meta.url);
+const parseFiles = files => Object.fromEntries(Object.entries(files).map(([name, text]) => [name, JSON.parse(text)]));
+/** Files recorded for each scenario; the other ones must be those of "claude". */
+const OWN_FILES = {
+  claude: Object.keys(EXPECTED),
+  custom: Object.keys(EXPECTED_CUSTOM).filter(name => EXPECTED_CUSTOM[name] !== EXPECTED[name]),
+  antigravity: Object.keys(EXPECTED_ANTIGRAVITY),
+};
+const readRecorded = scenario => JSON.parse(readFileSync(new URL(`${scenario}.json`, RECORDED), 'utf8'));
+
+// One row per line, for a readable git diff
+const formatRecorded = tables => `{\n${Object.entries(tables).map(([name, rows]) => {
+  const text = Array.isArray(rows) && rows.length
+    ? `[\n${rows.map(row => JSON.stringify(row)).join(',\n')}\n]` : JSON.stringify(rows, null, 1);
+  return `${JSON.stringify(name)}: ${text}`;
+}).join(',\n')}\n}\n`;
+
+// donnees.json is 1.7 MB and its long lists end up in the tables: their hash is enough to name them. Counters and
+// other short values are kept, some of them are in no table
+const SHORT = 300;
+function recordable(files) {
+  const sections = Object.entries(withoutPrices(files)).map(([name, value]) => {
+    const text = JSON.stringify(value);
+    return [name, text.length <= SHORT ? value : `hash ${fingerprint(text)}`];
+  });
+  return { ...parseFiles(files), 'donnees.json': Object.fromEntries(sections) };
+}
+
+const UPDATE = process.env.UPDATE_RECORDED_EXPORTS === '1';
+
+// The recorded values say what moved; the hashes then see everything, a change of format included
+function compareWithRecorded(files, expected, scenario) {
+  const actual = recordable(files), own = OWN_FILES[scenario];
+  if (UPDATE) {
+    const values = Object.fromEntries(own.filter(name => name in actual).map(name => [name, actual[name]]));
+    const changes = describeChanges(readRecorded(scenario), values) || 'no change';
+    console.log(`recorded-exports/${scenario}.json:\n${changes}`);
+    writeFileSync(new URL(`${scenario}.json`, RECORDED), formatRecorded(values));
+  }
+  const recorded = readRecorded(scenario);
+  assert.deepEqual(Object.keys(recorded), own, `recorded-exports/${scenario}.json does not hold the expected files`);
+  const common = Object.entries(readRecorded('claude')).filter(([name]) => name in expected);
+  const changes = describeChanges({ ...Object.fromEntries(common), ...recorded }, actual);
+  assert.ok(!changes, `exported values changed (recorded -> now):\n${changes}`);
+  assert.deepEqual(fingerprints(files), expected, 'values equal to recorded-exports/, but not the hashes of this test');
 }
 
 // Same period and windows as Claude Code, with different %: if mixed, they would corrupt caps and slopes
@@ -153,9 +210,10 @@ function withSimulatedData(fn) {
 
 function compareOutputs(actual, expected, when) {
   assert.deepEqual(Object.keys(actual), Object.keys(expected));
-  for (const [name, content] of Object.entries(expected)) {
-    assert.ok(actual[name] === content, `${name} changed ${when}`);
-  }
+  const moved = Object.keys(expected).filter(name => actual[name] !== expected[name]);
+  const only = files => parseFiles(Object.fromEntries(moved.map(name => [name, files[name]])));
+  const changes = describeChanges(only(expected), only(actual)) || 'same values, written differently';
+  assert.ok(!moved.length, `${moved.join(', ')} changed ${when}:\n${changes}`);
 }
 
 // Antigravity source enabled (#130): its files are added, nothing else changes, Claude Code archive included.
@@ -204,7 +262,7 @@ function verifyAntigravitySeparate({ home, base, aggregateAndExport }, before, c
 test('exports identical byte-for-byte with or without another source (sonar readings, Antigravity)', () => {
   withSimulatedData(({ home, base, resets, aggregateAndExport }) => {
     const solo = aggregateAndExport();
-    assert.deepEqual(fingerprints(solo.files), EXPECTED);
+    compareWithRecorded(solo.files, EXPECTED, 'claude');
     assert.doesNotMatch(solo.output, /another source/);
 
     const log = join(home, '.claude', 'sonar', 'quota-log.jsonl');
@@ -221,16 +279,16 @@ test('exports identical byte-for-byte with or without another source (sonar read
 // Subagent parent comes from a SQLite DB: without node:sqlite, the simulated data has none and its sessions differ
 const noSqlite = await import('node:sqlite').then(() => false, () => 'node:sqlite missing from this Node.js');
 
-test('simulated Antigravity: separate tables, Claude Code exports unchanged', { skip: noSqlite }, () => {
+test('simulated Antigravity: separate tables, Claude Code exports unchanged', { skip: !UPDATE && noSqlite }, () => {
+  assert.ok(!noSqlite, `${noSqlite}: antigravity.json would stay out of date`);
   withSimulatedData(({ home, base, aggregateAndExport }) => {
     // Config written by the generator: this is what enables the source
     writeFileSync(join(base, 'config.local.json'),
       readFileSync(join(home, '.conso-tokens', 'config.local.json'), 'utf8'));
-    const actual = fingerprints(aggregateAndExport().files);
-    const isAdded = ([name]) => name.includes('_antigravity');
-    assert.deepEqual(Object.fromEntries(Object.entries(actual).filter(isAdded)), EXPECTED_ANTIGRAVITY);
-    const { '_tables.json': _, ...claude } = EXPECTED;
-    for (const [name, expected] of Object.entries(claude)) assert.equal(actual[name], expected, name);
+    // The list of tables grows with the source: checked in verifyAntigravitySeparate
+    const { '_tables.json': _, ...files } = aggregateAndExport().files;
+    const { '_tables.json': __, ...claude } = EXPECTED;
+    compareWithRecorded(files, { ...claude, ...EXPECTED_ANTIGRAVITY }, 'antigravity');
   });
 });
 
@@ -244,7 +302,7 @@ test('exports identical with plans, promotions, three reset types, and a manual 
     for (const name of ['forfaits', 'plafondsFable', 'promotions', 'resets']) {
       assert.notEqual(files[`${name}.json`], '[]', `${name} empty: its fingerprint protects nothing`);
     }
-    assert.deepEqual(fingerprints(files), EXPECTED_CUSTOM);
+    compareWithRecorded(files, EXPECTED_CUSTOM, 'custom');
     verifyAntigravitySeparate({ home, base, aggregateAndExport }, files, config);
   });
 });
