@@ -115,9 +115,18 @@ rm -rf "$DEMO_HOME"
 
 Le ruleset GitHub `protect-main` exige les quatre vérifications de `tests.yml` avant toute fusion ; filtré par chemins, `dashboard.yml` n'est pas inscrit dans le ruleset afin de ne pas bloquer les autres PR, mais doit aussi être au vert dès qu'une PR le déclenche.
 
+Chaque `uses:` doit être épinglé par l'empreinte complète du commit (40 caractères), avec la version en commentaire
+(`uses: actions/checkout@<sha> # vX.Y.Z`) : un réglage du dépôt fait échouer tout workflow qui utilise un simple tag ou
+une branche. Dependabot met à jour l'empreinte et le commentaire ensemble.
+
 ## Branches et releases
 
 Une branche et une pull request par changement ; ne jamais réécrire `main` ni déplacer un tag déjà publié.
+
+Les releases GitHub sont **immuables** : une fois publiées, leur tag et leurs fichiers joints sont verrouillés, et le nom
+du tag ne peut plus être réutilisé, même si la release est supprimée. Seuls le titre et les notes restent modifiables.
+Pour joindre des fichiers, créer la release en brouillon, les ajouter, puis publier. Une release ratée se corrige par une
+nouvelle version, jamais en refaisant la même. Les releases publiées avant le 2027-01-02 ne sont pas verrouillées.
 
 ### Publier Sonar (`vX.Y.Z`)
 

@@ -108,9 +108,18 @@ rm -rf "$DEMO_HOME"
 
 The GitHub ruleset `protect-main` requires the four `tests.yml` status checks before merging; `dashboard.yml` is path-filtered so it is not listed in the ruleset, but must also be green whenever a PR triggers it.
 
+Every `uses:` must be pinned to a full 40-character commit SHA, with the version in a comment
+(`uses: actions/checkout@<sha> # vX.Y.Z`): a repository setting makes any workflow that uses a plain tag or branch fail.
+Dependabot updates the SHA and the comment together.
+
 ## Branching and releasing
 
 One branch and one pull request per change; never force-push `main` or move a published tag.
+
+GitHub releases are **immutable**: once published, the tag and attached files are locked, and the tag name cannot be
+reused even if the release is deleted. Only the title and the notes stay editable. To attach files, create the release as
+a draft, add them, then publish. A bad release is fixed by a new version, never by redoing the same one. Releases
+published before 2027-01-02 are not locked.
 
 ### Releasing Sonar (`vX.Y.Z`)
 
