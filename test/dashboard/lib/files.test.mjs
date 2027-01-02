@@ -235,6 +235,8 @@ test('withLock: rejects immediately with EPERM/EACCES on a non-writable Windows 
 // Only the time PowerShell takes to start, not what is tested: 5 to 14 s on a busy GitHub runner, 0.5 s on a PC. If it
 // exits or cannot start, the test fails at once.
 const POWERSHELL_START_MS = 60_000;
+/** Same reason: once told to stop, PowerShell has to wake up and close the file. The lock is free right after. */
+const POWERSHELL_STOP_MS = 30_000;
 
 test('withLock: handles STATUS_DELETE_PENDING on Windows then acquires when the last handle closes', {
   skip: process.platform !== 'win32',
@@ -314,7 +316,7 @@ test('withLock: handles STATUS_DELETE_PENDING on Windows then acquires when the 
     timer = setTimeout(() => {
       if (!child.stdin.writableEnded) child.stdin.end();
     }, 120);
-    assert.equal(await withLock(dir, () => 'acquired', { waitMs: 5_000 }), 'acquired');
+    assert.equal(await withLock(dir, () => 'acquired', { waitMs: POWERSHELL_STOP_MS }), 'acquired');
     assert.equal(existsSync(lockPath), false);
   } finally {
     if (timer) clearTimeout(timer);
@@ -333,6 +335,6 @@ test('withLock: handles STATUS_DELETE_PENDING on Windows then acquires when the 
         await childExit;
       }
     }
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 });
