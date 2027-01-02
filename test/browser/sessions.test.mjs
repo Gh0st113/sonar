@@ -249,8 +249,8 @@ for (const [way, start] of Object.entries(WAYS)) {
 }
 
 /**
- * Name and lines of the file a CSV button gives. The mark in front tells Excel how to read accents. Chrome drops, without
- * a word, downloads beyond 10 in a second: nobody clicks that fast but a test, hence the pause.
+ * Name and lines of the file a CSV button gives. The mark in front tells Excel how to read accents. Chrome silently
+ * drops downloads beyond 10 in a second: nobody clicks that fast but a test, hence the pause.
  */
 async function download(page, name) {
   await page.waitForTimeout(150);
