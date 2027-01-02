@@ -248,8 +248,12 @@ for (const [way, start] of Object.entries(WAYS)) {
   }));
 }
 
-/** Name and lines of the file a CSV button gives. The mark in front tells Excel how to read accents. */
+/**
+ * Name and lines of the file a CSV button gives. The mark in front tells Excel how to read accents. Chrome drops, without
+ * a word, downloads beyond 10 in a second: nobody clicks that fast but a test, hence the pause.
+ */
 async function download(page, name) {
+  await page.waitForTimeout(150);
   const [file] = await Promise.all([page.waitForEvent('download', { timeout: 10_000 }), csvButton(page, name).click()]);
   const text = readFileSync(await file.path(), 'utf8');
   assert.equal(text[0], '\uFEFF');
