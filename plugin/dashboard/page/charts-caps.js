@@ -577,7 +577,9 @@ function drawUtcScatter(el, ctx, {
   addPointTargets(filled, 'cc-cible-plein');
 
   if (width <= (el.clientWidth || 600)) return;
-  const days = [extent[0], new Date(extent[1] - 1)].map(d => d.toISOString().slice(0, 10));
+  const lastMs = extent[1].getTime() - 1;
+  const clampDay = ms => new Date(Math.min(lastMs, Math.max(extent[0].getTime(), ms))).toISOString().slice(0, 10);
+  const days = [extent[0].getTime(), lastMs].map(clampDay);
   const p = viewPhrases(ctx);
   attachOverview(scatterOverview(el), el, {
     frame: scroll.frame, wide: true, margin: margins.l, width, step: usableWidth / dayCount,
@@ -590,6 +592,11 @@ function drawUtcScatter(el, ctx, {
       track.selectAll('circle').data(rows).join('circle')
         .attr('cx', r => xTrack(r.t)).attr('cy', r => yTrack(r.plafond)).attr('r', 1.2)
         .attr('fill', 'var(--cc-serie-0)').attr('fill-opacity', 0.6);
+    },
+    onScroll: (scrollPos, visible) => {
+      const startDay = clampDay(x.invert(margins.l + scrollPos).getTime());
+      const endDay = clampDay(x.invert(margins.l + scrollPos + visible).getTime());
+      return formatShortRange(startDay, endDay, ctx.lang, ctx.lastDay());
     },
   });
 }

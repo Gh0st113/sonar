@@ -611,11 +611,11 @@ function drawHoursOverview(node, ctx, h, grid) {
         .attr('y', 1).attr('height', 10).attr('rx', 1.5).style('fill', v => cellTint(v, maxBucket));
     },
     onScroll: (scrollPos, visible) => {
-      if (!windowEl) return;
       const startIdx = Math.max(0, Math.min(n - 1, Math.floor(scrollPos / grid.step)));
       const endIdx = Math.max(startIdx, Math.min(n - 1, Math.ceil((scrollPos + visible) / grid.step) - 1));
       const span = formatShortRange(h.columns[startIdx].start, h.columns[endIdx].end, ctx.lang, ctx.lastDay());
-      windowEl.textContent = p.hoursWindow(span, true);
+      if (windowEl) windowEl.textContent = p.hoursWindow(span, true);
+      return span;
     },
   });
 }
@@ -662,6 +662,7 @@ function drawHours(node, ctx) {
  */
 function drawTypicalWeek(node, ctx) {
   prepareZone(node);
+  if (node.getAttribute?.('role') === 'group') node.setAttribute?.('role', 'img');
   const h = computeHours(ctx);
   if (!h) return;
   const days = dayNames(), minStep = 24;
@@ -678,6 +679,8 @@ function drawTypicalWeek(node, ctx) {
     getLabels: () => days.map((day, i) => ({ i, text: day.slice(0, 3) })),
   });
   if (grid.wide) {
+    // role="img" marks children presentational in WAI-ARIA: switch to "group" while .cc-defil is focusable
+    if (node.getAttribute?.('role') === 'img') node.setAttribute?.('role', 'group');
     attachDrag(grid.scroll.frame);
     grid.scroll.frame.tabIndex = 0;
     const label = node.getAttribute?.('aria-label');
@@ -803,7 +806,9 @@ function drawContext(node, ctx) {
 
 function drawContextGoal(node, ctx) {
   const c = computeContext(ctx);
-  if (!c || c.largeShare === null) { node.replaceChildren(); return; }
+  const empty = !c || c.largeShare === null;
+  node.hidden = empty;
+  if (empty) { node.replaceChildren(); return; }
   const goal = ctx.contextGoal(), reached = c.largeShare < goal, p = viewPhrases(ctx);
   node.replaceChildren(
     el('b', '', ctx.pct(c.largeShare)), p.above150k,

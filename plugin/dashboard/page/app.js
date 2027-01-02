@@ -1,14 +1,14 @@
 // Main orchestrator for the conso-tokens page: renders tiles/charts/tables, loads data,
 // wires controls (language, unit, period, folders, sort), ResizeObserver and scrollspy.
 import { labels } from './labels.js';
-import { LANGUAGES, GLOSSARY, tr, formatShortRange, formatPhraseRange } from './glossary.js';
+import { LANGUAGES, tr, formatShortRange, formatPhraseRange } from './glossary.js';
 import {
   loadBatch, runUpdate,
   DEFAULT_PERIOD, isValidPeriod, isValidIsoDay, parseDateRange, periodBounds,
   firstDataDay, lastDataDay, dataYears,
 } from './data.js';
 import { state, ctx, cachedFormatter, writeStorage, readStorage } from './context.js';
-import { markMissing } from './charts-core.js';
+import { markMissing, syncAriaLabel } from './charts-core.js';
 import { bindReload, mountUpdateCard } from './update.js';
 import {
   antigravityMissingDetail, serializeTools, parseTools, visibleTools, initialSource, displayableSource,
@@ -117,6 +117,7 @@ function drawOne(name) {
   if (!draw) return;
   const withMissing = DRAWS_WITH_MISSING.has(name) && state.loaded;
   for (const el of document.querySelectorAll(`[data-draw="${name}"]`)) {
+    if (withMissing) markMissing(el, false);
     let drawError = false;
     try {
       draw(el, ctx);
@@ -164,12 +165,6 @@ function bindClock() {
   });
 }
 
-/**
- * Stores each element's original HTML `aria-label` (French) as fallback when `GLOSSARY` lacks its key (static texts
- * carry all languages via CSS classes on `.cc`, whereas `aria-label` holds only one string).
- */
-const originalAria = new WeakMap();
-
 function applyLabels() {
   const root = document.querySelector('.cc');
   if (root) {
@@ -179,13 +174,10 @@ function applyLabels() {
     root.classList.toggle('cc-jetons', ctx.inTokens());
   }
   if (document.documentElement) document.documentElement.lang = state.lang;
-  document.querySelectorAll('[data-t-aria]').forEach(el => {
-    if (!originalAria.has(el)) originalAria.set(el, el.getAttribute('aria-label'));
-    el.setAttribute('aria-label', GLOSSARY[el.dataset.tAria]?.[state.lang] ?? originalAria.get(el));
-  });
   document.querySelectorAll('[data-absent]').forEach(el => {
     el.dataset.absent = el.dataset.erreur === '1' ? tr('etat.erreur') : tr('etat.absent');
   });
+  document.querySelectorAll('[data-t-aria]').forEach(el => syncAriaLabel(el, state.lang));
   document.querySelectorAll('[data-sessions-recherche]').forEach(el => {
     el.placeholder = tr('sessions.recherche.placeholder');
   });
@@ -335,7 +327,7 @@ function bindDatePanel() {
     if (isValidIsoDay(start) && isValidIsoDay(end) && start <= end) {
       selectPeriod(`${start}..${end}`);
     }
-    if (close) closeDatePanel();
+    if (close) closeDatePanel({ restoreFocus: true });
   };
 
   button.addEventListener('click', () => {

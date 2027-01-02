@@ -42,7 +42,9 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Need**: See which models cost the most and inspect the page for one model.
 - **Rule**: One card per model with symbol, colour, share, value, sparkline (`min(days, 30)` buckets), replies, other
   unit, output and per-reply avg (collapsing to 2 columns below `620 px` and 1 column below `460 px`, with wrapping
-  pricing badges). Click filters overview, tiles, trends, hours, token types, context and sessions;
+  pricing badges). Click filters overview, tiles, trends, hours, token types, context and sessions (highlighting the
+  selected card with a foreground-mixed border and subtle tint so light and dark hues reach `>= 3:1` contrast without
+  changing the series palette);
   second click or "Show everything" (shown only on a model filter) clears. Unknown model uses `?`; absent selected
   model keeps its card.
 - **Left out on purpose**: Does not filter folders, data quality, plan gauge, caps or cache rebuilds.
@@ -68,9 +70,12 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Rule**: Four 6 h blocks with `PEAK` badge (1 column below `460 px`) above a `Days | Weeks | Months` grid
   (12 × 2 h rows, default `Days`)
   and Mon–Sun typical week (aligned via CSS `subgrid` above `760 px`; below `284 px` inner width, standalone typical
-  week uses compact hour ticks so all 7 days stay visible). 6 steps use thresholds `0.12`, `0.28`, `0.48`, `0.72` of
-  max. `Days` always shows an overview strip. Unknown values get a dashed outline, never 0.
-- **How to check**: `test/dashboard/hours-page.test.mjs` (stale render cannot overwrite dates, compact typical week);
+  week uses compact hour ticks so all 7 days stay visible, with a theme-foreground peak dot). 6 steps use thresholds
+  `0.12`, `0.28`, `0.48`, `0.72` of max. `Days` always shows an overview strip (exposing a horizontal ARIA `slider`
+  when the grid scrolls). Unknown values get a dashed outline, never 0. Empty or errored `[role="img"]` charts append
+  their status to `aria-label`.
+- **How to check**: `test/dashboard/hours-page.test.mjs` (stale render cannot overwrite dates, compact typical week,
+  overview slider ARIA and empty-state recovery);
   `test/dashboard/antigravity-page.test.mjs` (hour slots and unknown-cost outline).
 - **Code**: `plugin/dashboard/page/charts-view.js`, `plugin/dashboard/page/overview.js`.
 
@@ -86,7 +91,8 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 ### Context size (`contexte`)
 - **Need**: See how many replies send large prompts (above 150k tokens, cache included).
 - **Rule**: Buckets `0-50k`, `50-100k`, `100-150k`, `150-250k`, `250k+` (input + cache write + read). Goal badge is
-  green when share `> 150k` is strictly under `maxShare` (default `0.5`, integer `%` in `0.01`–`1`). Antigravity
+  green when share `> 150k` is strictly under `maxShare` (default `0.5`, integer `%` in `0.01`–`1`), and hides when no
+  reply has a known context size. Antigravity
   excludes replies with missing input or cache read from the share.
 - **How to check**: `test/dashboard/lib/settings.test.mjs` (`contextGoal` validation and default);
   `test/dashboard/claude-page.test.mjs` (share `> 150k` by period).
@@ -228,13 +234,18 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 
 ### Period, unit, language and theme
 - **Need**: Slice by date window, unit, language and theme in the browser.
-- **Rule**: Presets `7`, `30`, `90` (default), `365`, `tout`, custom `Dates…`, and year dropdown when `>= 2` years
-  exist. Unit switches `dollars`/`tokens` (default sort follows; topbar stays top-aligned when the summary wraps).
+- **Rule**: Presets `7`, `30`, `90` (default), `365`, `tout`, custom `Dates…` (restoring focus to `Dates…` on `OK`,
+  `Enter` or `Escape`), and year dropdown when `>= 2` years
+  exist. Segmented controls draw an inner focus ring and suppress hover on `aria-disabled="true"` buttons; empty
+  topbar age lines collapse without leaving a grid gap. Unit
+  switches `dollars`/`tokens` (default sort follows; topbar stays top-aligned when the summary wraps).
   Below `960 px`, sticky controls and section nav show scroll-edge shadows, and scrollspy centers the active link
   horizontally. Languages (`fr`, `en`) cover all text.
   Theme `auto` deletes `cc-theme` so OS decides. Stored in `localStorage` per origin.
 - **How to check**: `test/dashboard/lib/server.test.mjs` (3-year anchor, presets, custom range);
-  `test/dashboard/labels.test.mjs` (single period bar, full `fr`/`en` coverage);
+  `test/dashboard/labels.test.mjs` (single period bar, `Dates…` focus restoration, segmented focus, `[role="img"]`
+  absent ARIA, full `fr`/`en` coverage);
+  `test/dashboard/colors.test.mjs` (light/dark accent, peak dot, focus ring and selected model card contrast);
   `test/dashboard/page-settings.test.mjs` (`auto` clears saved theme).
 - **Code**: `plugin/dashboard/page/context.js`, `plugin/dashboard/page/data.js`.
 
@@ -259,7 +270,8 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 
 ### Refresh button
 - **Need**: Re-read logs and reload tables from the local page without a terminal.
-- **Rule**: Shown only with `<meta name="conso-local-api" content="1">` (below `960 px`, the compact topbar button
+- **Rule**: Shown only with `<meta name="conso-local-api" content="1">` (without it, `.cc-sidebar-pied` collapses so
+  the sidebar has no phantom footer gap; below `960 px`, the compact topbar button
   replaces the sidebar button and collapses `.cc-maj` once a clean refresh finishes, keeping errors and check warnings
   visible). `POST /api/update` checks `Host`, `Origin`,
   `Sec-Fetch-Site`, `Content-Type`, returns `409` when busy (at once for a second request, after up to 4 s for

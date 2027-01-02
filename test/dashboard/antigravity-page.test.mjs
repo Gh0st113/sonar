@@ -827,6 +827,10 @@ test('context size: share above 150k over known replies, missing ones are stated
     const c = computeContext(ctx);
     assert.deepEqual(c.buckets.map(t => t.calls), [2, 0, 0, 2, 1]);
     assert.deepEqual([c.largeShare, c.unknown], [3 / 5, 1]);
+    const goalEl = fakeElement();
+    goalEl.hidden = true;
+    VIEW_DRAWS.vueObjectif(goalEl, ctx);
+    assert.equal(goalEl.hidden, false);
     assert.match(drawText('vueObjectif'), /^60 % des réponses au-delà de 150k .*pas atteint$/);
     assert.match(drawText('vueContexte'), / 1 1 réponse hors de ce compte : contexte non fourni\.$/);
     filterModel('claude-opus-5-5');
@@ -840,6 +844,9 @@ test('context size: only unknown replies, card explains instead of staying empty
   const single = withDetail({ appels: 1, sizes: { sansContexte: 1 } });
   await withView(() => {
     assert.deepEqual([computeContext(ctx).largeShare, computeContext(ctx).unknown], [null, 12]);
+    const goalEl = fakeElement();
+    VIEW_DRAWS.vueObjectif(goalEl, ctx);
+    assert.equal(goalEl.hidden, true);
     assert.equal(drawText('vueObjectif'), '');
     assert.equal(
       drawText('vueContexte'), 'Taille inconnue : Antigravity n\'a pas fourni le contexte de ces 12 réponses.',

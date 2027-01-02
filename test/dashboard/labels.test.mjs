@@ -26,6 +26,7 @@ import {
   drawCap5h, drawRebuilds,
 } from '../../plugin/dashboard/page/charts.js';
 import { buildSessionsCsv } from '../../plugin/dashboard/page/view-calc.js';
+import { markMissing } from '../../plugin/dashboard/page/charts-core.js';
 import { claudeView } from '../../plugin/dashboard/page/claude.js';
 import {
   state as appState, ctx as appCtx, PERIOD_DRAWS, hasBatchError, drawOne, applyLabels,
@@ -1649,9 +1650,10 @@ test('#104: custom date range Dates..., collapsible panel, custom markers, FR <-
     endInput.trigger('change');
     assert.equal(appState.period, '2026-11-12..2026-11-15');
 
-    // Clicking OK: collapses panel, keeps button pressed with short label and custom markers visible
+    // Clicking OK: collapses panel, restores focus to Dates..., keeps short label and custom markers visible
     okBtn.trigger('click');
     assert.equal(panel.hidden, true);
+    assert.equal(datesBtn.focusCount, 1);
     assert.equal(datesBtn.getAttribute('aria-expanded'), 'false');
     assert.equal(datesBtn.getAttribute('aria-pressed'), 'true');
     assert.equal(defaultSpan.hidden, true);
@@ -1668,31 +1670,34 @@ test('#104: custom date range Dates..., collapsible panel, custom markers, FR <-
     assert.equal(customShortSpan.textContent, 'Nov 12 → Nov 15');
     assert.equal(customLongSpan.textContent, 'from November 12 to November 15');
 
-    // Reopening then pressing Enter in end input: applies new range and collapses
+    // Reopening then pressing Enter in end input: applies new range, collapses and restores focus
     datesBtn.trigger('click');
     assert.equal(panel.hidden, false);
     endInput.value = '2026-11-16';
     endInput.trigger('keydown', { key: 'Enter' });
     assert.equal(appState.period, '2026-11-12..2026-11-16');
     assert.equal(panel.hidden, true);
+    assert.equal(datesBtn.focusCount, 2);
 
     // Reopening then Escape: collapses and restores focus to button without changing period
     datesBtn.trigger('click');
     assert.equal(panel.hidden, false);
     for (const fn of docListeners.get('keydown') ?? []) fn({ key: 'Escape' });
     assert.equal(panel.hidden, true);
-    assert.equal(datesBtn.focusCount, 1);
+    assert.equal(datesBtn.focusCount, 3);
 
-    // Reopening then outside click: collapses panel
+    // Reopening then outside click: collapses panel without stealing focus back
     datesBtn.trigger('click');
     assert.equal(panel.hidden, false);
     for (const fn of docListeners.get('click') ?? []) fn({ target: per90 });
     assert.equal(panel.hidden, true);
+    assert.equal(datesBtn.focusCount, 3);
 
-    // Reopening then picking a fixed preset: collapses panel and deactivates Dates...
+    // Reopening then picking a fixed preset: collapses panel without stealing focus and deactivates Dates...
     datesBtn.trigger('click');
     selectPeriod('90', { save: false });
     assert.equal(panel.hidden, true);
+    assert.equal(datesBtn.focusCount, 3);
     assert.equal(datesBtn.getAttribute('aria-pressed'), 'false');
     assert.equal(defaultSpan.hidden, false);
     assert.equal(labelSpan.hidden, true);
@@ -2175,4 +2180,90 @@ test('#139: responsive layout rules and horizontal .cc-nav scrollspy centering',
   // Near left start: clamped to 0
   keepNavLinkVisible(mobileNav, { getBoundingClientRect: () => ({ left: -340, width: 90 }) });
   assert.equal(mobileNav.scrollLeft, 0);
+});
+
+test('#139: empty-container rules, inner .cc-seg focus, aria-disabled hover, and [role="img"] absent ARIA', () => {
+  // 1) CSS rules for collapsing empty containers, inner segmented focus ring, and aria-disabled hover suppression
+  assert.match(css, /\.cc-sidebar-pied:not\(:has\(> :not\(\[hidden\]\)\)\)\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(
+    css,
+    /\.cc-topbar-resume > p\.cc-muted:has\(> \.cc-age\):not\(:has\(> :not\(\[hidden\]\)\)\)\s*\{\s*display:\s*none;/,
+  );
+  assert.match(css, /\.cc-seg button:focus-visible\s*\{[^}]*outline-offset:\s*-2px;/s);
+  assert.match(
+    css,
+    /\.cc-seg button\[aria-pressed="true"\]:focus-visible\s*\{[^}]*outline-color:\s*var\(--cc-accent-fg\);/s,
+  );
+  assert.match(css, /\.cc-seg button:hover:not\(\[aria-pressed="true"\]\):not\(\[aria-disabled="true"\]\)/);
+  assert.match(css, /\.cc-btn:hover:not\(:disabled\):not\(\[aria-disabled="true"\]\)/);
+  assert.match(css, /\.cc-btn-accent:hover:not\(:disabled\):not\(\[aria-disabled="true"\]\)/);
+  assert.match(css, /\.cc-outils li button:hover:not\(\[aria-disabled="true"\]\)/);
+  assert.match(html, /<p class="cc-vue-objectif" data-draw="vueObjectif" hidden><\/p>/);
+  assert.match(html, /data-draw="vueHeures"[^>]*><\/div>/, 'vueHeures starts with 0 child nodes');
+
+  // 2) Updated Trends / Hours / Overview ARIA labels
+  assert.equal(
+    GLOSSARY['vue.jours.aria'].en,
+    'Stacked bars per model at the chosen granularity; period days in the CSV',
+  );
+  assert.equal(
+    GLOSSARY['vue.heures.aria'].en,
+    'Heat map by 2-hour slot at the chosen granularity; period hours in the CSV',
+  );
+  assert.equal(GLOSSARY['vue.apercu.aria'].en, 'Full period overview');
+
+  // 3) [role="img"] exposes [data-absent] via aria-label across FR <-> EN and restores base label when data returns
+  const baseFr = 'Barres empilées par modèle selon le découpage ; jours de la période dans le CSV';
+  const baseEn = GLOSSARY['vue.jours.aria'].en;
+  const chart = {
+    dataset: { tAria: 'vue.jours.aria' },
+    attrs: { role: 'img', 'aria-label': baseFr },
+    classList: { remove() {} },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+  };
+  const prevDoc = globalThis.document;
+  const prevLang = appState.lang;
+  globalThis.document = {
+    documentElement: { lang: 'fr' },
+    querySelector: () => null,
+    querySelectorAll(sel) {
+      if (sel === '[data-t-aria]') return [chart];
+      if (sel === '[data-absent]') return chart.dataset.absent ? [chart] : [];
+      return [];
+    },
+  };
+  try {
+    // Even when markMissing runs BEFORE the first applyLabels(), originalAria preserves the clean French base label
+    setLang('fr');
+    appState.lang = 'fr';
+    markMissing(chart, true, false);
+    assert.equal(chart.getAttribute('aria-label'), `${baseFr} — Aucune donnée à afficher`);
+
+    setLang('en');
+    appState.lang = 'en';
+    applyLabels();
+    assert.equal(chart.getAttribute('aria-label'), `${baseEn} — No data to display`);
+
+    markMissing(chart, true, true);
+    assert.equal(chart.getAttribute('aria-label'), `${baseEn} — Unable to load data`);
+
+    setLang('fr');
+    appState.lang = 'fr';
+    applyLabels();
+    assert.equal(chart.getAttribute('aria-label'), `${baseFr} — Impossible de charger les données`);
+
+    // Data returns: suffix is stripped cleanly without duplicating prior absent messages
+    markMissing(chart, false);
+    assert.equal(chart.getAttribute('aria-label'), baseFr);
+
+    setLang('en');
+    appState.lang = 'en';
+    applyLabels();
+    assert.equal(chart.getAttribute('aria-label'), baseEn);
+  } finally {
+    globalThis.document = prevDoc;
+    appState.lang = prevLang;
+    setLang('fr');
+  }
 });

@@ -345,7 +345,7 @@
               un reset déclaré</span><span lang="en">week with a declared reset</span></span></span>
           </div>
           <div class="cc-chart dash-skeleton" data-draw="vueTendances" role="img" data-t-aria="vue.jours.aria"
-            aria-label="Barres empilées par modèle ; mêmes chiffres, par jour, dans le CSV"></div>
+            aria-label="Barres empilées par modèle selon le découpage ; jours de la période dans le CSV"></div>
         </section>
 
         <section class="cc-card" id="heures">
@@ -377,9 +377,9 @@
               </div>
               <div class="cc-chart cc-vue-carte dash-skeleton" data-draw="vueHeures" role="img"
                 data-t-aria="vue.heures.aria"
-                aria-label="Carte de chaleur par date et par tranche de deux heures ; mêmes chiffres dans le CSV"></div>
+                aria-label="Carte de chaleur par tranche de 2 h (découpage) ; heures de la période dans le CSV"></div>
               <div class="cc-heures-apercu" data-apercu-heures role="group" data-t-aria="vue.apercu.aria"
-                aria-label="Vue d’ensemble de la période ; cliquer ou glisser pour déplacer la fenêtre visible"
+                aria-label="Vue d’ensemble de la période"
                 hidden></div>
               <div class="cc-heures-echelle" data-echelle-grille hidden></div>
             </div>
@@ -424,7 +424,7 @@
               chaque message
               coûte cher.</span><span lang="en">Replies by context sent, cache included. Above 150k, each
               message is costly.</span></p>
-            <p class="cc-vue-objectif" data-draw="vueObjectif"></p>
+            <p class="cc-vue-objectif" data-draw="vueObjectif" hidden></p>
             <div class="cc-vue-zone dash-skeleton" data-draw="vueContexte"></div>
           </section>
         </div>
@@ -843,7 +843,7 @@
           </div>
           <div class="cc-chart cc-short dash-skeleton" data-draw="chPentes"></div>
           <div class="cc-heures-apercu" data-apercu-nuage role="group" data-t-aria="vue.apercu.aria"
-            aria-label="Vue d’ensemble de la période ; cliquer ou glisser pour déplacer la fenêtre visible"
+            aria-label="Vue d’ensemble de la période"
             hidden></div>
         </section>
 
@@ -874,7 +874,7 @@
           </div>
           <div class="cc-chart cc-short dash-skeleton" data-draw="chPlafond5h"></div>
           <div class="cc-heures-apercu" data-apercu-nuage role="group" data-t-aria="vue.apercu.aria"
-            aria-label="Vue d’ensemble de la période ; cliquer ou glisser pour déplacer la fenêtre visible"
+            aria-label="Vue d’ensemble de la période"
             hidden></div>
         </section>
 

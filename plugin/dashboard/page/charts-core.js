@@ -1,6 +1,7 @@
 // Shared SVG / DOM foundation for all charts: horizontal scrolling with fixed axis, tooltip,
 // axis styling, reset markers, horizontal bars, and empty/error states.
-import { LANGUAGES, tr } from './glossary.js';
+import { GLOSSARY, LANGUAGES, tr } from './glossary.js';
+import { labels } from './labels.js';
 
 /**
  * Computes chart SVG width: with many weeks or days, each bar keeps `perBar` px so the chart scrolls instead of
@@ -24,10 +25,32 @@ export function chartWidth(el, barCount, perBar, margins, padding = 0) {
   return Math.max(frameWidth, Math.ceil(margins.l + margins.r + barCount * perBar));
 }
 
+// Original French HTML `aria-label` per `[data-t-aria]` element, kept as fallback because `GLOSSARY` omits `fr`
+// on static HTML entries.
+const originalAria = new WeakMap();
+
+/**
+ * Synchronizes a `[data-t-aria]` element's `aria-label` with the active language, appending any `[data-absent]`
+ * empty/error message on `[role="img"]` charts so `childrenArePresentational` never hides it from screen readers.
+ * @param {Element} el target DOM element
+ * @param {string} [lang] active language code
+ */
+export function syncAriaLabel(el, lang = labels.lang) {
+  const key = el.dataset?.tAria;
+  if (!key) return;
+  if (!originalAria.has(el)) originalAria.set(el, el.getAttribute?.('aria-label'));
+  const base = GLOSSARY[key]?.[lang] ?? originalAria.get(el);
+  if (!base) return;
+  const absent = el.dataset?.absent;
+  const full = absent && el.getAttribute?.('role') === 'img' ? `${base} — ${absent}` : base;
+  el.setAttribute?.('aria-label', full);
+}
+
 export function markMissing(el, missing, isError = false) {
   if (!missing) {
     delete el.dataset.absent;
     delete el.dataset.erreur;
+    syncAriaLabel(el);
     return;
   }
   el.classList.remove('dash-skeleton');
@@ -38,6 +61,7 @@ export function markMissing(el, missing, isError = false) {
     delete el.dataset.erreur;
     el.dataset.absent = tr('etat.absent');
   }
+  syncAriaLabel(el);
 }
 
 /**
