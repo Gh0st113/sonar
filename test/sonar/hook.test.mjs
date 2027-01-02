@@ -55,7 +55,9 @@ test('hook.mjs: with quotaLog on, appends sessions-index.jsonl once per conversa
   });
 });
 
-const STRIPPED_HOOK_ENV = new Set(['CONSO_TOKENS_DIR', 'PLUGIN_DATA', 'SONAR_AGY_BIN', 'HOME', 'USERPROFILE', 'SONAR_DATA_DIR']);
+const STRIPPED_HOOK_ENV = new Set(['CONSO_TOKENS_DIR', 'PLUGIN_DATA', 'SONAR_AGY_BIN', 'HOME', 'USERPROFILE', 'SONAR_DATA_DIR',
+  // The Stop hook starts a background `cli.mjs update --sonar --auto`: none of these may lead it to real user data.
+  'CLAUDE_CONFIG_DIR', 'SONAR_AGY_QUOTA_LOG', 'CONSO_TOKENS_ANTIGRAVITY', 'CONSO_TOKENS_SONAR']);
 const cleanHookEnv = (dir, dataDir = dir) => ({
   ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !STRIPPED_HOOK_ENV.has(k.toUpperCase()))),
   HOME: dir,
@@ -63,7 +65,7 @@ const cleanHookEnv = (dir, dataDir = dir) => ({
   SONAR_DATA_DIR: dataDir,
 });
 
-test('status line: the hook records a real payload, fails open, and never creates the legacy root path', async () => {
+test('status line: the hook records a real payload, fails open, and starts the dashboard refresh on Stop', async () => {
   await withTempDir(async (dir) => {
     const installed = path.join(dir, '.gemini/config/plugins/sonar');
     for (const part of ['antigravity/bin', 'antigravity/lib', 'core']) fs.cpSync(path.join(REPO_ROOT, 'plugin', part), path.join(installed, part), { recursive: true });
@@ -91,7 +93,13 @@ test('status line: the hook records a real payload, fails open, and never create
       assert.equal(fs.existsSync(path.join(dataDir, 'usage-cache.json')), false);
       assert.equal(fs.existsSync(path.join(dataDir, 'sessions-index.jsonl')), false);
     }
-    assert.equal(fs.existsSync(path.join(dir, '.conso-tokens')), false);
+    // The Stop hook starts a background dashboard refresh even when the dashboard was never opened: the first run
+    // creates ~/.conso-tokens. The detached child is not awaited and waits out the flush delay first, so poll for
+    // the tracker it writes.
+    const tracker = path.join(dir, '.conso-tokens', 'data', 'sonar-refresh.json');
+    const deadline = Date.now() + 30_000;
+    while (!fs.existsSync(tracker) && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
+    assert.equal(fs.existsSync(tracker), true, 'the Stop hook refreshes the dashboard even before the first opening');
 
     const bad = run(installed, invalidData, 'not json');
     assert.equal(bad.status, 0);
@@ -115,5 +123,26 @@ test('hook.mjs: the end of a turn refreshes the dashboard, even with quotaLog of
     assert.equal(refreshed, 0);
     hook('Stop');
     assert.equal(refreshed, 1);
+  });
+});
+
+test('hook.mjs: dashboardAuto off disables the refresh, dashboardEveryMin is forwarded', async () => {
+  await withTempDir((dir) => {
+    const calls = [];
+    const hook = (hookEventName) => processHookPayload(
+      { conversationId: 'conv-4', cwd: '/tmp/repo', hookEventName },
+      { dataDir: dir, now: T0, measure: () => {}, refresh: (opts) => calls.push(opts) },
+    );
+    // Default: on, with the 3-minute interval.
+    hook('Stop');
+    assert.deepEqual(calls, [{ everyMs: 180_000 }]);
+    // dashboardAuto off: no refresh at all.
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ dashboardAuto: false }));
+    hook('Stop');
+    assert.equal(calls.length, 1);
+    // dashboardEveryMin sets the interval forwarded to cli.mjs.
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ dashboardEveryMin: 10 }));
+    hook('Stop');
+    assert.deepEqual(calls[1], { everyMs: 600_000 });
   });
 });

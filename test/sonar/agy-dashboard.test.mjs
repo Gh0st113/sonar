@@ -183,25 +183,27 @@ test('refreshInBackground: detached, no window, no browser; nothing on an old No
   const start = (...args) => { started.push(args); return child; };
   refreshInBackground({ start });
   assert.deepEqual(started, [[
-    process.execPath, [CLI_PATH, 'update', '--sonar', '--auto'], { detached: true, stdio: 'ignore', windowsHide: true },
+    process.execPath,
+    [CLI_PATH, 'update', '--sonar', '--auto', '--auto-gap', '180000', '--auto-delay', '10000'],
+    { detached: true, stdio: 'ignore', windowsHide: true },
   ]]);
   assert.equal(unrefs, 1);
+  // The configured interval is forwarded to cli.mjs.
+  refreshInBackground({ start, everyMs: 600_000 });
+  assert.deepEqual(started[1][1], [CLI_PATH, 'update', '--sonar', '--auto', '--auto-gap', '600000', '--auto-delay', '10000']);
   // Reported after the start: without a listener, it would stop the hook.
   child.emit('error', new Error('EPERM'));
   refreshInBackground({ start, nodeVersion: '20.19.0' });
-  assert.equal(started.length, 1);
+  assert.equal(started.length, 2);
   refreshInBackground({ start: () => { throw new Error('EPERM'); } });
 });
 
-test('refreshInBackground: no process while the dashboard was never opened', t => {
+test('refreshInBackground: starts even when the dashboard was never opened', t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sonar-agy-never-opened-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   setDashboardHome(t, { HOME: home, USERPROFILE: home });
   let started = 0;
   const start = () => { started++; return Object.assign(new EventEmitter(), { unref() {} }); };
-  refreshInBackground({ start });
-  assert.equal(started, 0);
-  fs.mkdirSync(path.join(home, '.conso-tokens'));
   refreshInBackground({ start });
   assert.equal(started, 1);
 });

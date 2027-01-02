@@ -1,11 +1,11 @@
 // Runs the bundled conso-tokens pipeline (plugin/dashboard/cli.mjs update) and opens dashboard.html in the browser.
 import { spawn } from 'node:child_process';
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { browserOpenCommands, parseDashboardPath } from '../../core/dashboard.mjs';
+import { browserOpenCommands, DASHBOARD_FLUSH_MS, parseDashboardPath } from '../../core/dashboard.mjs';
+import { DEFAULTS } from '../../core/config.mjs';
 import { execFileAsync } from './io.mjs';
 
 /** Absolute path to the bundled conso-tokens CLI entry point. */
@@ -65,17 +65,20 @@ async function runBundledUpdate(homeDir, env) {
 
 /**
  * Refreshes the dashboard data after an answer, detached and without opening the browser. `cli.mjs --auto` decides
- * whether there is anything to do (dashboard opened in the last 7 days, last run at least 3 minutes old).
+ * whether there is anything to do (last run at least `everyMs` old); it runs even before the first opening, so the
+ * data stays fresh while sonar is active. `--auto-delay` lets the last answer's logs flush before anything is read.
  * @param {Object} [options] options
  * @param {function} [options.start] process starter, injectable for tests
  * @param {string} [options.nodeVersion] version of the Node.js running sonar, which also runs the update (for tests)
+ * @param {number} [options.everyMs] minimum ms between two background runs (`dashboardEveryMin` setting)
  */
-export function refreshInBackground({ start = spawn, nodeVersion = process.versions.node } = {}) {
+export function refreshInBackground({
+  start = spawn, nodeVersion = process.versions.node, everyMs = DEFAULTS.dashboardEveryMs,
+} = {}) {
   if (!(Number.parseInt(nodeVersion, 10) >= MIN_NODE_MAJOR)) return;
   try {
-    // No data folder: the dashboard was never opened, no process to start.
-    if (!process.env.CONSO_TOKENS_DIR && !fs.existsSync(path.join(os.homedir(), '.conso-tokens'))) return;
-    const child = start(process.execPath, [CLI_PATH, 'update', '--sonar', '--auto'], {
+    const child = start(process.execPath, [CLI_PATH, 'update', '--sonar', '--auto',
+      '--auto-gap', String(everyMs), '--auto-delay', String(DASHBOARD_FLUSH_MS)], {
       detached: true, stdio: 'ignore', windowsHide: true,
     });
     // A failed start is reported by an event, which would stop the hook if nobody listened.

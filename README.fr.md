@@ -175,7 +175,7 @@ par dossier, par modèle et par session, et l'historique des quotas. Il demande 
 
 <sub>Données simulées, pas un usage réel.</sub>
 
-Il est 100 % local : il compte vos tokens et ne garde jamais le texte de vos échanges. La page reste à jour toute seule pendant 7 jours. Le
+Il est 100 % local : il compte vos tokens et ne garde jamais le texte de vos échanges. Ses données restent à jour toute seule en arrière-plan tant que sonar est actif (réglages `dashboardAuto`, `dashboardEveryMin`) ; le navigateur ne s'ouvre que sur demande. Le
 [guide du tableau de bord](docs/dashboard/README.fr.md) décrit tous les graphiques, les options et l'usage sans sonar.
 
 ## Questions fréquentes

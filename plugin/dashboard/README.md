@@ -23,8 +23,10 @@ You need [Node.js](https://nodejs.org) 22 or later.
 
 - **From Sonar** (Claude or Antigravity): type `/sonar dashboard` (or click **Dashboard** in the Sonar pane) — Sonar
   updates your archive, builds a self-contained `~/.conso-tokens/data/dashboard.html` and opens it in your browser,
-  with no `npm` command and no background server. For 7 days after that, Sonar redoes the file after your answers (at
-  most every 3 minutes) and the open page reloads when you come back to it, or within a minute or two if it stays visible.
+  with no `npm` command and no background server. While Sonar is active, it also redoes the file in the background
+  after your answers (at most every `dashboardEveryMin` minutes, 3 by default; the `dashboardAuto` setting turns it
+  off), even before the first opening — the browser only opens on demand — and the open page reloads when you come
+  back to it, or within a minute if it stays visible.
 - **Standalone**:
 
 ```bash

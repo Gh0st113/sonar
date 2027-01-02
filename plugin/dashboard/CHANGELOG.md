@@ -6,6 +6,21 @@ All notable changes to `conso-tokens` are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The sonar background refresh (`update --sonar --auto`) now runs whenever sonar is active, even before the dashboard
+  was ever opened: the first run creates `~/.conso-tokens` and `dashboard.html`. It never opens the browser — only
+  `/sonar dashboard` or the **Dashboard** button does. The 7-day window after an opening is gone; `openedAt` is still
+  recorded in `sonar-refresh.json`, which older bundled cli.mjs read.
+- A background run that finds nothing new rewrites nothing: aggregate keeps the previous `donnees.json` (and its
+  date), export writes only files whose content changed, and `update --sonar --auto` skips the export entirely when
+  neither aggregated file changed.
+- The background refresh waits `--auto-delay` (10 s, passed by both sonar launchers) after the throttle check and
+  before the lock, so the last answer's transcript lines are flushed to disk and included in that run.
+- New sonar settings `dashboardAuto` (on/off, default on) and `dashboardEveryMin` (minimum minutes between runs, 1 to
+  1440, default 3), forwarded to the cli as `--auto-gap`; the open page also checks for fresh data every 30 s instead
+  of every 60 s while visible but idle.
+
 ### Removed
 
 - `serve --demo` and the simulated data generator are no longer part of the package: the option is now rejected as

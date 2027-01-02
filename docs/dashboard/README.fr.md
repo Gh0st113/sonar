@@ -23,9 +23,10 @@ Il faut [Node.js](https://nodejs.org) 22 ou plus récent.
 
 - **Depuis Sonar** (Claude ou Antigravity) : tapez `/sonar tableau` (ou cliquez sur **Tableau de bord** dans le panneau
   Sonar) — Sonar met à jour l'archive, génère `~/.conso-tokens/data/dashboard.html` autonome et l'ouvre dans votre
-  navigateur, sans `npm` ni serveur en arrière-plan. Pendant les 7 jours qui suivent, Sonar refait le fichier après vos
-  réponses (au plus toutes les 3 minutes) et la page ouverte se recharge quand vous y revenez, ou dans la minute ou les
-  deux si elle reste visible.
+  navigateur, sans `npm` ni serveur en arrière-plan. Tant que Sonar est actif, il refait aussi le fichier en
+  arrière-plan après vos réponses (au plus toutes les `dashboardEveryMin` minutes, 3 par défaut ; le réglage
+  `dashboardAuto` le désactive), même avant la première ouverture — le navigateur ne s'ouvre que sur demande — et la
+  page ouverte se recharge quand vous y revenez, ou dans la minute si elle reste visible.
 - **En autonome** :
 
 ```bash

@@ -100,6 +100,39 @@ export function writeAtomic(filePath, content, rename = renameSync) {
   }
 }
 
+/**
+ * Writes `content` only when the file does not already hold exactly that string: a no-op run rewrites nothing.
+ * @param {string} filePath destination file path
+ * @param {string} content file contents to write
+ * @returns {boolean} true when the file was written, false when it already held `content`
+ */
+export function writeAtomicIfChanged(filePath, content) {
+  try {
+    if (readFileSync(filePath, 'utf8') === content) return false;
+  } catch { /* missing or unreadable: write */ }
+  writeAtomic(filePath, content);
+  return true;
+}
+
+/**
+ * Writes a JSON file only when its data changed, ignoring volatile keys such as the generation timestamp: a run that
+ * found nothing new leaves the previous file (and its date) untouched.
+ * @param {string} filePath destination file path
+ * @param {Object} data object to write (JSON.stringify with 1-space indent, no trailing newline, as the pipeline does)
+ * @param {string[]} [ignoreKeys] top-level keys excluded from the comparison
+ * @returns {boolean} true when the file was written, false when the data was already there
+ */
+export function writeJsonAtomicIfChanged(filePath, data, ignoreKeys = []) {
+  const strip = (obj) => Object.fromEntries(Object.entries(obj).filter(([k]) => !ignoreKeys.includes(k)));
+  try {
+    const previous = JSON.parse(readFileSync(filePath, 'utf8'));
+    if (previous && typeof previous === 'object'
+      && JSON.stringify(strip(previous)) === JSON.stringify(strip(data))) return false;
+  } catch { /* missing, unreadable or not an object: write */ }
+  writeAtomic(filePath, JSON.stringify(data, null, 1));
+  return true;
+}
+
 export function isProcessAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
