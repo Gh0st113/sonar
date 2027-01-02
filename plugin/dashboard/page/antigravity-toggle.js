@@ -46,7 +46,8 @@ export function syncAntigravityToggle() {
     const yes = b.dataset.lire === '1';
     b.setAttribute('aria-pressed', String(yes === reading.enabled));
     // aria-disabled rather than disabled: the button keeps keyboard focus, and the reason below stays associated
-    const blocked = running || reading.locked || text === 'confirmer' || (text === 'seul' && !yes);
+    const blocked = running || reading.locked || reading.enabled === null || text === 'confirmer'
+      || (text === 'seul' && !yes);
     b.setAttribute('aria-disabled', String(blocked));
   });
   block.querySelector('[data-lecture-arreter]').setAttribute('aria-disabled', String(running));

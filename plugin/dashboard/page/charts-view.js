@@ -10,7 +10,7 @@ import {
   drawTrendsLegend, drawTrendsSubtitle, drawTrends, drawTrendsTitle,
 } from './charts-trends.js';
 import { onLocalServer } from './update.js';
-import { syncCsvButton, syncSessionsTools, syncSearch } from './tables.js';
+import { syncCsvButton, syncSessionsTools } from './tables.js';
 import { modelElement } from './models.js';
 import {
   HOURS_PER_SLOT, computeAge, computeKeyFigures, computeContext, computeFolders, computePlan,
@@ -114,19 +114,22 @@ function drawKeyFigures(node, ctx) {
   // Without a value, no phrase: "unknown per million" or "partial total" of an unknown total would say nothing
   const perMillion = s.perMillion === null ? '' : p.perMillion(ctx.usd(s.perMillion));
   const partial = s.partial && s.cost !== null ? tr('vue.partiel') : '';
+  const tokensCostSub = perMillion ? perMillion + partial : partial.replace(/^\s*;\s*/, '');
   let subReply = s.perReply === null ? '' : tr('vue.sansSession');
   if (s.model && s.perReplyAll !== null) subReply = p.allModels(average(s.perReplyAll, ctx));
   else if (s.calls && s.sessions && s.perSession !== null) subReply = p.perSession(valueText(s.perSession, ctx));
-  const subSessions = p.subagents(s.sessionsWithSubagents, ctx.int(s.sessionsWithSubagents));
+  const subSessions = s.sessionsWithSubagents === null
+    ? '' : p.subagents(s.sessionsWithSubagents, ctx.int(s.sessionsWithSubagents));
   const blocks = [
     inTokens
       ? [tr('vue.jetonsConsommes'), tokensText(s.tokens, ctx), tr('vue.jetonsConsommes.sous')]
       : [tr('vue.equivalent'), costText(s.cost, ctx), tr('vue.equivalent.sous') + partial],
-    [tr('tip.reponses'), ctx.int(s.calls), s.model ? ctx.modelName(s.model) : tr('vue.sousAgentsCompris')],
+    [tr('tip.reponses'), ifKnown(s.calls, ctx.int, '—'),
+      s.model ? ctx.modelName(s.model) : tr('vue.sousAgentsCompris')],
     // With a model selected, its other sessions (where it is not the main model) are not counted: the title says so
     [s.model ? tr('vue.sessionsPrincipal') : tr('vue.sessions'), s.sessionsLoaded ? ctx.int(s.sessions) : '—',
       s.sessionsLoaded ? subSessions : ''],
-    inTokens ? [tr('vue.equivalent'), costText(s.cost, ctx), perMillion + partial]
+    inTokens ? [tr('vue.equivalent'), costText(s.cost, ctx), tokensCostSub]
       : [tr('tip.jetons'), tokensText(s.tokens, ctx), perMillion],
     [inTokens ? tr('vue.jetonsParReponse') : tr('vue.parReponse'),
       s.calls ? average(s.perReply, ctx) : '—', subReply],
@@ -198,7 +201,7 @@ function drawModels(node, ctx) {
 }
 
 function drawShowAll(node, ctx) {
-  node.hidden = !ctx.sessionsFilter.model && !ctx.sessionsFilter.project;
+  node.hidden = !filterModel(ctx);
 }
 
 /**
@@ -219,6 +222,7 @@ function drawReminder(node, ctx) {
  */
 function drawOpusShare(node, ctx) {
   const share = familyShare(ctx, 'Opus');
+  node.hidden = share === null;
   node.textContent = share === null ? '' : viewPhrases(ctx).familyShare('Opus', ctx.pctFine(share), ctx.inTokens());
 }
 
@@ -324,7 +328,9 @@ function drawPlan(node, ctx) {
   if (!f) { drawNoPlan(node, ctx); return; }
   const { inProgress } = f, pace = computePace(ctx, f);
   const weekStart = ctx.longDay(ctx.parisDay(ctx.resetOf(f.week)));
-  const withUnit = v => (ctx.inTokens() ? outputText(v, ctx) : ctx.usd(v));
+  const withUnit = v => (
+    ctx.inTokens() ? ifKnown(v, x => outputText(x, ctx), tr('valeur.nonFournie')) : costText(v, ctx)
+  );
   const text = p.plan({
     used: withUnit(f.used), cap: f.cap === null ? null : ctx.fmt(f.cap),
     credits: f.credits > 0 && withUnit(f.credits),
@@ -810,7 +816,8 @@ function sessionRow(r, ctx, max) {
   };
   const wide = text => el('td', 'cc-num cc-vue-large', text);
   const readCost = r.cout === 0 && r.jetons > 0 ? 0.001 : r.cout; // rounded to 0 by the export: "< $0.01"
-  return el('tr', '', el('td', '', who), wide(ctx.int(r.appels)), wide(tokensText(r.ctxMax, ctx)),
+  const calls = ifKnown(r.appels, ctx.int, tr('valeur.nonFournie'));
+  return el('tr', '', el('td', '', who), wide(calls), wide(tokensText(r.ctxMax, ctx)),
     wide(subagentsText(r, ctx)), metric('jetons', tokensText(r.jetons, ctx)), metric('cout', costText(readCost, ctx)));
 }
 
@@ -822,8 +829,15 @@ function drawSessions(tbody, ctx) {
   // Before any early return: the hovered row just vanished without warning
   tooltip?.hide();
   syncCsvButton('sessions', Boolean(res?.filteredTotal));
-  if (!res) { syncSearch(ctx.sessionsFilter); return; }
-  syncSessionsTools(res, ctx.sessionsFilter, ctx, ctx.folderName, ctx.modelName);
+  const filter = ctx.sessionsFilter ?? {};
+  const emptyTools = {
+    displayed: [], matching: [], filteredTotal: 0, periodTotal: 0,
+    projects: filter.project ? [filter.project] : [],
+    models: filter.model ? [filter.model] : [],
+    filterActive: Boolean(filter.text?.trim() || filter.project || filter.model),
+  };
+  syncSessionsTools(res ?? emptyTools, filter, ctx, ctx.folderName, ctx.modelName);
+  if (!res) return;
   if (!res.displayed.length) {
     const empty = el('td', 'cc-muted cc-sessions-vide', tr('sessions.aucune'));
     empty.setAttribute('colspan', '6');
@@ -866,7 +880,7 @@ function missingFacts(write, reasoning, ctx) {
 function antigravityFacts(ctx) {
   const q = computeQuality(ctx), p = viewPhrases(ctx);
   const count = v => ifKnown(v, ctx.int, '—');
-  const names = models => (models.length ? ` (${models.map(ctx.modelName).join(', ')})` : '');
+  const names = models => (models.length ? ` (${models.map(m => ctx.modelName(m)).join(', ')})` : '');
   const types = Object.fromEntries(computeTypes(ctx, '').map(t => [t.code, t.tokens]));
   const compactionTokens = q.compactions ? p.compactionTokens(tokensText(q.compactionTokens, ctx)) : '';
   return [
@@ -882,7 +896,7 @@ function antigravityFacts(ctx) {
 function claudeFacts(ctx) {
   const q = computeClaudeQuality(ctx);
   const count = v => ifKnown(v, ctx.int, '—');
-  const names = q.unpricedModels.length ? ` (${q.unpricedModels.join(', ')})` : '';
+  const names = q.unpricedModels.length ? ` (${q.unpricedModels.map(m => ctx.modelName(m)).join(', ')})` : '';
   return [
     [tr('vue.q.sansTarif') + names, count(q.unpriced), q.unpriced > 0],
     [tr('vue.q.sansJournaux'), count(q.missingLogDays), q.missingLogDays > 0],

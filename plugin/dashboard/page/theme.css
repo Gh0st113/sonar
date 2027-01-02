@@ -856,6 +856,9 @@ html, body {
 }
 
 .cc-ctrl { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); }
+#modeles .cc-titre { min-height: 28px; }
+#modeles [data-draw="vuePartOpus"] { margin-left: auto; }
+#modeles [data-vue-tout] { padding: 3px 10px; font-size: 0.78rem; }
 
 /* Collapsible explanatory notes */
 .cc-aide {
@@ -950,7 +953,7 @@ html, body {
 .cc-chart { position: relative; min-height: 240px; }
 .cc-chart.cc-short { min-height: 180px; }
 /* data-absent (translated by app.js) instead of a text node: the next render starts from an empty element */
-[data-absent] { display: flex; align-items: center; justify-content: center; }
+[data-absent], .cc [data-absent] { display: flex; align-items: center; justify-content: center; }
 [data-absent]::before { content: attr(data-absent); color: var(--color-fg-muted); font-size: 0.9em; }
 [data-absent][data-erreur="1"]::before { color: var(--cds-chart-status-critical); }
 
@@ -1204,6 +1207,8 @@ html, body {
   border-radius: var(--cds-radius);
   overflow: hidden;
 }
+.cc-vue-cles[data-absent] { min-height: 96px; padding: var(--cds-pad-lg); background: var(--color-panel); }
+.cc-vue-elements[data-absent] { min-height: 60px; }
 .cc-vue-cle { display: grid; gap: 4px; align-content: center; padding: 16px 18px; background: var(--color-panel); }
 .cc-vue-cle span { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); line-height: 1.4; }
 .cc-vue-cle .cc-vue-chiffre { font-size: 1.6rem; line-height: 1.15; }
@@ -1499,7 +1504,7 @@ html, body {
 /* Negative margin: keyboard focus outline on the button is not clipped by scrolling */
 .cc-vue-dossiers {
   display: grid;
-  gap: 11px;
+  gap: 6px;
   align-content: start;
   min-height: 60px;
   max-height: 22rem;
@@ -1511,14 +1516,21 @@ html, body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 3px 12px;
-  padding: 0;
-  border: 0;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--cds-radius-sm);
   background: none;
   color: inherit;
   font: inherit;
   font-size: 0.875rem;
   text-align: left;
   cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, opacity 140ms ease;
+}
+.cc-vue-dossiers button:hover { background: var(--cc-surface-subtle); }
+.cc-vue-dossiers button[aria-pressed="true"] {
+  border-color: var(--cc-accent);
+  background: var(--cc-accent-soft);
 }
 .cc-vue-dossiers button > span { overflow-wrap: anywhere; }
 .cc-vue-dossiers b { font-weight: 600; }

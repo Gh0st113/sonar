@@ -99,9 +99,14 @@ test('states: off, on, locked; without meta tag (demo, static hosting), nothing 
   click(no);
   assert.deepEqual([sent, read(page)[2]], [[], ['verrou']]);
   assert.equal(bind(null).block.hidden, true);
-  // Unreadable config.local.json: neither Yes nor No, plus the reason; toggle does not silently vanish
-  const unknown = bind('unknown locked');
-  assert.deepEqual([unknown.block.hidden, read(unknown.page)], [false, UNREADABLE]);
+  // Unreadable config.local.json: server emits "unknown" (locked: false); both buttons stay aria-disabled
+  for (const tag of ['unknown', 'unknown locked']) {
+    const unknown = bind(tag);
+    assert.deepEqual([unknown.block.hidden, read(unknown.page)], [false, UNREADABLE], tag);
+    click(unknown.no);
+    click(unknown.yes);
+    assert.deepEqual([unknown.sent, read(unknown.page), document.activeElement], [[], UNREADABLE, null], tag);
+  }
 });
 
 test('turn on: one click, and the displayed state is whatever the server returns', async () => {

@@ -89,7 +89,7 @@ function drawCapChart(el, ctx, { rows, height, yTicks, withPlans, tooltipContent
   const paddingX = 0.3;
   const width = chartWidth(el, rows.length, 44, margins, paddingX);
   const x = d3.scaleBand(rows.map(r => r.bandKey), [margins.l, width - margins.r]).padding(paddingX);
-  const yMax = d3.max(measures, r => Math.max(r.used, r.plafond ?? 0)) * 1.15 || 1;
+  const yMax = d3.max(measures, r => Math.max(r.used ?? 0, r.plafond ?? 0)) * 1.15 || 1;
   const y = d3.scaleLinear([0, yMax], [height - margins.b, margins.t]).nice();
   const scroll = createScroll(el, width, margins, height);
   const svg = d3.select(scroll.frame).append('svg')
@@ -126,8 +126,8 @@ function drawCapChart(el, ctx, { rows, height, yTicks, withPlans, tooltipContent
   svg.append('g').selectAll('rect').data(measures).join('rect')
     .attr('x', r => left(r) + (r.count ? 1 : 0))
     .attr('width', r => (r.count ? Math.max(1, measureWidth(r) - 2) : measureWidth(r)))
-    .attr('y', r => y(r.used))
-    .attr('height', r => Math.max(0, y(0) - y(r.used)))
+    .attr('y', r => y(r.used ?? 0))
+    .attr('height', r => Math.max(0, y(0) - y(r.used ?? 0)))
     .attr('rx', 3)
     .attr('fill', 'var(--cc-serie-0)')
     .attr('fill-opacity', 0.38);
@@ -209,7 +209,7 @@ function drawCapChart(el, ctx, { rows, height, yTicks, withPlans, tooltipContent
         header,
         lines,
         scroll.x(centerX(r)),
-        scroll.y(y(Math.max(...countersOf(r).map(m => Math.max(m.used, m.plafond ?? 0))))),
+        scroll.y(y(Math.max(...countersOf(r).map(m => Math.max(m.used ?? 0, m.plafond ?? 0))))),
       );
     })
     .on('pointerleave', () => tooltip.hide());
@@ -228,6 +228,14 @@ function capValue(r, ctx) {
 }
 
 /**
+ * Formats an optional numeric metric, returning `'—'` when unknown.
+ * @param {number | null | undefined} v numeric value
+ * @param {(v: number) => string} format formatter callback
+ * @returns {string} formatted value or `'—'`
+ */
+const fmtOrDash = (v, format) => (v == null ? '—' : format(v));
+
+/**
  * Normalizes a counter row into the active display unit, recursively expanding parts of a reset-split week with
  * their slot inside its band.
  * @param {object} r raw weekly or part row
@@ -243,8 +251,8 @@ function measure(r, bandKey, ctx, extra = () => ({})) {
     parties: r.parties?.map((p, rank) => ({ ...measure(p, bandKey, ctx, extra), rank, count: r.parties.length })),
     bandKey,
     day: r.semaine,
-    usd: Number(r.consomme),
-    used: inTokens ? numberOrNull(r.consommeSortie) ?? 0 : Number(r.consomme),
+    usd: numberOrNull(r.consomme),
+    used: numberOrNull(inTokens ? r.consommeSortie : r.consomme),
     plafond: numberOrNull(inTokens ? r.sortie : r.plafond),
     bound: numberOrNull(inTokens ? r.borneBasseSortie : r.borneBasse),
     ...extra(r),
@@ -259,7 +267,7 @@ function measure(r, bandKey, ctx, extra = () => ({})) {
  * @returns {Array<[null, string, string]>} tooltip row tuples
  */
 const partLines = (parts, ctx, multi) => parts.flatMap((p, i) => {
-  const amounts = `${ctx.fmt(p.used)} / ${capValue(p, ctx) ?? '—'}`, off = offPcText(p, ctx);
+  const amounts = `${fmtOrDash(p.used, ctx.fmt)} / ${capValue(p, ctx) ?? '—'}`, off = offPcText(p, ctx);
   const text = [labels.weeklyBadge(p).text, amounts, labels.promo(p)].filter(Boolean).join(' · ');
   return [[null, partName(parts, i, ctx, multi), text], ...(off ? [[null, tr('tip.horsPC'), off]] : [])];
 });
@@ -313,10 +321,10 @@ export function drawCap(el, ctx) {
         lines.push([null, tr('detail.indicatif'), `${r.indicatifDe} → ${r.indicatifA}`]);
       }
       if (r.forfait) lines.push([null, tr('tip.forfait'), r.forfait]);
-      lines.push([null, inTokens ? tr('tip.consomme.sortie') : tr('tip.consomme'), ctx.fmt(r.used)]);
+      lines.push([null, inTokens ? tr('tip.consomme.sortie') : tr('tip.consomme'), fmtOrDash(r.used, ctx.fmt)]);
       // "incl.": directly under the spend in the same unit
       if (r.credits > 0) lines.push([null, tr('tip.credits'), ctx.fmt(r.credits)]);
-      if (inTokens) lines.push([null, tr('tip.consomme.usd'), ctx.usd(r.usd)]);
+      if (inTokens) lines.push([null, tr('tip.consomme.usd'), fmtOrDash(r.usd, ctx.usd)]);
       if (cut) return { header: weekHeader(r, multi), lines };
       const off = offPcText(r, ctx);
       if (off) lines.push([null, tr('tip.horsPC'), off]);
@@ -364,8 +372,8 @@ export function drawFableCap(el, ctx) {
       const cut = r.parties?.length > 0;
       const lines = cut ? partLines(r.parties, ctx, multi)
         : [[null, tr('tip.100.fable'), labels.fableStatus(r, formatDate(ctx, multi))]];
-      lines.push([null, inTokens ? tr('tip.consomme.sortie') : tr('tip.consomme'), ctx.fmt(r.used)]);
-      if (inTokens) lines.push([null, tr('tip.consomme.usd'), ctx.usd(r.usd)]);
+      lines.push([null, inTokens ? tr('tip.consomme.sortie') : tr('tip.consomme'), fmtOrDash(r.used, ctx.fmt)]);
+      if (inTokens) lines.push([null, tr('tip.consomme.usd'), fmtOrDash(r.usd, ctx.usd)]);
       const capLabel = tr('tip.plafond') + (inTokens ? tr('tip.sortie') : '');
       const capVal = cut ? null : capValue(r, ctx);
       if (capVal != null) lines.push([null, capLabel, capVal]);

@@ -520,17 +520,17 @@ test('folders: "no price" and "partial cost" beside the name, in dollars only', 
     });
   };
   assert.deepEqual(await draw(), [
-    'connu | 9 $', 'suppose | 8 $', 'partiel-tarif | coût partiel | 7 $', 'incomplet | coût partiel | 6 $',
-    'petit | coût partiel | < 0,01 $', 'inconnu | sans tarif | inconnu', 'tout-incomplet | inconnu',
-    'zero-puis-incomplet | inconnu',
+    'connu | 9 $', 'suppose | prix supposé | 8 $', 'partiel-tarif | coût partiel | 7 $',
+    'incomplet | coût partiel | 6 $', 'petit | coût partiel | < 0,01 $', 'inconnu | sans tarif | inconnu',
+    'tout-incomplet | inconnu', 'zero-puis-incomplet | inconnu',
   ]);
   // Bars scaled to the costliest folder ($9); empty for unknown cost, hairline for tiny cost
   assert.deepEqual([widths[0], ...widths.slice(4)], ['100%', '0.4%', '0%', '0%', '0%']);
   close(parseFloat(widths[3]), 600 / 9);
   const english = await draw({ lang: 'en' });
-  assert.deepEqual([english[2], english[4], english[5], english[6]], [
-    'partiel-tarif | partial cost | $7', 'petit | partial cost | < $0.01', 'inconnu | no price | unknown',
-    'tout-incomplet | unknown',
+  assert.deepEqual([english[1], english[2], english[4], english[5], english[6]], [
+    'suppose | assumed price | $8', 'partiel-tarif | partial cost | $7', 'petit | partial cost | < $0.01',
+    'inconnu | no price | unknown', 'tout-incomplet | unknown',
   ]);
   assert.ok((await draw({ unit: 'jetons' })).every(text => /^[a-z-]+ \| \d+$/.test(text)));
   const anonymous = await draw({ anonymous: true });
@@ -1473,4 +1473,93 @@ test('page: shared blocks for both sources, Claude-specific at bottom; source th
   }
   const css = readFileSync(new URL('../../plugin/dashboard/page/theme.css', import.meta.url), 'utf8');
   assert.match(css, /\.cc:not\(\.cc-source-antigravity\) \[data-pour="antigravity"\],\s*\.cc\.cc-source-antigravity/);
+  // Grid containers do not override [data-absent] flex centering; single-folder active state & #modeles header rules
+  assert.match(css, /\[data-absent\],\s*\.cc \[data-absent\]\s*\{\s*display:\s*flex;/);
+  assert.match(css, /\.cc-vue-cles\[data-absent\]\s*\{[^}]*background:\s*var\(--color-panel\)/);
+  assert.match(css, /\.cc-vue-dossiers button\[aria-pressed="true"\]/);
+  assert.match(css, /#modeles \.cc-titre\s*\{\s*min-height:\s*28px;\s*\}/);
+  assert.match(css, /#modeles \[data-draw="vuePartOpus"\]\s*\{\s*margin-left:\s*auto;\s*\}/);
+});
+
+test('sessions numeric sort (#139): null stays at bottom in both directions, distinct from 0', async () => {
+  const sessions = ok([
+    session({ session: 'zero', appels: 0, cout: 0, jetons: 0, sousAgents: 0, ctxMax: 0 }),
+    session({ session: 'small', appels: 2, cout: 0.5, jetons: 100, sousAgents: 20, ctxMax: 50 }),
+    session({ session: 'unknown', appels: null, cout: null, jetons: null, sousAgents: null, ctxMax: null, ...UNPRICED,
+      appels: null }),
+  ]);
+  await withView(() => {
+    for (const field of ['cout', 'totalJetons', 'jetons', 'partSousAgents', 'ctxMax', 'appels']) {
+      state.sort = { field, dir: 1 };
+      assert.deepEqual(readSessions(ctx).displayed.map(r => r.session), ['zero', 'small', 'unknown'], `${field} asc`);
+      assert.equal(buildSessionsCsv(ctx).content.split('\r\n').at(-1).startsWith('unknown,'), true, `${field} csv asc`);
+      state.sort = { field, dir: -1 };
+      assert.deepEqual(readSessions(ctx).displayed.map(r => r.session), ['small', 'zero', 'unknown'], `${field} desc`);
+      assert.equal(
+        buildSessionsCsv(ctx).content.split('\r\n').at(-1).startsWith('unknown,'), true, `${field} csv desc`,
+      );
+    }
+  }, { raw: { ...both(), sessions_antigravity: sessions } });
+});
+
+test('sessions error path & #modeles header (#139): clears stale toolbar without leaking folder names', async () => {
+  const broken = { ...both(), sessions_antigravity: { status: 'error', data: [] } };
+  await withPage(broken, {}, () => {
+    const projSel = new Node('select'), modSel = new Node('select'), countEl = new Node('span');
+    const resetBtn = new Node('button'), searchInput = new Node('input');
+    const body = new Node('tbody'), showAll = new Node('button'), opusShare = new Node('span');
+    const foldersBox = new Node('div');
+    body.closest = () => null;
+    const prevQsa = globalThis.document.querySelectorAll;
+    globalThis.document.querySelectorAll = sel => ({
+      '[data-sessions-projet]': [projSel], '[data-sessions-modele]': [modSel],
+      '[data-sessions-compte]': [countEl], '[data-sessions-reset]': [resetBtn],
+      '[data-sessions-recherche]': [searchInput],
+    }[sel] ?? prevQsa(sel));
+    try {
+      // Populate toolbar from valid Claude sessions first
+      state.tables.sessions = ok([session({ session: 'c1', projet: 'claude-seul', modele: 'Opus 5.5' })]);
+      VIEW_DRAWS.vueSessions(body, ctx);
+      assert.equal(projSel.children.length, 2);
+      assert.equal(countEl.textContent, '1 session');
+
+      // Single folder in #dossiers sets aria-pressed="true" when selected; folder filter does not show #modeles button
+      state.tables.projets = ok([{ jour: '2026-12-01', projet: 'claude-seul', cout: 30, jetons: 500 }]);
+      state.sessionsFilter = { text: '', project: 'claude-seul', model: '' };
+      VIEW_DRAWS.vueDossiers(foldersBox, ctx);
+      assert.equal(foldersBox.children.length, 1);
+      assert.equal(foldersBox.children[0].getAttribute('aria-pressed'), 'true');
+      VIEW_DRAWS.vueTout(showAll, ctx);
+      assert.equal(showAll.hidden, true);
+      state.sessionsFilter = { text: '', project: 'claude-seul', model: 'Opus 5.5' };
+      VIEW_DRAWS.vueTout(showAll, ctx);
+      assert.equal(showAll.hidden, false);
+
+      // Empty Opus share hides its node so #modeles .cc-titre has no phantom flex item
+      VIEW_DRAWS.vuePartOpus(opusShare, ctx);
+      assert.equal(opusShare.hidden, false);
+
+      // Switch to Antigravity whose sessions table errored: stale Claude folders, models and count are cleared
+      selectSource('antigravity');
+      VIEW_DRAWS.vueSessions(body, ctx);
+      assert.equal(projSel.children.length, 1);
+      assert.equal(modSel.children.length, 1);
+      assert.equal(countEl.textContent, '');
+      assert.equal(resetBtn.hidden, true);
+
+      // Active folder filter while sessions is errored + anonymous mode: real name never stays in <select>
+      state.sessionsFilter = { text: 'anti-secret', project: 'anti-secret', model: '' };
+      selectAnonymous(true);
+      VIEW_DRAWS.vueSessions(body, ctx);
+      assert.equal(searchInput.value, '');
+      assert.doesNotMatch(projSel.children.map(o => `${o.value}:${o.textContent}`).join(','), /anti-secret/);
+      assert.equal(resetBtn.hidden, false);
+
+      state.tables.modeles = ok([row({ jour: '2026-12-10', modele: 'gemini-4-carbon', cout: 1 })]);
+      VIEW_DRAWS.vuePartOpus(opusShare, ctx);
+      assert.equal(opusShare.hidden, true);
+    } finally {
+      globalThis.document.querySelectorAll = prevQsa;
+    }
+  });
 });

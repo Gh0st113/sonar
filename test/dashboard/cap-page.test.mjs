@@ -549,3 +549,18 @@ for (const [name, draw] of [['slopes', drawSlopes], ['5h windows', drawCap5h]]) 
     assert.equal(frame.scrollLeft, 0);
   });
 }
+
+test('cap chart and table (#139): missing consommeSortie in tokens view shows "—" instead of 0 or NaN', () => {
+  state.unit = 'jetons';
+  const legacyRow = row('2026-11-29', { consomme: 120, consommeSortie: undefined, plafond: 200, sortie: 2_000_000 });
+  const ctx = makeCtx({ plafondsHebdo: ok([legacyRow]), forfaits: ok([]), promotions: ok([]) });
+  const chart = new Node('div'), body = new Node('tbody');
+  drawCap(chart, ctx);
+  drawCapTable(body, ctx);
+  const zones = chart.all().filter(n => n.listeners.pointermove);
+  zones[0].listeners.pointermove.call(zones[0], {});
+  const tip = chart.querySelector('.cc-tip').textContent.replace(/\s/g, ' ');
+  assert.match(tip, /Consommé \(sortie\) : —/);
+  assert.doesNotMatch(tip, /NaN/);
+  assert.equal(texts(body.children[0])[3], '—');
+});

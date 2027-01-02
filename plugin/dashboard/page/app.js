@@ -18,7 +18,9 @@ import { missingDetail, claudeView } from './claude.js';
 import { registerKnownModels } from './models.js';
 import { bindSettings, syncTools } from './page-settings.js';
 import { lockAntigravityToggle, bindAntigravityToggle, syncAntigravityToggle } from './antigravity-toggle.js';
-import { buildHoursCsv, buildDaysCsv, buildSessionsCsv } from './view-calc.js';
+import {
+  buildHoursCsv, buildDaysCsv, buildSessionsCsv, lacksWeekDetail, trendsGrain,
+} from './view-calc.js';
 import { VIEW_DRAWS } from './charts-view.js';
 import {
   drawRebuilds,
@@ -416,12 +418,19 @@ function selectPeriod(period, { save = true } = {}) {
   if (state.loaded) drawList(PERIOD_DRAWS);
 }
 
+function syncGrainControls() {
+  const noWeek = state.loaded && lacksWeekDetail(ctx);
+  const active = state.loaded ? trendsGrain(ctx) : state.grain;
+  document.querySelectorAll('[data-grain]').forEach(b => {
+    b.hidden = b.dataset.grain === 'semaines' && noWeek;
+    b.setAttribute('aria-pressed', String(b.dataset.grain === active));
+  });
+}
+
 function selectGrain(grain, { save = true } = {}) {
   state.grain = grain;
   if (save) writeStorage('cc-grain', grain);
-  document.querySelectorAll('[data-grain]').forEach(b => {
-    b.setAttribute('aria-pressed', String(b.dataset.grain === grain));
-  });
+  syncGrainControls();
   if (state.loaded) drawList(TRENDS_DRAWS);
 }
 
@@ -687,6 +696,7 @@ function showData() {
   buildYearSelect();
   syncPeriodControls();
   state.loaded = true;
+  syncGrainControls();
   redrawAll();
 }
 

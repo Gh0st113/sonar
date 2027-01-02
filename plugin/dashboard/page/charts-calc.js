@@ -8,11 +8,12 @@ export const DAY_MS = 86_400_000;
 export const WEEK_MS = 7 * DAY_MS;
 
 /**
- * Converts a value to a number while keeping `null`/`undefined` as `null` (`Number(null)` would draw a cap at 0).
+ * Converts a value to a number while keeping empty values (`null`, `undefined`, `""`, `"null"`) as `null`
+ * (`Number(null)` or `Number("")` would draw a cap or sort a session at 0).
  * @param {unknown} v raw numeric value
  * @returns {number | null} numeric value or null
  */
-export const numberOrNull = v => (v == null ? null : Number(v));
+export const numberOrNull = v => (labels.empty(v) ? null : Number(v));
 
 /**
  * Adds a value to a running sum where `null` means "unknown": stays `null` until at least one value is known,
@@ -387,23 +388,35 @@ export function filterSessions(rows, {
     return true;
   });
 
-  // Top 30 largest in the displayed unit; ties break on the other unit.
+  // Top 30 largest in the displayed unit; ties break on the other unit, and unknown values rank below known ones.
   const [first, second] = keep === 'jetons' ? ['jetons', 'cout'] : ['cout', 'jetons'];
-  const diff = (a, b, field) => (Number(b[field]) || 0) - (Number(a[field]) || 0);
+  const diff = (a, b, f) => {
+    const va = numberOrNull(a[f]), vb = numberOrNull(b[f]);
+    if (va === vb) return 0;
+    if (va === null) return 1;
+    if (vb === null) return -1;
+    return vb - va;
+  };
   const bySize = matching.slice().sort((a, b) => diff(a, b, first) || diff(a, b, second));
 
   const field = sort?.field ?? 'cout';
   const dir = sort?.dir ?? -1;
   const isNumber = NUMERIC_FIELDS.includes(field);
   const compare = (a, b) => {
-    if (isNumber) return Number(a[field] ?? 0) - Number(b[field] ?? 0);
-    if (field === 'projet') {
-      return folderName(a.projet).localeCompare(folderName(b.projet), locale, { numeric: true });
+    if (isNumber) {
+      const va = numberOrNull(a[field]), vb = numberOrNull(b[field]);
+      if (va === vb) return 0;
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      return (va - vb) * dir;
     }
-    return String(a[field] ?? '').localeCompare(String(b[field] ?? ''), locale);
+    if (field === 'projet') {
+      return folderName(a.projet).localeCompare(folderName(b.projet), locale, { numeric: true }) * dir;
+    }
+    return String(a[field] ?? '').localeCompare(String(b[field] ?? ''), locale) * dir;
   };
-  const allSorted = bySize.slice().sort((a, b) => compare(a, b) * dir);
-  const displayed = bySize.slice(0, 30).sort((a, b) => compare(a, b) * dir);
+  const allSorted = bySize.slice().sort(compare);
+  const displayed = bySize.slice(0, 30).sort(compare);
 
   return {
     displayed,

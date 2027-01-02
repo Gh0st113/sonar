@@ -41,7 +41,8 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Need**: See which models cost the most and inspect the page for one model.
 - **Rule**: One card per model with symbol, colour, share, value, sparkline (`min(days, 30)` buckets), replies, other
   unit, output and per-reply avg. Click filters overview, tiles, trends, hours, token types, context and sessions;
-  second click clears. Unknown model uses `?`; absent selected model keeps its card.
+  second click or "Show everything" (shown only on a model filter) clears. Unknown model uses `?`; absent selected
+  model keeps its card.
 - **Left out on purpose**: Does not filter folders, data quality, plan gauge, caps or cache rebuilds.
 - **How to check**: `test/dashboard/antigravity-page.test.mjs` (filter scope, kept absent card, shares);
   `test/dashboard/colors.test.mjs` (contrast and colour-blind distinction across views).
@@ -49,9 +50,11 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 
 ### Trends (`tendances`)
 - **Need**: Track usage over time in days, weeks or months, stacked by exact model.
-- **Rule**: Empty columns stay visible. Weeks follow plan cycle (Claude) or Mon–Sun (Antigravity). Current period gets
+- **Rule**: Empty columns stay visible. Weeks follow plan cycle (Claude) or Mon–Sun (Antigravity); pre-0.10 Claude
+  exports without `details.json` hide `Weeks` and fall back to `Days`. Current period gets
   a dashed outline and "in progress". Claude draws cycle lines and declared resets (`weekly` thin, `fable` dashed,
-  `all` thick) on days, `↺` (`×N`) under cut weeks, and tooltip notes; future resets stay hidden.
+  `all` thick) on days, `↺` (`×N`) under cut weeks, and tooltip notes; future resets stay hidden. Daily CSV enables
+  only when daily rows exist inside the selected period.
 - **How to check**: `test/dashboard/resets-page.test.mjs` (reset lines, `↺` marks, future reset hidden, current day);
   `test/dashboard/antigravity-page.test.mjs` (empty weeks/months, stable model order).
 - **Code**: `plugin/dashboard/page/charts-trends.js`, `plugin/dashboard/page/view-calc.js`.
@@ -85,9 +88,10 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 
 ### Work folders (`dossiers`)
 - **Need**: Find top work folders and click to filter sessions by folder.
-- **Rule**: Sums `projets` over the period (all models/subagents). Clicking toggles the Sessions folder filter and
-  scrolls there. In dollars, Claude turns `$0` into unknown if any reply is unpriced and marks partial rows.
-  Claude Desktop scratch folders group under `Claude Desktop (scratch)` unless renamed first.
+- **Rule**: Sums `projets` over the period (all models/subagents). Clicking toggles the Sessions folder filter
+  (highlighted even with a single folder) and scrolls there. In dollars, Claude turns `$0` into unknown if any reply is
+  unpriced, lifts priced non-zero sub-half-cent folders to `< $0.01`, and marks partial rows; Antigravity notes
+  assumed-price folders. Claude Desktop scratch folders group under `Claude Desktop (scratch)` unless renamed first.
 - **Left out on purpose**: Ignores the model filter (`projets` has no model column).
 - **How to check**: `test/dashboard/lib/settings.test.mjs` (scratch grouping and overrides);
   `test/dashboard/claude-page.test.mjs` (unpriced folder becomes unknown or partial).
@@ -96,8 +100,9 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 ### Sessions (`sessions`)
 - **Need**: Find the costliest or largest conversations (with subagents) active in the period.
 - **Rule**: Keeps sessions whose first-to-last active day overlaps the period; filters text, folder and model before
-  taking the top 30 (by cost or tokens). CSV exports all matches. Shows main model (most replies), start time in the
-  configured time zone, max main context (no subagents) and subagent share.
+  taking the top 30 (by cost or tokens). Numeric sorts keep `null` ("unknown"/"not provided") at the bottom in both
+  directions; an errored sessions table clears stale toolbar controls. CSV exports all matches. Shows main model (most
+  replies), start time in the configured time zone, max main context (no subagents) and subagent share.
 - **Left out on purpose**: Sorting by session ID was removed in 0.10.0 (`plugin/dashboard/CHANGELOG.md`).
 - **How to check**: `test/dashboard/labels.test.mjs` (filtering before top 30, subagent column, tools);
   `test/dashboard/claude-page.test.mjs` (CSV token detail, partial cost).
@@ -105,7 +110,8 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 
 ### Data quality (`qualite`)
 - **Need**: Know what is missing, assumed, incomplete or counted apart across all models.
-- **Rule**: Claude lists unpriced replies/models, gap days, compactions, capped weeks and off-PC points. Antigravity
+- **Rule**: Claude lists unpriced replies/models (formatted via `modelName`, `—` if errored), gap days, compactions,
+  capped weeks and off-PC points (summed across reset-split segments). Antigravity
   lists compactions (outside totals), assumed-price cost/models, unpriced/incomplete replies (missing expected counter
   or unpriced cache write, e.g. `gemini-helium` from `2027-01-12`) and folderless sessions
   (`Antigravity (sans dossier)`). Foldable note documents sources, limits and updates.
@@ -194,7 +200,8 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
   `409` busy, or thrown error), `page-settings.json` is restored to its prior state (deleted if absent or damaged,
   never writing a damaged file back); if `export` fails after `aggregate` succeeded, the new choice is kept so
   `page-settings.json` matches the data folder. Turning off confirms (focus on Cancel), keeps
-  `archive-antigravity.json`, and blocks during updates or when Claude has no data.
+  `archive-antigravity.json`, and blocks during updates, when `config.local.json` is unreadable, or when Claude has no
+  data.
 - **How to check**: `test/dashboard/antigravity-toggle-page.test.mjs` (states, Cancel focus, lock, single tool);
   `test/dashboard/lib/page-settings.test.mjs` (`capturePageSettings` restore cases);
   `test/dashboard/lib/server-antigravity.test.mjs` (`403` lock, rollback on pre-export failure, kept on export failure).

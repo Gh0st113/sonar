@@ -8,7 +8,7 @@ import {
   addIsoDays, inPeriod, monthsInPeriod, periodBounds, sessionsInPeriod, weeksInPeriod,
 } from './data.js';
 import {
-  DAY_MS, WEEK_MS, addKnown, encodeCsv, filterSessions, numberOrNull,
+  DAY_MS, WEEK_MS, addKnown, countersOf, encodeCsv, filterSessions, numberOrNull,
 } from './charts-calc.js';
 import { NO_FOLDER } from './antigravity.js';
 import { compareModels } from './models.js';
@@ -193,6 +193,10 @@ export function computeKeyFigures(ctx) {
   const sessions = ofModel(periodSessions(ctx), model);
   const total = sum(rows, ctx.field());
   const activeDays = new Set(rows.filter(r => r.appels > 0).map(r => r.jour)).size;
+  const hasSubagents = sessions.every(r => r.sousAgents !== undefined);
+  const sessionsWithSubagents = !sessions.length || hasSubagents
+    ? sessions.filter(r => r.sousAgents === null || r.sousAgents > 0).length
+    : null;
   return {
     model, cost: sum(rows, 'cout'), tokens: sum(rows, 'jetons'), calls: sum(rows, 'appels'),
     perMillion: costPerMillion(rows),
@@ -202,7 +206,7 @@ export function computeKeyFigures(ctx) {
     perSession: model ? null : ratio(total, sessions.length),
     sessionsLoaded: ctx.table('sessions').status === 'ok',
     sessions: sessions.length,
-    sessionsWithSubagents: sessions.filter(r => r.sousAgents === null || r.sousAgents > 0).length,
+    sessionsWithSubagents,
     cacheReadShare: cacheReadShare(rows),
     activeDays, days: range.n,
     perActiveDay: ratio(total, activeDays),
@@ -290,13 +294,41 @@ const sharesByModel = (rows, field) => [...Map.groupBy(rows, r => r.modele)]
   .sort(([a], [b]) => compareModels(a, b))
   .map(([model, own]) => ({ model, v: sum(own, field) }));
 
+/**
+ * Returns whether the `modeles` table lacks week keys (pre-0.10 Claude exports without `details.json`).
+ * @param {object} ctx page context
+ * @returns {boolean} true when `modeles` has rows and every `semaine` is null
+ */
+export function lacksWeekDetail(ctx) {
+  const table = ctx.table('modeles');
+  return table.status === 'ok' && table.data.length > 0 && table.data.every(r => r.semaine == null);
+}
+
+/**
+ * Resolves the effective trends grain, falling back from `'semaines'` to `'jours'` when `details.json` is absent.
+ * @param {object} ctx page context
+ * @param {'jours' | 'semaines' | 'mois'} [requested] requested grain
+ * @returns {'jours' | 'semaines' | 'mois'} effective grain
+ */
+export function trendsGrain(ctx, requested = ctx.grain ?? 'semaines') {
+  return requested === 'semaines' && lacksWeekDetail(ctx) ? 'jours' : requested;
+}
+
+/**
+ * Returns whether the daily trends CSV has at least one row to export in the selected period and model filter.
+ * @param {object} ctx page context
+ * @returns {boolean} true when `periodRows(ctx, 'modeles')` has exportable rows
+ */
+export const hasDaysCsv = ctx => ofModel(periodRows(ctx, 'modeles'), filterModel(ctx)).length > 0;
+
 export function computeTrends(ctx, grain = ctx.grain) {
-  const table = ctx.table('modeles'), empty = { grain, models: [], columns: [] };
+  const effective = trendsGrain(ctx, grain ?? 'semaines');
+  const table = ctx.table('modeles'), empty = { grain: effective, models: [], columns: [] };
   if (table.status !== 'ok') return empty;
-  const keyOf = GRAIN_KEYS[grain];
+  const keyOf = GRAIN_KEYS[effective];
   const byKey = Map.groupBy(ofModel(table.data, filterModel(ctx)), keyOf);
   const models = new Set();
-  const columns = grainColumns(ctx, grain).map(({ key, missing }) => {
+  const columns = grainColumns(ctx, effective).map(({ key, missing }) => {
     const rows = byKey.get(key) ?? [];
     for (const r of rows) models.add(r.modele);
     return {
@@ -305,7 +337,7 @@ export function computeTrends(ctx, grain = ctx.grain) {
     };
   });
   if (!columns.some(c => c.calls || c.missing)) return empty;
-  return { grain, models: [...models].sort(compareModels), columns };
+  return { grain: effective, models: [...models].sort(compareModels), columns };
 }
 
 export const HOURS_PER_SLOT = 2;
@@ -482,8 +514,8 @@ function displayedCap(ctx, output, capUsd, usedUsd) {
  * @returns {object} since-reset counter metrics
  */
 function readSinceReset(ctx, row) {
-  const used = Number(row[ctx.inTokens() ? 'sortieDepuis' : 'consommeDepuis']);
-  const capUsd = numberOrNull(row.plafondDepuis), usedUsd = Number(row.consommeDepuis);
+  const used = numberOrNull(row[ctx.inTokens() ? 'sortieDepuis' : 'consommeDepuis']);
+  const capUsd = numberOrNull(row.plafondDepuis), usedUsd = numberOrNull(row.consommeDepuis);
   const pct = numberOrNull(row.pctDepuis), base = { instant: row.depuisReset, used };
   if (pct !== null) {
     const offPC = (numberOrNull(row.horsDepuis) ?? 0) / 100;
@@ -492,20 +524,23 @@ function readSinceReset(ctx, row) {
   }
   return {
     ...base, cap: displayedCap(ctx, used, capUsd, usedUsd),
-    taken: capUsd ? usedUsd / capUsd : null, offPC: 0,
+    taken: capUsd && usedUsd !== null ? usedUsd / capUsd : null, offPC: 0,
     measuredBefore: row.coupeeDepuis !== row.depuisReset, reached: labels.isReached(row),
   };
 }
 
 /**
  * Computes weekly spend excluding Fable credits (not counted by the gauge), rounded to the cent and clamped at 0.
+ * Returns `null` when the base usage counter is absent from an older export.
  * @param {object} row `plafondsHebdo` row
  * @param {boolean} inTokens whether to return output tokens instead of USD
- * @returns {number} non-negative net usage
+ * @returns {number | null} non-negative net usage, or `null` if unknown
  */
 function excludingCredits(row, inTokens) {
-  const net = inTokens ? row.consommeSortie - (row.sortieCredits ?? 0) : row.consomme - (row.coutCredits ?? 0);
-  return Math.max(0, Math.round(net * 100) / 100);
+  const raw = numberOrNull(inTokens ? row.consommeSortie : row.consomme);
+  if (raw === null) return null;
+  const credits = numberOrNull(inTokens ? row.sortieCredits : row.coutCredits) ?? 0;
+  return Math.max(0, Math.round((raw - credits) * 100) / 100);
 }
 
 /**
@@ -538,7 +573,7 @@ export function computePlan(ctx, now = Date.now()) {
     // Outside promotion: a past week's promo does not apply to this week
     const estimated = measured ? Number(measured.plafondBase ?? measured.plafond) : 0;
     // Already exceeded: no longer this week's cap
-    if (measured && estimated > counted) { capUsd = estimated; ref = measured.semaine; }
+    if (measured && counted !== null && estimated > counted) { capUsd = estimated; ref = measured.semaine; }
   }
   const cap = official !== null && ctx.inTokens()
     ? numberOrNull(row.sortie) ?? numberOrNull(row.plafondDepuisSortie)
@@ -553,9 +588,9 @@ export function computePlan(ctx, now = Date.now()) {
   let taken = since?.taken ?? null, share = sinceShare;
   if (official !== null) {
     // Promotion starting or ending mid-week: % changes speed mid-way, dollars do not
-    taken = labels.isMixedPromo(row) && capUsd ? counted / capUsd + offPC : official / 100;
+    taken = labels.isMixedPromo(row) && capUsd && counted !== null ? counted / capUsd + offPC : official / 100;
     share = Math.max(0, official / 100 - offPC);
-  } else if (capUsd) {
+  } else if (capUsd && counted !== null) {
     taken = counted / capUsd + offPC;
     share = Math.min(1, counted / capUsd);
   }
@@ -648,7 +683,8 @@ export function computeQuota(ctx, quota, now = Date.now()) {
 
 /**
  * Aggregates folder totals across all models (the folders table does not track models). In dollars, a $0 total is
- * only kept when every reply in the period is priced; otherwise `v` becomes `null`.
+ * only kept when every reply in the period is priced (otherwise `v` becomes `null`), and priced non-zero sub-half-cent
+ * Claude folders (`cout === 0 && jetons > 0`, rounded by `r2` in the export) lift to `0.001` (`"< $0.01"`).
  * @param {object} ctx page context
  * @returns {Array<{ project: string, v: number | null, notes: Array<[string, boolean]> }>} sorted folder rows
  */
@@ -659,10 +695,14 @@ export function computeFolders(ctx) {
     if (ctx.inTokens()) return { project, v: total, notes: [] };
     const unpricedCalls = sum(rows, 'appelsSansTarif'); // null: export predating this column
     const incomplete = unpricedCalls > 0 || sum(rows, 'appelsIncomplets') > 0;
-    const v = total || (unpricedCalls === 0 && !incomplete) ? total : null;
+    const known = total || (unpricedCalls === 0 && !incomplete) ? total : null;
+    const v = known === 0 && ctx.source !== 'antigravity' && sum(rows, 'jetons') > 0 ? 0.001 : known;
     return {
       project, v,
-      notes: sessionNotes({ cout: v, appelsSansTarif: unpricedCalls, partiel: v !== null && incomplete }),
+      notes: sessionNotes({
+        cout: v, appelsSansTarif: unpricedCalls, partiel: v !== null && incomplete,
+        coutSuppose: sum(rows, 'coutSuppose'),
+      }),
     };
   }).sort((a, b) => (b.v ?? -1) - (a.v ?? -1));
 }
@@ -677,15 +717,16 @@ export function computeClaudeQuality(ctx) {
   const read = name => { const table = ctx.table(name); return table.status === 'ok' ? table.data : null; };
   const weekly = read('plafondsHebdo');
   const weeks = weekly && weeksInPeriod(weekly, ctx.period, 'semaine', ctx.lastDay());
+  const counters = weeks && weeks.flatMap(countersOf);
   return {
-    unpriced: sum(models, 'appelsSansTarif') ?? 0,
+    unpriced: read('modeles') && (sum(models, 'appelsSansTarif') ?? 0),
     unpricedModels: [...new Set(models.filter(r => r.appelsSansTarif > 0).map(r => r.modele))].sort(compareModels),
     missingLogDays: read('jours') && periodRows(ctx, 'jours').filter(r => r.manque).length,
     compactions: read('reconstructions') && periodRows(ctx, 'reconstructions')
       .reduce((n, r) => n + (r.cause === 'compactage' ? Number(r.nombre) : 0), 0),
     weeks: weeks && weeks.length,
-    weeksWithCap: weeks && weeks.filter(r => !labels.empty(r.plafond)).length,
-    offPCPoints: weeks && weeks.reduce((n, r) => n + Number(r.horsEstime ?? 0), 0),
+    weeksWithCap: weeks && weeks.filter(r => countersOf(r).some(c => !labels.empty(c.plafond))).length,
+    offPCPoints: counters && counters.reduce((n, c) => n + (numberOrNull(c.horsEstime) ?? 0), 0),
   };
 }
 
@@ -793,12 +834,13 @@ function buildDetailCsv(ctx, tableName, fileName, withHour) {
     tr('csv.col.jour'), ...(withHour ? [tr('csv.col.heure')] : []), tr('csv.col.modele'), tr('tip.reponses'),
     tr('csv.col.cout'), tr('tip.jetons'), ...detail.map(([header]) => header),
   ];
+  const roundCost = v => (v == null ? null : Math.round(v * 1e6) / 1e6);
   const groups = Map.groupBy(table, r => `${r.jour} ${r.heure} ${r.modele}`);
   const rows = [...groups.values()].map(group => {
     const [r] = group, groupSum = field => sum(group, field);
     return [
       r.jour, ...(withHour ? [r.heure] : []), ctx.modelName(r.modele), csvCounter(groupSum('appels')),
-      csvCost(groupSum('cout')), csvCounter(groupSum('jetons')),
+      csvCost(roundCost(groupSum('cout'))), csvCounter(groupSum('jetons')),
       ...detail.map(([, field]) => csvCounter(groupSum(field))),
     ];
   });
