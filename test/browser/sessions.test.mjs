@@ -85,7 +85,7 @@ for (const [way, start] of Object.entries(WAYS)) {
     await page.waitForFunction(() => {
       const { top } = document.querySelector('#sessions').getBoundingClientRect();
       return top >= 0 && top < innerHeight / 2;
-    }, undefined, { timeout: 5_000 });
+    });
     await folderTile(page, 'blog').click();
     assert.equal(await pressed(), 0);
     await expectAll();

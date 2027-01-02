@@ -108,8 +108,9 @@ export const breakConfig = home => write(home, CONFIG_FILE, '{ "antigravity": ')
 /** Number of small sessions: number n has one reply, n thousand output tokens x 20 = $0.02 x n. */
 export const SMALL_SESSIONS = 27;
 /**
- * Claude logs of 31 sessions, one more than the page lists. Each column puts the first three in another order; the
- * fourth has the smallest cost but not the fewest tokens. Two folders have a name that a spreadsheet could misread.
+ * Claude logs of 31 sessions, one more than the page lists. Each column of figures puts the first three in another
+ * order; the fourth has the smallest cost but not the fewest tokens. Two folders have a name that a spreadsheet could
+ * misread.
  */
 const MANY_SESSIONS = {
   // 3 M output x 10 = $30, a third of it in a subagent

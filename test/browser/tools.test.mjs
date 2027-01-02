@@ -21,10 +21,12 @@ const row = (page, tool) => page.locator(`[data-outils-liste] [data-outil="${too
 const checkbox = (page, tool) => row(page, tool).locator('input');
 const arrow = (page, tool, name) => row(page, tool).getByText(name);
 /** Each tool in "Tools shown": its name, whether it is checked, and "locked" when it cannot be unchecked. */
-const toolList = page => page.locator('[data-outils-liste] li').evaluateAll(rows => rows.map(li => {
-  const box = li.querySelector('input');
-  return [li.querySelector('label').innerText.trim(), box.checked, ...(box.disabled ? ['locked'] : [])].join(' ');
-}));
+const toolList = page => page.locator('[data-outils-liste] li').filter({ visible: true }).evaluateAll(rows => (
+  rows.map(li => {
+    const box = li.querySelector('input');
+    return [li.querySelector('label').innerText.trim(), box.checked, ...(box.disabled ? ['locked'] : [])].join(' ');
+  })
+));
 const opening = page => page.locator('[data-ouverture-ligne] button').filter({ visible: true }).evaluateAll(buttons => (
   buttons.map(b => `${b.innerText.replace(/\s+/g, ' ').trim()} ${b.getAttribute('aria-pressed')}`)
 ));
@@ -140,8 +142,8 @@ test('Read Antigravity: on, then off after a confirmation, then on again', async
   await visit(browser, LOCAL_SERVER, own, async page => {
     const expectClaudeOnly = async () => {
       assert.deepEqual(await reading(page), OFF);
-      assert.deepEqual(await toolList(page), ['Claude Code true locked']);
-      assert.deepEqual([await selector(page), await summary(page)], [[], CLAUDE]);
+      // A single tool: nothing to choose
+      assert.deepEqual([await toolList(page), await selector(page), await summary(page)], [[], [], CLAUDE]);
     };
     await openSettings(page);
     await expectClaudeOnly();
