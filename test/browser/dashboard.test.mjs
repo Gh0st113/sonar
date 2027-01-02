@@ -1,46 +1,15 @@
 // What a user reads on the dashboard, in a real browser. Expected texts are worked out by hand from small-data.mjs.
 // Every visit also fails on an error or a warning behind the scenes, and on a request to the Internet: see watch().
 import '../dashboard/clean-env.mjs';
-import { after, before, test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { launchBrowser, visit, waitForData, WAYS, within } from './open-dashboard.mjs';
+import { visit, waitForData, WAYS } from './open-dashboard.mjs';
+import {
+  BARS, browser, chooseTool, chooseUnit, clean, COLORED, COLUMNS, data, expectNowhere, isPressed,
+  keyFigures, LOCAL_FILE, LOCAL_SERVER, openSettings, planWeek, readText, root, SQUARES, summary, visibleTexts,
+} from './shared.mjs';
 import { addReply, prepareNoReply, prepareSmallData, update } from './small-data.mjs';
-
-const [[, LOCAL_FILE], [, LOCAL_SERVER]] = Object.entries(WAYS);
-
-let root, data, browser;
-before(async () => {
-  root = mkdtempSync(join(tmpdir(), 'sonar-browser-'));
-  data = prepareSmallData(join(root, 'home'));
-  browser = await launchBrowser();
-});
-after(async () => {
-  try {
-    if (browser) await within(browser.close(), 30_000);
-  } finally {
-    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
-  }
-});
-
-const clean = text => text.replace(/\s+/g, ' ').trim();
-/** Text on screen: the browser also gives the text of a hidden element, so only the visible ones are kept. */
-const visibleTexts = async locator => (await locator.filter({ visible: true }).allInnerTexts()).map(clean);
-/** Every key figure with its title and note, in order: one too many, or from the other tool, must show. */
-const keyFigures = page => visibleTexts(page.locator('#synthese .cc-vue-cle'));
-const planWeek = page => visibleTexts(page.locator('[data-draw="vueForfait"]'));
-const everything = async page => clean(await page.locator('body').innerText());
-/** Fails if the page shows such a text anywhere, quoting only what is around it. */
-async function expectNowhere(page, pattern) {
-  const text = await everything(page), found = pattern.exec(text);
-  assert.ok(!found, `${pattern} found in "…${text.slice(Math.max(0, found?.index - 60), found?.index + 60)}…"`);
-}
-const isPressed = (page, tool) => page.locator(`[data-sources] [data-outil="${tool}"]`).getAttribute('aria-pressed');
-const chooseTool = (page, tool) => page.locator(`[data-sources] [data-outil="${tool}"]`).click();
-const chooseUnit = (page, unit) => page.locator(`[data-unite="${unit === 'dollars' ? 'usd' : 'jetons'}"]`).click();
-const openSettings = page => page.locator('[data-reglages-bouton]').click();
 
 const TODAY = 'Aujourd\'hui, journée en cours :';
 const PRICE_NOTE = `ce que coûterait la même conso à l’API, pas une facture ${TODAY}`;
@@ -394,12 +363,6 @@ async function hoverText(page, target) {
   }
   return texts.join();
 }
-const readText = async (page, name) => (await visibleTexts(page.locator(`[data-draw="${name}"]`))).join();
-const summary = page => readText(page, 'vueResume');
-const COLUMNS = '[data-draw="vueTendances"] svg rect[fill="transparent"]'; // one for the mouse in each, even empty
-const BARS = '[data-draw="vueTendances"] svg path:not(.domain)'; // one for each model that replied
-const SQUARES = '[data-draw="vueHeures"] .cc-vue-cases rect';
-const COLORED = `${SQUARES}:not([style*="fill: var(--cc-heures-vide)"])`; // with at least one reply
 /** Title, number of columns and of bars, tooltips of the first and last columns. */
 const trends = async page => [
   await readText(page, 'vueTitreTendances'), await page.locator(COLUMNS).count(), await page.locator(BARS).count(),

@@ -71,7 +71,9 @@ au-dessus, ni `file://`. `test/browser/` ouvre la vraie page des deux façons : 
 - **Ouvrir la page avec `visit()`** : le test échoue alors aussi sur une erreur ou un avertissement de console, un
   `console.assert` en échec, une erreur de script, un WebSocket, ou une requête qui sort du dossier ou du serveur de la
   page (bloquée : rien n'atteint Internet).
-- Un test qui ajoute des réponses prépare son propre dossier de données : celui des autres tests ne change jamais.
+- Un test qui ajoute des réponses ou change un réglage enregistré prépare son propre dossier de données : celui des
+  autres tests ne change jamais.
+- Les fichiers de test tournent en même temps, chacun avec son navigateur et son dossier de données (`shared.mjs`).
 - La CI utilise le Chromium qui va avec le `playwright-core` verrouillé (`SONAR_TEST_BROWSER=bundled`), et c'est elle qui
   décide. Pour le mettre à jour, changer la version exacte dans `package.json` et le fichier de verrouillage, dans une PR
   à part.

@@ -67,7 +67,9 @@ The page tests of `test/dashboard/` use a minimal DOM: no style sheet, no click 
 - **Open the page with `visit()`**: the test then also fails on a console error or warning, a failed `console.assert`, a
   script error, a WebSocket, or a request that leaves the page's own folder or server (blocked, so nothing reaches the
   Internet).
-- A test that adds replies prepares its own data folder: the one of the other tests never changes.
+- A test that adds replies or changes a saved setting prepares its own data folder: the one of the other tests never
+  changes.
+- Test files run at the same time, each with its own browser and data folder (`shared.mjs`).
 - CI uses the Chromium that goes with the locked `playwright-core` (`SONAR_TEST_BROWSER=bundled`), and decides. To update
   it, change the exact version in `package.json` and the lock file, in a PR of its own.
 - It is never installed by `publish-dashboard.yml`, and nothing of it is shipped.

@@ -1,7 +1,7 @@
-// Six invented replies, small enough to work out every figure by hand: what the page must show is known before
+// Invented replies, few or simple enough to work out every figure by hand: what the page must show is known before
 // any code runs. Not the generator of test/dashboard/simulated-data/, whose totals only the code can tell.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { frozenEnv } from '../dashboard/simulated-data/isolated-env.mjs';
@@ -71,24 +71,77 @@ function prepare(home) {
   return { home, env, page: join(home, '.conso-tokens', 'data', 'dashboard.html') };
 }
 
+function writeClaude(home, logs) {
+  for (const [session, lines] of Object.entries(logs)) {
+    write(home, `.claude/projects/${session}.jsonl`, lines.join('\n'));
+  }
+}
+
+const CONFIG_FILE = '.conso-tokens/config.local.json';
+const TRANSCRIPT = '.gemini/antigravity/brain/dddddddd-4/.system_generated/logs/transcript.jsonl';
+
 /**
  * Writes the logs in a fake home folder and runs the real dashboard on them.
  * @param {string} home new folder
+ * @param {{ claude?: Object, config?: Object }} [options] Claude logs by session file, and `config.local.json`: without
+ *   its `antigravity` key, the choice is made on the page, and Antigravity is not read at first
  * @returns {{ home: string, env: Object, page: string }} the folder, the environment for other dashboard commands, and
  *   the path of `dashboard.html`
  */
-export function prepareSmallData(home) {
-  for (const [session, lines] of Object.entries(CLAUDE)) {
-    write(home, `.claude/projects/${session}.jsonl`, lines.join('\n'));
-  }
-  write(home, '.gemini/antigravity/brain/dddddddd-4/.system_generated/logs/transcript.jsonl', ANTIGRAVITY.join('\n'));
+export function prepareSmallData(home, { claude: logs = CLAUDE, config = { antigravity: { enabled: true } } } = {}) {
+  writeClaude(home, logs);
+  write(home, TRANSCRIPT, ANTIGRAVITY.join('\n'));
   write(home, '.gemini/sonar/sessions-index.jsonl', JSON.stringify({
     conversationId: 'dddddddd-4', cwd: join(home, 'design'),
   }));
   write(home, '.conso-tokens/tarifs.json', JSON.stringify(PRICES));
-  write(home, '.conso-tokens/config.local.json', JSON.stringify({ antigravity: { enabled: true } }));
+  write(home, CONFIG_FILE, JSON.stringify(config));
   return prepare(home);
 }
+
+/** Deletes the only Antigravity conversation, as a user can do in Antigravity. */
+export const deleteConversation = home => rmSync(join(home, TRANSCRIPT));
+
+/** Breaks the settings file, as a typing mistake would. */
+export const breakConfig = home => write(home, CONFIG_FILE, '{ "antigravity": ');
+
+/** Number of small sessions: number n has one reply, n thousand output tokens x 20 = $0.02 x n. */
+export const SMALL_SESSIONS = 27;
+/**
+ * Claude logs of 31 sessions, one more than the page lists. Each column puts the first three in another order; the
+ * fourth has the smallest cost but not the fewest tokens. Two folders have a name that a spreadsheet could misread.
+ */
+const MANY_SESSIONS = {
+  // 3 M output x 10 = $30, a third of it in a subagent
+  'atlas/aaaa0001-0000-4000-8000-000000000001': [
+    claude('m1', '2026-12-14T10:00:00.000Z', 'claude-sonnet-5-5', 0, 0, 0, 2_000_000),
+  ],
+  'atlas/aaaa0001-0000-4000-8000-000000000001/subagents/agent-1': [
+    claude('m2', '2026-12-14T10:01:00.000Z', 'claude-sonnet-5-5', 0, 0, 0, 1_000_000),
+  ],
+  // 4 M read x 0.20 + 0.5 M output x 20 = $10.80
+  'mango, old/bbbb0002-0000-4000-8000-000000000002': [
+    claude('m3', '2026-12-15T10:00:00.000Z', 'claude-opus-5-5', 0, 0, 4_000_000, 500_000),
+  ],
+  // 4 x 1.5 M read x 0.20 = $1.20, a quarter of it in a subagent
+  'zoo/cccc0003-0000-4000-8000-000000000003': [1, 2, 3].map(n => (
+    claude(`m4-${n}`, `2026-12-13T10:0${n}:00.000Z`, 'claude-opus-5-5', 0, 0, 1_500_000, 0)
+  )),
+  'zoo/cccc0003-0000-4000-8000-000000000003/subagents/agent-1': [
+    claude('m5', '2026-12-13T10:04:00.000Z', 'claude-opus-5-5', 0, 0, 1_500_000, 0),
+  ],
+  // 0.05 M read x 0.20 = $0.01
+  '=sum/dddd0004-0000-4000-8000-000000000004': [
+    claude('m6', '2026-12-12T11:00:00.000Z', 'claude-opus-5-5', 0, 0, 50_000, 0),
+  ],
+  ...Object.fromEntries(Array.from({ length: SMALL_SESSIONS }, (_, i) => i + 1).map(n => [
+    `notes/${String(n).padStart(8, '0')}-0000-4000-8000-000000000005`,
+    [claude(`s${n}`, '2026-12-12T10:00:00.000Z', 'claude-opus-5-5', 0, 0, 0, n * 1000)],
+  ])),
+};
+
+/** Same as `prepareSmallData`, with more sessions than the page lists. */
+export const prepareManySessions = home => prepareSmallData(home, { claude: MANY_SESSIONS });
 
 /**
  * Adds a reply to the second Claude session, half an hour before the frozen clock: 1 M output x 20 = $20.
@@ -99,14 +152,22 @@ export const addReply = home => appendFileSync(
   `${claude('b3', '2026-12-18T17:30:00.000Z', 'claude-opus-5-5', 0, 0, 0, 1_000_000)}\n`,
 );
 
+/** Someone who just installed Claude Code: one message sent, no reply yet. */
+const NO_REPLY = {
+  'shop/eeeeeeee-0000-4000-8000-000000000005': [JSON.stringify({
+    type: 'user', timestamp: '2026-12-18T17:59:00.000Z', uuid: 'uuid-e1', message: { role: 'user', content: 'hello' },
+  })],
+};
+
 /**
- * Same as `prepareSmallData` for someone who just installed Claude Code: one message sent, no reply yet.
+ * Claude Code without a reply, and nothing of Antigravity.
  * @param {string} home new folder
  * @returns {{ home: string, env: Object, page: string }} same as `prepareSmallData`
  */
 export function prepareNoReply(home) {
-  write(home, '.claude/projects/shop/eeeeeeee-0000-4000-8000-000000000005.jsonl', JSON.stringify({
-    type: 'user', timestamp: '2026-12-18T17:59:00.000Z', uuid: 'uuid-e1', message: { role: 'user', content: 'hello' },
-  }));
+  writeClaude(home, NO_REPLY);
   return prepare(home);
 }
+
+/** Same as `prepareSmallData`, for someone who only uses Antigravity. The choice to read it is made on the page. */
+export const prepareOnlyAntigravity = home => prepareSmallData(home, { claude: NO_REPLY, config: {} });
