@@ -42,9 +42,11 @@ The cost stays in the footer, and so does the branch in the terminal.
 changed files, cost, a summary line (display mode and cache lifetime) and, when `quotaLog: true`, the usage log file
 path. As in the Antigravity panel, two sections with uppercased titles: "Usage limits & cache" (the gauges in a
 two-per-row grid, the bar-colour legend under them) and "Workspace & session" (the branch and the cost as label-left /
-value-right rows); a section stays hidden when its segments are off. The terminal, which draws no gauge, keeps one
-plain line per item under the same titles. Close it with its cross. When the pane cannot open, `/sonar` writes that
-detail in the chat, one line per item, followed by the summary line and command help:
+value-right rows); a section stays hidden when its segments are off. In Claude Desktop, each section collapses from
+the chevron at the right of its title (▾ open, ▸ closed); the choice lasts for the session, both open at start. The
+terminal, which draws no gauge, keeps one plain line per item under the same titles. Close it with its cross. When
+the pane cannot open, `/sonar` writes that detail in the chat, one line per item, followed by the summary line and
+command help:
 
 ```
 5h limit 23% (resets 15:00)

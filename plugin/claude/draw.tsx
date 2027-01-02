@@ -206,6 +206,27 @@ export function sectionTitle(u: Ui, text: string) {
 }
 
 /**
+ * A pane section header: the title on the left, the collapse toggle on the right, where the surface has a Button
+ * (not on the terminal nor VS Code, which keep both sections open).
+ * @param u resolved UI kit
+ * @param title the section title in its language
+ * @param open whether the body is shown: the chevron points down when open, to the right when closed
+ * @param Button the Button component, undefined where the surface has none
+ * @param toggleKey the Button's key, pressed in tests
+ * @param onToggle toggles the section body
+ * @returns the header row element
+ */
+export function sectionHeader(u: Ui, title: string, open: boolean, Button: Ui['Button'] | undefined, toggleKey: string, onToggle: () => Promise<void>) {
+  const { Box } = u
+  return (
+    <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap={2}>
+      {sectionTitle(u, title)}
+      {Button ? <Button key={toggleKey} label={open ? '▾' : '▸'} plain dimColor onPress={onToggle} /> : null}
+    </Box>
+  )
+}
+
+/**
  * The pane's gauge grid: the gauges side by side, two per row, wrapping when the pane is narrow, each bar at the
  * bottom of its column. Where Svg exists (not on the terminal).
  * @param u resolved UI kit

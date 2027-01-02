@@ -36,6 +36,9 @@ declare module 'claude-code' {
       /** banner chosen by /sonar; null: the plugin option decides */
       banner: boolean | null
       hidden: boolean
+      /** pane sections open (the desktop collapse chevrons); both true until collapsed */
+      limitsOpen: boolean
+      sessionOpen: boolean
       /** redraw counter (timer) */
       tick: number
     }

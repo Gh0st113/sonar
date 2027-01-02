@@ -12,7 +12,7 @@ const T0 = Date.parse('2026-10-27T12:00:00Z')
 const FR = { options: { language: 'fr', clock: '24h' } }
 const iso = (ms: number) => new Date(ms).toISOString()
 // Symbols of the old display: none left in the /sonar text answer (the footer keeps 🔥 ❄️ ❔ ⎇ and « · »; the
-// pane's legend draws colored ● dots on the desktop, next to the bars they explain).
+// pane draws colored ● legend dots and ▸/▾ section chevrons on the desktop, next to what they explain).
 const SYMBOLS = /[⚠🔥❄❔⎇●→≈↺·]/u
 
 const QUOTAS = [
@@ -188,10 +188,11 @@ test('panel: Antigravity-like sections — uppercased titles, gauge grid with le
   // Section titles, uppercased (the kit has no text-transform).
   expect(await desktop.find({ type: 'Text', text: /^LIMITES ET CACHE$/ })).toBeDefined()
   expect(await desktop.find({ type: 'Text', text: /^DÉPÔT ET SESSION$/ })).toBeDefined()
-  // The gauges in a two-per-row grid (45 % columns); the branch and the cost as label-left / value-right rows.
-  const boxes = await desktop.findAll({ type: 'Box' }) as { props: { width?: unknown; justifyContent?: unknown } }[]
+  // The gauges in a two-per-row grid (45 % columns); the branch and the cost as label-left / value-right rows
+  // (the space-between rows without alignItems — the two section headers carry alignItems center).
+  const boxes = await desktop.findAll({ type: 'Box' }) as { props: { width?: unknown; justifyContent?: unknown; alignItems?: unknown } }[]
   expect(boxes.filter(b => b.props.width === '45%')).toHaveLength(2)
-  expect(boxes.filter(b => b.props.width === undefined && b.props.justifyContent === 'space-between')).toHaveLength(2)
+  expect(boxes.filter(b => b.props.width === undefined && b.props.justifyContent === 'space-between' && b.props.alignItems === undefined)).toHaveLength(2)
   // The legend: one dot per palette color, each with its label.
   const dots = (await desktop.findAll({ type: 'Text', text: /^●$/ }) as { props: { color?: string } }[]).map(t => t.props.color)
   expect(dots).toEqual(['#5b8def', '#3fa66b', '#e0913a', '#e5484d', '#d9480f'])
@@ -232,6 +233,48 @@ test('panel: a section stays hidden when its segments are off', { options: { lan
   expect(await ui.find({ type: 'Text', text: /^LIMITES ET CACHE$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^DÉPÔT ET SESSION$/ })).toBeUndefined()
   await ui.unmount()
+})
+
+test('panel: each section collapses from its chevron and reopens (desktop); no toggle on the terminal', FR, async ($, on) => {
+  mockEngine(on)
+  await startSession($)
+  const labels = async (ui: Awaited<ReturnType<typeof $.ui.mount>>) =>
+    (await ui.findAll({ type: 'Button' }) as { props: { label?: string } }[]).map(b => b.props.label)
+  // Both sections open at start: the chevrons point down, the dashboard button last.
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await labels(pane)).toEqual(['▾', '▾', 'Tableau de bord'])
+  await pane.press({ key: 'limits' })
+  await pane.unmount()
+  // Limits collapsed: the title stays, the grid and the legend go; the session section is untouched.
+  const collapsed = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await labels(collapsed)).toEqual(['▸', '▾', 'Tableau de bord'])
+  expect(await collapsed.find({ type: 'Text', text: /^LIMITES ET CACHE$/ })).toBeDefined()
+  expect(await collapsed.find({ type: 'Text', text: /écoulé/ })).toBeUndefined()
+  const boxes = await collapsed.findAll({ type: 'Box' }) as { props: { width?: unknown } }[]
+  expect(boxes.filter(b => b.props.width === '45%')).toHaveLength(0)
+  expect(await collapsed.find({ type: 'Text', text: /^feat\/x$/ })).toBeDefined()
+  // The session section collapses too.
+  await collapsed.press({ key: 'session' })
+  await collapsed.unmount()
+  const both = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await labels(both)).toEqual(['▸', '▸', 'Tableau de bord'])
+  expect(await both.find({ type: 'Text', text: /^DÉPÔT ET SESSION$/ })).toBeDefined()
+  expect(await both.find({ type: 'Text', text: /^feat\/x$/ })).toBeUndefined()
+  // Both reopen.
+  await both.press({ key: 'limits' })
+  await both.press({ key: 'session' })
+  await both.unmount()
+  const reopened = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await labels(reopened)).toEqual(['▾', '▾', 'Tableau de bord'])
+  expect(await reopened.find({ type: 'Text', text: /écoulé/ })).toBeDefined()
+  expect(await reopened.find({ type: 'Text', text: /^feat\/x$/ })).toBeDefined()
+  await reopened.unmount()
+  // The terminal has no Button: both sections stay open, without chevrons.
+  const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await terminal.findAll({ type: 'Button' })).toHaveLength(0)
+  expect(await terminal.find({ type: 'Text', text: /^LIMITES ET CACHE$/ })).toBeDefined()
+  expect(await terminal.find({ type: 'Text', text: /^branche feat\/x \(projet-a, 2 modifiés\)$/ })).toBeDefined()
+  await terminal.unmount()
 })
 
 test('/sonar with no placed panel: one line per element, no context or old symbols', FR, async ($, on) => {
@@ -1451,7 +1494,7 @@ test('/sonar dashboard and Pane button: runs bundled conso-tokens update and ope
   // Pane on desktop renders a Dashboard button that runs the same flow and shows a toast.
   const desktopPane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const buttons = await desktopPane.findAll({ type: 'Button' }) as { props: { label?: string } }[]
-  expect(buttons.map(b => b.props.label)).toEqual(['Tableau de bord'])
+  expect(buttons.map(b => b.props.label)).toEqual(['▾', '▾', 'Tableau de bord'])
   await desktopPane.press({ key: 'dashboard' })
   await desktopPane.unmount()
   expect(toasts.at(-1)).toBe('Tableau de bord ouvert : /Users/alice/.conso-tokens/data/dashboard.html')

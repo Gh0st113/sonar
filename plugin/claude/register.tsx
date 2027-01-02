@@ -22,7 +22,7 @@ import { updateLog } from './quota-log.mjs'
 import { KEPT_KEY, account, cfg, configure, forcedTtl, homeFolder, orUndefined, setAccount, txt } from './state.ts'
 import { restoreCache } from './session-cache.ts'
 import { openDashboard, refreshDashboard } from './dashboard.ts'
-import { block, currentFooter, currentGauges, drawBanner, gaugeGrid, isBannerOn, legendRow, metaRow, phrase, sectionTitle, setBanner, svgOf } from './draw.tsx'
+import { block, currentFooter, currentGauges, drawBanner, gaugeGrid, isBannerOn, legendRow, metaRow, phrase, sectionHeader, setBanner, svgOf } from './draw.tsx'
 
 // File plan: state (atoms, then module variables) → constants → reads (measure, readings) → git and timer → /sonar
 // notes → named handlers → register (engine events).
@@ -42,6 +42,9 @@ const ttl = atom({ plugin: 'sonar', key: 'ttl' } as const, null as '5m' | '1h' |
 /** Banner chosen by /sonar (null: the plugin option decides). */
 const bannerChoice = atom({ plugin: 'sonar', key: 'banner' } as const, null as boolean | null)
 const hidden = atom({ plugin: 'sonar', key: 'hidden' } as const, false)
+/** Pane sections open (the desktop chevrons); both open until collapsed, reset at each session start. */
+const limitsOpen = atom({ plugin: 'sonar', key: 'limitsOpen' } as const, true)
+const sessionOpen = atom({ plugin: 'sonar', key: 'sessionOpen' } as const, true)
 const tick = atom({ plugin: 'sonar', key: 'tick' } as const, 0)
 
 // Module variables: start from zero on a reload (register and session.start are replayed).
@@ -287,6 +290,8 @@ async function onSessionStart(
     const keptTtl = await forcedTtl($)
     await update($, ttl, () => keptTtl ?? null)
     await update($, hidden, () => false)
+    await update($, limitsOpen, () => true)
+    await update($, sessionOpen, () => true)
     await update($, cache, () => null)
     await update($, model, () => null)
     await update($, repoState, () => null)
@@ -516,7 +521,8 @@ export const register: Register = (on, options) => {
 
   // Panel opened by /sonar: all the detail, gauges included on the desktop; closed by its cross. Like the
   // Antigravity panel: the limits and the cache as a grid of gauges with their legend, then the branch and the
-  // cost as label-left / value-right rows; the terminal, which draws no gauge, keeps one plain line per item.
+  // cost as label-left / value-right rows; each section collapses from the chevron of its title (where the surface
+  // has a Button, for the session); the terminal, which draws no gauge, keeps one plain line per item.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     await read($, tick)
     const js = await currentGauges($)
@@ -526,19 +532,21 @@ export const register: Register = (on, options) => {
     const Button = e.surface === 'desktop' && 'Button' in u ? u.Button : undefined
     const bars = js.filter(el => !FOOTER_KEYS.includes(el.key))
     const meta = js.filter(el => FOOTER_KEYS.includes(el.key))
+    const limitsShown = await read($, limitsOpen)
+    const sessionShown = await read($, sessionOpen)
     return (
       <Box flexDirection="column" rowGap={1}>
         {bars.length > 0 ? (
           <Box flexDirection="column" rowGap={1}>
-            {sectionTitle(u, txt.paneLimits)}
-            {Svg ? gaugeGrid(u, bars, Svg) : bars.map(el => block(u, el, Svg))}
-            {Svg ? legendRow(u) : null}
+            {sectionHeader(u, txt.paneLimits, limitsShown, Button, 'limits', async () => { await update($, limitsOpen, v => !v) })}
+            {limitsShown ? (Svg ? gaugeGrid(u, bars, Svg) : bars.map(el => block(u, el, Svg))) : null}
+            {limitsShown && Svg ? legendRow(u) : null}
           </Box>
         ) : null}
         {meta.length > 0 ? (
           <Box flexDirection="column" rowGap={1}>
-            {sectionTitle(u, txt.paneSession)}
-            {Svg ? meta.map(el => metaRow(u, el)) : meta.map(el => block(u, el, Svg))}
+            {sectionHeader(u, txt.paneSession, sessionShown, Button, 'session', async () => { await update($, sessionOpen, v => !v) })}
+            {sessionShown ? (Svg ? meta.map(el => metaRow(u, el)) : meta.map(el => block(u, el, Svg))) : null}
           </Box>
         ) : null}
         {js.length === 0 ? <Text dimColor>{txt.empty}</Text> : null}

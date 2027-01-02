@@ -19,7 +19,7 @@ svg{display:block;width:100%;height:8px}
 .pane{background:#262624;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;row-gap:12px}
 .titre{display:flex;justify-content:space-between;font-weight:700;font-size:14px}
 .note{font-size:11px}
-.sec{font-size:11px;font-weight:600;letter-spacing:0.05em;color:#9a988f}
+.sec{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:600;letter-spacing:0.05em;color:#9a988f}
 .grille{display:flex;flex-wrap:wrap;column-gap:18px;row-gap:10px}
 .grille .col{width:45%}
 .grille .l{white-space:normal}
@@ -76,7 +76,7 @@ const VUES = {
     ${barre(15, undefined, C.temps)}<span><b style="color:${C.temps}">${t.froid}</b></span>
   </div>`,
   panneau: () => `<div class="pane"><div class="titre"><span>Sonar</span><span class="dim">×</span></div>
-    <div class="sec">${t.limites.toUpperCase()}</div>
+    <div class="sec"><span>${t.limites.toUpperCase()}</span><span class="dim">▾</span></div>
     <div class="grille">
       ${jauge(t.h5, t.p(23), C.marge, t.p5, barre(23, 40, C.marge))}
       ${jauge(t.sem, t.p(41), C.avance, t.ps, barre(41, 33, C.avance))}
@@ -89,7 +89,7 @@ const VUES = {
       <span><span class="point" style="background:${C.alerte}"></span>${t.leg.alerte}</span>
       <span><span class="point" style="background:${C.cache}"></span>${t.leg.cache}</span>
     </div>
-    <div class="sec">${t.session.toUpperCase()}</div>
+    <div class="sec"><span>${t.session.toUpperCase()}</span><span class="dim">▾</span></div>
     <div class="ligne"><span class="k">${t.branche}</span><span><b>feat/x</b> <span class="dim">(${t.depot})</span></span></div>
     <div class="ligne"><span class="k">${t.nomCout}</span><span><b>${t.cout3}</b></span></div>
     <div class="dim note">${t.etat}</div></div>`,
