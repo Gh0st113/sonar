@@ -1,4 +1,5 @@
 // Tests for repoStatus: only files inside the given folder count, not the rest of the enclosing repository.
+import '../clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

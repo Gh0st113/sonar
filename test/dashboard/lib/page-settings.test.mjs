@@ -14,7 +14,7 @@ import {
   PAGE_SETTINGS_FILE, writePageSettings, capturePageSettings, readPageSettings,
 } from '../../../plugin/dashboard/lib/page-settings.mjs';
 import { chooseAntigravity } from '../../../plugin/dashboard/lib/settings.mjs';
-import { isolatedEnv } from '../simulated-data/isolated-env.mjs';
+import { frozenEnv } from '../simulated-data/isolated-env.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../plugin/dashboard', import.meta.url));
 const GENERATOR = fileURLToPath(new URL('../simulated-data/generate.mjs', import.meta.url));
@@ -161,12 +161,13 @@ test('invalid antigravity key in config.local.json: rejected at startup, like al
 
 test('turning off never erases history: turning back on restores identical figures',
   () => withDir(async home => {
-    execFileSync(process.execPath, [GENERATOR, home], { stdio: 'ignore' });
+    const env = frozenEnv(home);
+    execFileSync(process.execPath, [GENERATOR, home], { env, stdio: 'ignore' });
     const base = join(home, '.conso-tokens'), dataDir = join(base, 'data');
     // The generator enables Antigravity via config key: switch to the page toggle here
     rmSync(join(base, 'config.local.json'));
     mkdirSync(dataDir, { recursive: true });
-    const update = () => runUpdate(isolatedEnv(home));
+    const update = () => runUpdate(env);
     // Excluding date and already-read file list, which depend on run time
     const archive = () => {
       const read = JSON.parse(readFileSync(join(dataDir, 'archive-antigravity.json'), 'utf8'));

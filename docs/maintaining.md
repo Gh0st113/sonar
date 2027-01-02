@@ -64,7 +64,7 @@ local `node_modules`, `.DS_Store`, generated types, and the dashboard's personal
 ### Running dashboard consistency checks (`checks.test.mjs`)
 
 `test/dashboard/lib/checks.test.mjs` skips real-data checks unless exported data exist. To run the full suite the
-same way CI does without writing anything inside the repository:
+same way CI does, on the same data, without writing anything inside the repository:
 
 ```sh
 (
@@ -80,8 +80,8 @@ same way CI does without writing anything inside the repository:
 )
 ```
 
-`prepare.mjs` freezes the clock, so the data and the results are the same every day. For screenshots, add `--today` after
-the folder: the data then ends today.
+`prepare.mjs` freezes the clock, so the data and the results are the same every day. For screenshots, add
+`--now today` after the folder: the data then ends today.
 
 ## Engineering rules and invariants
 
@@ -111,7 +111,7 @@ the folder: the data then ends today.
 | Workflow | Triggers | What it checks |
 |---|---|---|
 | [.github/workflows/tests.yml](../.github/workflows/tests.yml) | Every PR and push to `main` | `npm test` on Ubuntu + Windows (Node 22) and `npm run test:claude` on Ubuntu + Windows with pinned `@anthropic-ai/claude-code` |
-| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push to `main` touching the dashboard, its tests, the sonar files they depend on, `.gitattributes`, `.gitignore` or its workflows | Generates simulated data in temp (frozen clock), runs `npm --prefix plugin/dashboard test` with the variables that lead to real logs set to a wrong place on Ubuntu + Windows (Node 22 / 24 / 26), checks git working tree stays clean |
+| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push to `main` touching the dashboard, its tests, the sonar files they depend on, `.gitattributes`, `.gitignore` or its workflows | Generates simulated data in temp (frozen clock), runs `npm --prefix plugin/dashboard test` with the variables that lead to real logs set to a broken profile on Ubuntu + Windows (Node 22 / 24 / 26), checks git working tree stays clean |
 | [.github/workflows/publish-dashboard.yml](../.github/workflows/publish-dashboard.yml) | Push of tag `conso-tokens-v*` | Verifies tag matches `plugin/dashboard/package.json`, runs dashboard tests on simulated data, publishes `conso-tokens` to npm via trusted publishing |
 
 The GitHub ruleset `protect-main` requires the four `tests.yml` status checks before merging; `dashboard.yml` is path-filtered so it is not listed in the ruleset, but must also be green whenever a PR triggers it.

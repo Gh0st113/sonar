@@ -1,4 +1,5 @@
 // Antigravity computation, tables and checks: fabricated replies, expected values worked out by hand.
+import '../clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

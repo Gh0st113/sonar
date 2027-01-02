@@ -2,6 +2,7 @@
 // Fixed-fixture tests always run (even without donnees.json). Real-output tests (donnees.json + export/) break
 // one thing per test and are skipped without data (run aggregate.mjs then export.mjs).
 // A test needing more history than your data has (e.g. 4 weeks, 3 slopes) is skipped, not failed.
+import '../clean-env.mjs';
 import { test as runTest } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';

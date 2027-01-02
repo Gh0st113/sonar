@@ -1,4 +1,5 @@
 // Tests for lib/files.mjs: atomic write and exclusive lock on the data folder.
+import '../clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

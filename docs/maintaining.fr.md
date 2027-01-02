@@ -68,7 +68,7 @@ options supplémentaires et le code de retour, puis supprime le dossier temporai
 ### Lancer les contrôles de cohérence du tableau de bord (`checks.test.mjs`)
 
 `test/dashboard/lib/checks.test.mjs` saute les contrôles sur données réelles s'il n'y a pas d'export. Pour lancer
-toute la suite comme en CI sans rien écrire dans le dépôt :
+toute la suite comme en CI, sur les mêmes données, sans rien écrire dans le dépôt :
 
 ```sh
 (
@@ -85,7 +85,7 @@ toute la suite comme en CI sans rien écrire dans le dépôt :
 ```
 
 `prepare.mjs` fige l'horloge : les données et les résultats sont les mêmes tous les jours. Pour les captures, ajouter
-`--today` après le dossier : les données s'arrêtent alors à aujourd'hui.
+`--now today` après le dossier : les données s'arrêtent alors à aujourd'hui.
 
 ## Règles techniques et invariants
 
@@ -118,7 +118,7 @@ toute la suite comme en CI sans rien écrire dans le dépôt :
 | Workflow | Déclencheur | Vérifications |
 |---|---|---|
 | [.github/workflows/tests.yml](../.github/workflows/tests.yml) | Chaque PR et push sur `main` | `npm test` sous Ubuntu + Windows (Node 22) et `npm run test:claude` sous Ubuntu + Windows avec `@anthropic-ai/claude-code` épinglé |
-| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push sur `main` touchant le tableau de bord, ses tests, les fichiers de sonar dont ils dépendent, `.gitattributes`, `.gitignore` ou ses workflows | Génère les données simulées dans un dossier temporaire (horloge figée), lance `npm --prefix plugin/dashboard test` avec les variables menant aux vrais journaux réglées exprès sur un mauvais dossier sous Ubuntu + Windows (Node 22 / 24 / 26), vérifie que le dépôt git reste propre |
+| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push sur `main` touchant le tableau de bord, ses tests, les fichiers de sonar dont ils dépendent, `.gitattributes`, `.gitignore` ou ses workflows | Génère les données simulées dans un dossier temporaire (horloge figée), lance `npm --prefix plugin/dashboard test` avec les variables menant aux vrais journaux réglées exprès sur un profil cassé sous Ubuntu + Windows (Node 22 / 24 / 26), vérifie que le dépôt git reste propre |
 | [.github/workflows/publish-dashboard.yml](../.github/workflows/publish-dashboard.yml) | Push d'un tag `conso-tokens-v*` | Vérifie que le tag correspond à `plugin/dashboard/package.json`, lance les tests sur données simulées, publie `conso-tokens` sur npm en publication de confiance (provenance) |
 
 Le ruleset GitHub `protect-main` exige les quatre vérifications de `tests.yml` avant toute fusion ; filtré par chemins, `dashboard.yml` n'est pas inscrit dans le ruleset afin de ne pas bloquer les autres PR, mais doit aussi être au vert dès qu'une PR le déclenche.

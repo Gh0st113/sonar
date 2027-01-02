@@ -44,6 +44,13 @@ jobs:
   test:
     name: Node ${{ matrix.node }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    env:
+      # Wrong on purpose: whatever obeys these variables instead of its own folders reads a broken profile and fails
+      CLAUDE_CONFIG_DIR: ${{ github.workspace }}/test/dashboard/simulated-data/wrong-profile
+      SONAR_DATA_DIR: ${{ github.workspace }}/test/dashboard/simulated-data/wrong-profile
+      SONAR_AGY_QUOTA_LOG: ${{ github.workspace }}/test/dashboard/simulated-data/wrong-profile/quota-log.jsonl
+      CONSO_TOKENS_ANTIGRAVITY: '1'
+      CONSO_TOKENS_SONAR: '1'
     strategy:
       fail-fast: false
       matrix:
@@ -70,12 +77,6 @@ jobs:
           HOME: ${{ runner.temp }}/simulated-home
           USERPROFILE: ${{ runner.temp }}/simulated-home
           CONSO_TOKENS_DIR: ${{ runner.temp }}/simulated-home/.conso-tokens
-          # Wrong on purpose: a test that obeys these variables instead of its own folders must fail (clean-env.mjs)
-          CLAUDE_CONFIG_DIR: ${{ runner.temp }}/wrong-profile
-          SONAR_DATA_DIR: ${{ runner.temp }}/wrong-profile
-          SONAR_AGY_QUOTA_LOG: ${{ runner.temp }}/wrong-profile/quota-log.jsonl
-          CONSO_TOKENS_ANTIGRAVITY: '1'
-          CONSO_TOKENS_SONAR: '1'
         run: |
           test -s "$CONSO_TOKENS_DIR/data/donnees.json"
           test -s "$CONSO_TOKENS_DIR/data/export/_tables.json"

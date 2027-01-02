@@ -464,11 +464,12 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Need**: Test and screenshot every view without touching real logs or configs. Internal: not in the npm package, no
   command for users.
 - **Rule**: `test/dashboard/simulated-data/prepare.mjs <dir>` runs the generator, then the dashboard, under a frozen
-  clock: same data every day (`--today` for screenshots). It fills a fake home folder with 8 fixed-seed weeks
-  (`~$180` weekly, `~$45` 5 h, `~$120` Fable, Mythos, full reset) + Antigravity. The tests that use it run the scripts
-  with the environment of `isolated-env.mjs`, which also drops `CLAUDE_CONFIG_DIR`, `SONAR_DATA_DIR` and
-  `SONAR_AGY_QUOTA_LOG`: these lead to real logs whatever the home folder is.
-- **How to check**: `test/dashboard/isolated-env.test.mjs` (no variable leads to real data);
+  clock: same data every day (`--now today` for screenshots). It fills a fake home folder with 8 fixed-seed weeks
+  (`~$180` weekly, `~$45` 5 h, `~$120` Fable, Mythos, full reset) + Antigravity. The tests that use
+  the generator take the environment of `isolated-env.mjs`, without the five variables that lead to real logs or change
+  what is read (`DROPPED_VARIABLES`).
+- **How to check**: `test/dashboard/isolated-env.test.mjs` (no variable leads to real data, every test concerned imports
+  `clean-env.mjs`); `test/dashboard/calendar.test.mjs` (weekly reset, time changes, new year);
   `test/dashboard/lib/server.test.mjs` (served and refreshed, real profile neither read nor changed);
   `test/dashboard/fingerprints.test.mjs` (exports match recorded fingerprints).
 - **Code**: `test/dashboard/simulated-data/`.

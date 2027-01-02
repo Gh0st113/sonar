@@ -1,5 +1,6 @@
 // Tests for ccusage comparison (17/11): node --test compare-ccusage.test.mjs
 // Pure: neither ccusage nor local data required.
+import './clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compareDays } from '../../plugin/dashboard/compare-ccusage.mjs';

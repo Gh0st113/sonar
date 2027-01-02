@@ -1,6 +1,7 @@
 // npm package contents: `files` in package.json is a hand-maintained allowlist. A forgotten module breaks the
 // published package while the clone still works (the clone has all files): these tests catch it before publish.
 // Run: node --test
+import './clean-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';

@@ -25,3 +25,17 @@ export function isolatedEnv(home, base = join(home, '.conso-tokens'), source = p
   for (const name of DROPPED_VARIABLES) delete env[name];
   return env;
 }
+
+/** Friday evening: the plan week in progress is well filled, so the checks have a real cap, pace and % to look at. */
+const DEFAULT_NOW = '2026-12-18T18:00:00.000Z';
+
+/**
+ * Same as `isolatedEnv`, with a clock that never moves in every Node.js process started with it.
+ * @param {string} home fake home folder
+ * @param {{ base?: string, now?: string }} [options] dashboard base folder, and the instant that "now" stands for
+ * @returns {Object} environment to pass to child processes
+ */
+export function frozenEnv(home, { base, now = DEFAULT_NOW } = {}) {
+  const clock = new URL('./frozen-clock.mjs', import.meta.url).href;
+  return { ...isolatedEnv(home, base), NODE_OPTIONS: `--import ${clock}`, SIMULATED_NOW: now };
+}
