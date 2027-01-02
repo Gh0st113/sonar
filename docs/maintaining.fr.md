@@ -72,15 +72,16 @@ toute la suite comme en CI sans rien écrire dans le dépôt :
 
 ```sh
 (
-  # Ces variables mènent aux vrais journaux, quel que soit le dossier personnel
-  unset CLAUDE_CONFIG_DIR SONAR_DATA_DIR SONAR_AGY_QUOTA_LOG
+  set -e
+  # Ces variables mènent aux vrais journaux ou changent ce qui est lu, quel que soit le dossier personnel
+  unset CLAUDE_CONFIG_DIR SONAR_DATA_DIR SONAR_AGY_QUOTA_LOG CONSO_TOKENS_ANTIGRAVITY CONSO_TOKENS_SONAR
   SIMULATED_HOME="$(mktemp -d)"
+  trap 'rm -rf "$SIMULATED_HOME"' EXIT
   node test/dashboard/simulated-data/generate.mjs "$SIMULATED_HOME"
   export HOME="$SIMULATED_HOME" USERPROFILE="$SIMULATED_HOME" CONSO_TOKENS_DIR="$SIMULATED_HOME/.conso-tokens"
   node plugin/dashboard/cli.mjs update
   npm --prefix plugin/dashboard test
-  # Pour les captures, lancer ici : node plugin/dashboard/cli.mjs serve
-  rm -rf "$SIMULATED_HOME"
+  # Pour les captures, ajouter ici : node plugin/dashboard/cli.mjs serve --no-open
 )
 ```
 

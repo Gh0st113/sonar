@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1191,10 +1191,14 @@ test('simulated data: served, refreshed by /api/update, and never mixed with the
     type: 'assistant', timestamp: new Date(Date.now() - 36e5).toISOString(), uuid: 'real', sessionId: 'real-session',
     message: { id: 'msg_real', model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: 10 } },
   }) + '\n');
-  const oldConfigDir = process.env.CLAUDE_CONFIG_DIR;
-  process.env.CLAUDE_CONFIG_DIR = realProfile;
+  // Read by mistake, this broken config would stop the update
+  writeFileSync(join(realProfile, 'config.local.json'), '{ broken');
+  const filesBefore = readdirSync(realProfile, { recursive: true });
+  const poisoned = ['HOME', 'USERPROFILE', 'CONSO_TOKENS_DIR', 'CLAUDE_CONFIG_DIR', 'SONAR_DATA_DIR'];
+  const oldEnv = Object.fromEntries(poisoned.map(name => [name, process.env[name]]));
   let srv = null;
   try {
+    for (const name of poisoned) process.env[name] = realProfile;
     const env = isolatedEnv(home);
     const dataDir = join(env.CONSO_TOKENS_DIR, 'data');
     const gen = childProcess.spawnSync(process.execPath, [generator, home], { env, encoding: 'utf8' });
@@ -1230,11 +1234,41 @@ test('simulated data: served, refreshed by /api/update, and never mixed with the
     const folders = JSON.stringify((await table('projets')).rows);
     assert.match(folders, /site-vitrine/);
     assert.doesNotMatch(folders, /canary/);
+    assert.deepEqual(readdirSync(realProfile, { recursive: true }), filesBefore);
   } finally {
     if (srv) await srv.stop();
-    if (oldConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-    else process.env.CLAUDE_CONFIG_DIR = oldConfigDir;
+    for (const [name, value] of Object.entries(oldEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('stopping the server during an update kills the running script, and starts none once stopped', async () => {
+  const fakeCode = mkdtempSync(join(tmpdir(), 'conso-abort-'));
+  try {
+    const started = join(fakeCode, 'started');
+    writeFileSync(join(fakeCode, 'aggregate.mjs'), `
+      import { writeFileSync } from 'node:fs';
+      writeFileSync(${JSON.stringify(started)}, '');
+      setInterval(() => {}, 1000);`);
+    const isStarted = () => readdirSync(fakeCode).includes('started');
+
+    const already = await runDefaultUpdate(fakeCode, { timeoutMs: 10000, signal: AbortSignal.abort() });
+    assert.equal(already.ok, false);
+    assert.match(already.message, /Server shutting down/);
+    assert.equal(isStarted(), false);
+
+    const ctrl = new AbortController();
+    const running = runDefaultUpdate(fakeCode, { timeoutMs: 10000, signal: ctrl.signal });
+    while (!isStarted()) await new Promise(r => setTimeout(r, 20));
+    ctrl.abort();
+    const stopped = await running;
+    assert.equal(stopped.ok, false);
+    assert.doesNotMatch(stopped.message, /Timed out/); // killed at once, not left to run until the limit
+  } finally {
+    rmSync(fakeCode, { recursive: true, force: true });
   }
 });
 

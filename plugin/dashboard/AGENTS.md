@@ -40,9 +40,10 @@ run started by sonar (`--sonar`), the base folder is `~/.conso-tokens/` instead;
 cases (absolute path or `~/…`). Inside the repository, no other place is accepted: the data could be published.
 
 Simulated data, for tests and screenshots only (never shipped, no user command): `../../test/dashboard/simulated-data/`.
-`generate.mjs <dir>` fills a fake home folder; tests get a matching environment from `isolatedEnv` (`isolated-env.mjs`),
-and "Running dashboard consistency checks" in `../../docs/maintaining.md` gives the commands. Changing `HOME` and
-`USERPROFILE` is not enough: `CLAUDE_CONFIG_DIR`, `SONAR_DATA_DIR` and `SONAR_AGY_QUOTA_LOG` must be unset too.
+`generate.mjs <dir>` fills a fake home folder; the tests that use it take their environment from `isolatedEnv`
+(`isolated-env.mjs`), and "Running dashboard consistency checks" in `../../docs/maintaining.md` gives the commands.
+Changing `HOME` and `USERPROFILE` is not enough: `CLAUDE_CONFIG_DIR`, `SONAR_DATA_DIR` and `SONAR_AGY_QUOTA_LOG` lead to
+real logs and must be unset too. `isolated-env.test.mjs` fails if the code reads a variable that is not handled there.
 
 ## Pipeline
 

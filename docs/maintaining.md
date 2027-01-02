@@ -68,15 +68,16 @@ same way CI does without writing anything inside the repository:
 
 ```sh
 (
-  # These point at real logs, whatever the home folder is
-  unset CLAUDE_CONFIG_DIR SONAR_DATA_DIR SONAR_AGY_QUOTA_LOG
+  set -e
+  # These lead to real logs or change what is read, whatever the home folder is
+  unset CLAUDE_CONFIG_DIR SONAR_DATA_DIR SONAR_AGY_QUOTA_LOG CONSO_TOKENS_ANTIGRAVITY CONSO_TOKENS_SONAR
   SIMULATED_HOME="$(mktemp -d)"
+  trap 'rm -rf "$SIMULATED_HOME"' EXIT
   node test/dashboard/simulated-data/generate.mjs "$SIMULATED_HOME"
   export HOME="$SIMULATED_HOME" USERPROFILE="$SIMULATED_HOME" CONSO_TOKENS_DIR="$SIMULATED_HOME/.conso-tokens"
   node plugin/dashboard/cli.mjs update
   npm --prefix plugin/dashboard test
-  # For screenshots, run here: node plugin/dashboard/cli.mjs serve
-  rm -rf "$SIMULATED_HOME"
+  # For screenshots, add here: node plugin/dashboard/cli.mjs serve --no-open
 )
 ```
 
