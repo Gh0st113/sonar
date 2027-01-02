@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,9 +12,10 @@ import { syncBuiltinESMExports } from 'node:module';
 import {
   createServer, injectLocalApi, extractChecks, parseServerOptions, readVersion, isValidExportName, validateHost,
   validateOrigin,
-  errorMessage, runDefaultUpdate, prepareDemo,
+  errorMessage, runDefaultUpdate,
 } from '../../../plugin/dashboard/lib/server.mjs';
 import { LOCK_NAME } from '../../../plugin/dashboard/lib/files.mjs';
+import { isolatedEnv } from '../simulated-data/isolated-env.mjs';
 import {
   DEFAULT_TABLES, FIXED_PERIODS, DEFAULT_PERIOD, isValidPeriod, isValidIsoDay, parseDateRange,
   dataTimeZone, parisDayOfMoment, firstDataDay, lastDataDay, dataYears, periodBounds,
@@ -147,21 +148,16 @@ test('pure helpers: host, origin, export name, checks, options and HTML injectio
 
   assert.deepEqual(
     parseServerOptions([]),
-    { port: 8421, noOpen: false, help: false, updateTimeoutS: null, demo: false },
+    { port: 8421, noOpen: false, help: false, updateTimeoutS: null },
   );
   assert.deepEqual(
     parseServerOptions(['--port', '0', '--no-open']),
-    { port: 0, noOpen: true, help: false, updateTimeoutS: null, demo: false },
+    { port: 0, noOpen: true, help: false, updateTimeoutS: null },
   );
   assert.deepEqual(
     parseServerOptions(['--sans-ouvrir']),
-    { port: 8421, noOpen: true, help: false, updateTimeoutS: null, demo: false },
+    { port: 8421, noOpen: true, help: false, updateTimeoutS: null },
   );
-  assert.deepEqual(
-    parseServerOptions(['--demo']),
-    { port: 8421, noOpen: false, help: false, updateTimeoutS: null, demo: true },
-  );
-  assert.throws(() => parseServerOptions(['--demo', '--demo']), /--demo can only be specified once/);
   assert.throws(() => parseServerOptions(['--no-open', '--sans-ouvrir']), /two names/);
   assert.throws(() => parseServerOptions(['--port', '70000']), /0 and 65535/);
   assert.throws(() => parseServerOptions(['--port', 'abc']), /0 and 65535/);
@@ -1184,159 +1180,89 @@ test('#92: --update-timeout, timeout messages and CLI > config.local.json > defa
   }
 });
 
-test('#105: serve --demo isolates data, serves demo, handles /api/update and cleans up', async () => {
+test('simulated data: served, refreshed by /api/update, and never mixed with the real profile', async () => {
   const codePath = fileURLToPath(new URL('../../../plugin/dashboard', import.meta.url));
-  const servePath = fileURLToPath(new URL('../../../plugin/dashboard/serve.mjs', import.meta.url));
-  const realDir = mkdtempSync(join(tmpdir(), 'conso-real-canary-'));
-  const realData = join(realDir, 'data');
-  mkdirSync(realData, { recursive: true });
-  const brokenConfig = '{ broken';
-  const canaryContent = 'never-touch';
-  writeFileSync(join(realDir, 'config.local.json'), brokenConfig);
-  writeFileSync(join(realData, 'canary.txt'), canaryContent);
-
-  const oldEnv = {
-    HOME: process.env.HOME,
-    USERPROFILE: process.env.USERPROFILE,
-    CONSO_TOKENS_DIR: process.env.CONSO_TOKENS_DIR,
-  };
-  let demo = null;
+  const generator = fileURLToPath(new URL('../simulated-data/generate.mjs', import.meta.url));
+  const root = mkdtempSync(join(tmpdir(), 'conso-simulated-'));
+  const home = join(root, 'home'), realProfile = join(root, 'real-profile');
+  const canary = join(realProfile, 'projects', 'real-folder-canary');
+  mkdirSync(canary, { recursive: true });
+  writeFileSync(join(canary, 'real-session.jsonl'), JSON.stringify({
+    type: 'assistant', timestamp: new Date(Date.now() - 36e5).toISOString(), uuid: 'real', sessionId: 'real-session',
+    message: { id: 'msg_real', model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: 10 } },
+  }) + '\n');
+  const oldConfigDir = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = realProfile;
   let srv = null;
-  let blocker = null;
   try {
-    process.env.HOME = realDir;
-    process.env.USERPROFILE = realDir;
-    process.env.CONSO_TOKENS_DIR = realDir;
-
-    // 1) End-to-end: prepareDemo + createServer + GET /export/* + POST /api/update + cleanup()
-    demo = await prepareDemo(codePath);
-    assert.equal(existsSync(demo.root), true);
-    assert.equal(existsSync(join(demo.dataDir, 'export', '_tables.json')), true);
+    const env = isolatedEnv(home);
+    const dataDir = join(env.CONSO_TOKENS_DIR, 'data');
+    const gen = childProcess.spawnSync(process.execPath, [generator, home], { env, encoding: 'utf8' });
+    assert.equal(gen.status, 0, gen.stderr);
+    const first = await runDefaultUpdate(codePath, { env });
+    assert.equal(first.ok, true, first.message);
 
     srv = createServer({
-      pageDir: PAGE_PATH,
-      dataDir: demo.dataDir,
-      port: 0,
-      runUpdate: updOpts => runDefaultUpdate(codePath, { ...updOpts, env: demo.env }),
+      pageDir: PAGE_PATH, dataDir, port: 0, runUpdate: opts => runDefaultUpdate(codePath, { ...opts, env }),
     });
     const { port } = await srv.start();
+    const table = async name => {
+      const res = await request({ port, path: `/export/${name}.json` });
+      assert.equal(res.status, 200, name);
+      return { rows: JSON.parse(res.text), gen: res.headers['x-conso-gen'] };
+    };
+    assert.ok((await table('_tables')).rows.includes('semaines'));
+    const before = await table('semaines');
+    assert.equal(before.rows.length, 8);
 
-    const tablesRes = await request({ port, path: '/export/_tables.json' });
-    assert.equal(tablesRes.status, 200);
-    const tables = JSON.parse(tablesRes.text);
-    assert.ok(Array.isArray(tables) && tables.includes('semaines'));
-
-    const wkRes = await request({ port, path: '/export/semaines.json' });
-    assert.equal(wkRes.status, 200);
-    const genBefore = wkRes.headers['x-conso-gen'];
-    const weeks = JSON.parse(wkRes.text);
-    assert.equal(weeks.length, 8);
-
-    const updRes = await request({
-      port,
-      method: 'POST',
-      path: '/api/update',
+    const upd = await request({
+      port, method: 'POST', path: '/api/update', body: '{}',
       headers: {
-        Host: `127.0.0.1:${port}`,
-        Origin: `http://127.0.0.1:${port}`,
-        'Content-Type': 'application/json',
+        Host: `127.0.0.1:${port}`, Origin: `http://127.0.0.1:${port}`, 'Content-Type': 'application/json',
       },
-      body: '{}',
     });
-    assert.equal(updRes.status, 200, updRes.text);
-    const updBody = JSON.parse(updRes.text);
-    assert.equal(updBody.ok, true);
+    assert.equal(upd.status, 200, upd.text);
+    assert.equal(JSON.parse(upd.text).ok, true);
+    const after = await table('semaines');
+    assert.notEqual(after.gen, before.gen);
+    assert.equal(after.rows.length, 8);
 
-    const wkAfter = await request({ port, path: '/export/semaines.json' });
-    assert.equal(wkAfter.status, 200);
-    assert.notEqual(wkAfter.headers['x-conso-gen'], genBefore);
-    assert.equal(JSON.parse(wkAfter.text).length, 8);
-
-    await srv.stop();
-    srv = null;
-
-    const demoRoot = demo.root;
-    demo.cleanup();
-    assert.equal(existsSync(demoRoot), false);
-    assert.doesNotThrow(() => demo.cleanup());
-    demo = null;
-
-    // 2) Generation failure or abort: prepareDemo cleans up its temp folder before rejecting
-    const fakeCode = mkdtempSync(join(tmpdir(), 'conso-demo-err-'));
-    try {
-      mkdirSync(join(fakeCode, 'demo'), { recursive: true });
-      writeFileSync(join(fakeCode, 'demo', 'generate-demo.mjs'), 'console.error("demo failure"); process.exit(1);\n');
-      const before = new Set(readdirSync(tmpdir()).filter(n => n.startsWith('conso-tokens-demo-')));
-      await assert.rejects(() => prepareDemo(fakeCode), /demo failure/);
-      const leftover = readdirSync(tmpdir()).filter(n => n.startsWith('conso-tokens-demo-') && !before.has(n));
-      assert.deepEqual(leftover, []);
-
-      // Already-aborted signal: no temp folder left behind
-      await assert.rejects(() => prepareDemo(codePath, { signal: AbortSignal.abort() }), /Server shutting down/);
-      const abortLeftover = readdirSync(tmpdir()).filter(n => n.startsWith('conso-tokens-demo-') && !before.has(n));
-      assert.deepEqual(abortLeftover, []);
-
-      // Mid-run abort: kills child and removes temp folder
-      writeFileSync(join(fakeCode, 'demo', 'generate-demo.mjs'), 'setInterval(() => {}, 1000);\n');
-      const ctrl = new AbortController();
-      setTimeout(() => ctrl.abort(), 50);
-      await assert.rejects(() => prepareDemo(fakeCode, { signal: ctrl.signal }));
-      const ctrlLeftover = readdirSync(tmpdir()).filter(n => n.startsWith('conso-tokens-demo-') && !before.has(n));
-      assert.deepEqual(ctrlLeftover, []);
-    } finally {
-      rmSync(fakeCode, { recursive: true, force: true });
-    }
-
-    // 3) serve.mjs: --help documents --demo, duplicate rejected, and --demo ignores broken config.local.json
-    const execNode = (args, env) => new Promise((resolve, reject) => {
-      const p = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
-      const out = [];
-      const err = [];
-      p.stdout.on('data', d => out.push(d));
-      p.stderr.on('data', d => err.push(d));
-      p.on('error', reject);
-      p.on('close', code => resolve({
-        code,
-        stdout: Buffer.concat(out).toString('utf8'),
-        stderr: Buffer.concat(err).toString('utf8'),
-      }));
-    });
-    const canaryEnv = { ...process.env, HOME: realDir, USERPROFILE: realDir, CONSO_TOKENS_DIR: realDir };
-
-    const rHelp = await execNode([servePath, '--help'], canaryEnv);
-    assert.equal(rHelp.code, 0, rHelp.stderr);
-    assert.match(rHelp.stdout, /--demo/);
-
-    const rDup = await execNode([servePath, '--demo', '--demo'], canaryEnv);
-    assert.equal(rDup.code, 2);
-    assert.match(rDup.stderr, /--demo can only be specified once/);
-
-    // Busy port: serve.mjs --demo ignores broken config.local.json, prepares demo, fails EADDRINUSE and cleans up
-    blocker = http.createServer();
-    await new Promise(r => blocker.listen(0, '127.0.0.1', r));
-    const busyPort = blocker.address().port;
-    const beforeCli = new Set(readdirSync(tmpdir()).filter(n => n.startsWith('conso-tokens-demo-')));
-    const rBusy = await execNode([servePath, '--demo', '--no-open', '--port', String(busyPort)], canaryEnv);
-    assert.equal(rBusy.code, 1);
-    assert.match(rBusy.stderr, /already in use/);
-    assert.doesNotMatch(rBusy.stderr, /config\.local\.json/);
-    const cliLeftover = readdirSync(tmpdir()).filter(n => n.startsWith('conso-tokens-demo-') && !beforeCli.has(n));
-    assert.deepEqual(cliLeftover, []);
-
-    // 4) Real canary folder was neither modified nor had any file created
-    assert.deepEqual(readdirSync(realDir).sort(), ['config.local.json', 'data']);
-    assert.deepEqual(readdirSync(realData), ['canary.txt']);
-    assert.equal(readFileSync(join(realDir, 'config.local.json'), 'utf8'), brokenConfig);
-    assert.equal(readFileSync(join(realData, 'canary.txt'), 'utf8'), canaryContent);
+    const folders = JSON.stringify((await table('projets')).rows);
+    assert.match(folders, /site-vitrine/);
+    assert.doesNotMatch(folders, /canary/);
   } finally {
-    if (blocker) await new Promise(r => blocker.close(() => r()));
     if (srv) await srv.stop();
-    demo?.cleanup();
-    for (const [k, v] of Object.entries(oldEnv)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-    rmSync(realDir, { recursive: true, force: true });
+    if (oldConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = oldConfigDir;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('serve.mjs: busy port reported, removed --demo option rejected', async () => {
+  const servePath = fileURLToPath(new URL('../../../plugin/dashboard/serve.mjs', import.meta.url));
+  const home = mkdtempSync(join(tmpdir(), 'conso-serve-'));
+  const blocker = http.createServer();
+  const serve = (...args) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [servePath, ...args], {
+      env: isolatedEnv(home), stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    const err = [];
+    child.stderr.on('data', d => err.push(d));
+    child.on('error', reject);
+    child.on('close', code => resolve({ code, stderr: Buffer.concat(err).toString('utf8') }));
+  });
+  try {
+    await new Promise(r => blocker.listen(0, '127.0.0.1', r));
+    const busy = await serve('--no-open', '--port', String(blocker.address().port));
+    assert.equal(busy.code, 1, busy.stderr);
+    assert.match(busy.stderr, /already in use/);
+
+    const removed = await serve('--demo');
+    assert.equal(removed.code, 2);
+    assert.match(removed.stderr, /unknown option "--demo"/);
+  } finally {
+    await new Promise(r => blocker.close(() => r()));
+    rmSync(home, { recursive: true, force: true });
   }
 });
 

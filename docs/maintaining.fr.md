@@ -71,12 +71,17 @@ options supplémentaires et le code de retour, puis supprime le dossier temporai
 toute la suite comme en CI sans rien écrire dans le dépôt :
 
 ```sh
-DEMO_HOME="$(mktemp -d)"
-CONSO_TOKENS_DIR="$DEMO_HOME/.conso-tokens"
-node plugin/dashboard/demo/generate-demo.mjs "$DEMO_HOME"
-HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" CONSO_TOKENS_DIR="$CONSO_TOKENS_DIR" node plugin/dashboard/cli.mjs update
-HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" CONSO_TOKENS_DIR="$CONSO_TOKENS_DIR" npm --prefix plugin/dashboard test
-rm -rf "$DEMO_HOME"
+(
+  # Ces variables mènent aux vrais journaux, quel que soit le dossier personnel
+  unset CLAUDE_CONFIG_DIR SONAR_DATA_DIR SONAR_AGY_QUOTA_LOG
+  SIMULATED_HOME="$(mktemp -d)"
+  node test/dashboard/simulated-data/generate.mjs "$SIMULATED_HOME"
+  export HOME="$SIMULATED_HOME" USERPROFILE="$SIMULATED_HOME" CONSO_TOKENS_DIR="$SIMULATED_HOME/.conso-tokens"
+  node plugin/dashboard/cli.mjs update
+  npm --prefix plugin/dashboard test
+  # Pour les captures, lancer ici : node plugin/dashboard/cli.mjs serve
+  rm -rf "$SIMULATED_HOME"
+)
 ```
 
 ## Règles techniques et invariants
@@ -110,8 +115,8 @@ rm -rf "$DEMO_HOME"
 | Workflow | Déclencheur | Vérifications |
 |---|---|---|
 | [.github/workflows/tests.yml](../.github/workflows/tests.yml) | Chaque PR et push sur `main` | `npm test` sous Ubuntu + Windows (Node 22) et `npm run test:claude` sous Ubuntu + Windows avec `@anthropic-ai/claude-code` épinglé |
-| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push sur `main` touchant le tableau de bord, ses tests, les fichiers de sonar dont ils dépendent, `.gitattributes`, `.gitignore` ou ses workflows | Génère les données de démo dans un dossier temporaire, lance `npm --prefix plugin/dashboard test` sous Ubuntu + Windows (Node 22 / 24 / 26), vérifie que le dépôt git reste propre |
-| [.github/workflows/publish-dashboard.yml](../.github/workflows/publish-dashboard.yml) | Push d'un tag `conso-tokens-v*` | Vérifie que le tag correspond à `plugin/dashboard/package.json`, lance les tests sur données de démo, publie `conso-tokens` sur npm en publication de confiance (provenance) |
+| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push sur `main` touchant le tableau de bord, ses tests, les fichiers de sonar dont ils dépendent, `.gitattributes`, `.gitignore` ou ses workflows | Génère les données simulées dans un dossier temporaire, lance `npm --prefix plugin/dashboard test` sous Ubuntu + Windows (Node 22 / 24 / 26), vérifie que le dépôt git reste propre |
+| [.github/workflows/publish-dashboard.yml](../.github/workflows/publish-dashboard.yml) | Push d'un tag `conso-tokens-v*` | Vérifie que le tag correspond à `plugin/dashboard/package.json`, lance les tests sur données simulées, publie `conso-tokens` sur npm en publication de confiance (provenance) |
 
 Le ruleset GitHub `protect-main` exige les quatre vérifications de `tests.yml` avant toute fusion ; filtré par chemins, `dashboard.yml` n'est pas inscrit dans le ruleset afin de ne pas bloquer les autres PR, mais doit aussi être au vert dès qu'une PR le déclenche.
 

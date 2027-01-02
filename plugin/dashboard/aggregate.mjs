@@ -217,7 +217,7 @@ function announceNewArchive({ DATA_DIR, BASE, BASE_FORCED, HERE }) {
     + `conso-tokens, copy its config.local.json into ${BASE} and, if its data lived in `
     + `data/ or donnees/ (default) or a relative path (dataDir), also copy that data folder into `
     + `${DATA_DIR},${pricesNote} BEFORE the next run, to keep its history.`);
-  // Directory explicitly set via CONSO_TOKENS_DIR (or demo, or test): nothing to report
+  // Directory explicitly set via CONSO_TOKENS_DIR (or test): nothing to report
   if (BASE_FORCED) return;
   const others = [join(homedir(), '.conso-tokens'), HERE].flatMap(b => DATA_DIRS.map(d => join(b, d)))
     .filter(d => d !== DATA_DIR && existsSync(join(d, 'archive-appels.json')));

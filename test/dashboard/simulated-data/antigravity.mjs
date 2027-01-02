@@ -1,4 +1,4 @@
-// Antigravity part of the SIMULATED data (#130), separate from generate-demo.mjs: its own PRNG stream so the fake
+// Antigravity part of the SIMULATED data (#130), separate from generate.mjs: its own PRNG stream so the fake
 // Claude Code logs do not change by a byte. Everything is invented, and nothing is written outside <dir>/.gemini.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,13 +11,13 @@ const MODELS = [
   ['gemini-4-hydrogen-tiered-high', 1],
 ];
 /**
- * Weighted simulated folders (`null` = no folder). Two names match Claude Code demo folders (kept unchanged for
+ * Weighted simulated folders (`null` = no folder). Two names match simulated Claude Code folders (kept unchanged for
  * fingerprints).
  */
 const FOLDERS = [['site-vitrine', 4], ['app-mobile', 3], ['maquettes', 2], [null, 1.5]];
 
 /**
- * Creates a deterministic mulberry32 PRNG (same algorithm as `generate-demo.mjs`).
+ * Creates a deterministic mulberry32 PRNG (same algorithm as `generate.mjs`).
  * @param {number} seed initial 32-bit integer seed
  * @returns {() => number} generator returning floats in [0, 1)
  */
@@ -90,7 +90,7 @@ function quotaReadings(now) {
  * @param {{ start: number, now: number }} range simulation time bounds in ms
  * @returns {Promise<number>} number of generated conversations
  */
-export async function writeAntigravityDemo(dest, { start, now }) {
+export async function writeSimulatedAntigravity(dest, { start, now }) {
   const rand = rng(20260130);
   const between = (a, b) => a + rand() * (b - a);
   const pick = weights => {

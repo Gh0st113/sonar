@@ -3,9 +3,8 @@
 // theme.css, bundled D3 v7 and <data>/export/*.json, plus protected POST /api/update (strict Host/Origin/Content-Type
 // checks, read/write lock).
 import { createServer as createHttpServer } from 'node:http';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { spawn } from 'node:child_process';
 import {
@@ -150,17 +149,11 @@ export function parseServerOptions(argv) {
   let noOpen = false;
   let sansOuvrir = false;
   let help = false;
-  let demo = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--help' || a === '-h') { help = true; continue; }
     if (a === '--no-open') { noOpen = true; continue; }
     if (a === '--sans-ouvrir') { sansOuvrir = true; continue; }
-    if (a === '--demo') {
-      if (demo) throw new Error('--demo can only be specified once');
-      demo = true;
-      continue;
-    }
     if (a === '--port') {
       if (portSeen) throw new Error('--port can only be specified once');
       const raw = argv[++i];
@@ -187,7 +180,7 @@ export function parseServerOptions(argv) {
   if (noOpen && sansOuvrir) {
     throw new Error('--no-open and --sans-ouvrir: two names for the same option, keep only one');
   }
-  return { port, noOpen: noOpen || sansOuvrir, help, updateTimeoutS, demo };
+  return { port, noOpen: noOpen || sansOuvrir, help, updateTimeoutS };
 }
 
 /**
@@ -196,11 +189,11 @@ export function parseServerOptions(argv) {
  */
 const LOCK_WAIT_MS = 4000;
 
-function runScript(scriptPath, { timeoutMs = UPDATE_TIMEOUT_MS, signal, env, args = [] } = {}) {
+function runScript(scriptPath, { timeoutMs = UPDATE_TIMEOUT_MS, signal, env } = {}) {
   return new Promise(resolveProm => {
     if (signal?.aborted) return resolveProm({ code: 1, stdout: '', stderr: 'Server shutting down', timedOut: false });
     // windowsHide: when launched without a console, the server would otherwise flash one per script on Windows
-    const child = spawn(process.execPath, [scriptPath, ...args], {
+    const child = spawn(process.execPath, [scriptPath], {
       stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
       env: { ...(env ?? process.env), CONSO_TOKENS_ATTENTE_MS: String(Math.min(LOCK_WAIT_MS, timeoutMs / 2)) },
     });
@@ -274,61 +267,6 @@ export async function runDefaultUpdate(codeDir, { timeoutMs = UPDATE_TIMEOUT_MS,
   return { ok: true, checks: summary ?? 'unknown', checksDetails: details };
 }
 
-/**
- * Prepares an isolated simulated dataset in a temp directory with no access to real logs or `config.local.json`.
- * @param {string} codeDir dashboard package root directory
- * @param {{ timeoutMs?: number, signal?: AbortSignal }} [options] timeout and abort signal
- * @returns {Promise<{ root: string, dataDir: string, env: Object, cleanup: () => void }>} temp demo environment
- */
-export async function prepareDemo(codeDir, { timeoutMs = UPDATE_TIMEOUT_MS, signal } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'conso-tokens-demo-'));
-  let cleaned = false;
-  const cleanup = () => {
-    if (cleaned) return;
-    try {
-      rmSync(root, { recursive: true, force: true });
-      cleaned = true;
-    } catch { /* already removed or locked: another attempt remains possible */ }
-  };
-
-  const home = join(root, 'home');
-  // The generator writes the demo config there (Antigravity source enabled)
-  const base = join(home, '.conso-tokens');
-  // Also redirect APPDATA / LOCALAPPDATA / XDG_CONFIG_HOME to prevent any leak to the real user profile
-  const env = {
-    ...process.env,
-    HOME: home,
-    USERPROFILE: home,
-    APPDATA: join(home, 'AppData', 'Roaming'),
-    LOCALAPPDATA: join(home, 'AppData', 'Local'),
-    XDG_CONFIG_HOME: join(home, '.config'),
-    CONSO_TOKENS_DIR: base,
-  };
-
-  try {
-    const gen = await runScript(
-      join(codeDir, 'demo/generate-demo.mjs'),
-      { timeoutMs, signal, env, args: [home] },
-    );
-    if (gen.code !== 0) {
-      const msg = gen.timedOut
-        ? timeoutMessage('demo', timeoutMs)
-        : errorMessage(gen.stderr || gen.stdout) || 'Failed to generate simulated data';
-      throw new Error(msg);
-    }
-    const upd = await runDefaultUpdate(codeDir, { timeoutMs, signal, env });
-    if (!upd.ok) {
-      throw new Error(upd.message || `${upd.step ?? 'update'} failed`);
-    }
-    if (signal?.aborted) throw new Error('Server shutting down');
-  } catch (e) {
-    cleanup();
-    throw e;
-  }
-
-  return { root, dataDir: join(base, 'data'), env, cleanup };
-}
-
 function readLimitedBody(req) {
   return new Promise((resolveProm, rejectProm) => {
     const length = Number(req.headers['content-length']);
@@ -398,7 +336,7 @@ function sendJson(res, status, value, extra = {}) {
  * @param {string} options.dataDir data directory containing `export/`
  * @param {(opts: { signal: AbortSignal }) => Promise<Object>} options.runUpdate update runner callback
  * @param {{ read: () => Object, write: (enabled: boolean) => void, capture?: () => () => void } | null}
- *   [options.settings=null] hooks for the "Read Antigravity" toggle (absent in demo mode)
+ *   [options.settings=null] hooks for the "Read Antigravity" toggle (`null`: no toggle)
  * @param {number} [options.port=DEFAULT_PORT] TCP port to bind
  * @returns {{ server: import('node:http').Server, start: () => Promise<{ host: string, port: number, url: string }>,
  *   stop: () => Promise<void> }} server instance and lifecycle controls

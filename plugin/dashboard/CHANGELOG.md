@@ -6,6 +6,13 @@ All notable changes to `conso-tokens` are listed here. The format follows
 
 ## [Unreleased]
 
+### Removed
+
+- `serve --demo` and the simulated data generator are no longer part of the package: the option is now rejected as
+  unknown. With `CLAUDE_CONFIG_DIR`, `SONAR_DATA_DIR` or `SONAR_AGY_QUOTA_LOG` set, the demo could show real local data
+  instead of simulated data only (nothing left the computer). The generator remains in the repository, for tests and
+  screenshots.
+
 ### Fixed
 
 - Trends card, both views: moved the model legend below the subtitle, right above the chart (matching the other chart

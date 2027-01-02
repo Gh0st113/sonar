@@ -8,8 +8,8 @@ How to publish a new version of `conso-tokens` to npm. Summary in [`plugin/dashb
    `[Unreleased]` compares from `conso-tokens-v1.2.3`, and a new `[1.2.3]` link compares the previous tag with
    `conso-tokens-v1.2.3`. Merge it on "ok merge".
 2. Tag `main` and push the tag: `git tag conso-tokens-v1.2.3 <merge commit>`, then `git push origin conso-tokens-v1.2.3`.
-   `.github/workflows/publish-dashboard.yml` checks that the tag matches `package.json`, runs the tests on demo data and
-   publishes with npm trusted publishing (no token on any PC, provenance attached). If it fails on an external setting
+   `.github/workflows/publish-dashboard.yml` checks that the tag matches `package.json`, runs the tests on simulated data
+   and publishes with npm trusted publishing (no token on any PC, provenance attached). If it fails on an external setting
    before publishing (e.g. trusted publisher not set up on npmjs.com), fix that setting and use "Re-run jobs" on that
    run ("Re-run" reuses the tagged commit's workflow and files); never move a published tag. Any fix to a tracked file
    (workflow, tests, `package.json`, code) means a new version.

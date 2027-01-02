@@ -67,12 +67,17 @@ local `node_modules`, `.DS_Store`, generated types, and the dashboard's personal
 same way CI does without writing anything inside the repository:
 
 ```sh
-DEMO_HOME="$(mktemp -d)"
-CONSO_TOKENS_DIR="$DEMO_HOME/.conso-tokens"
-node plugin/dashboard/demo/generate-demo.mjs "$DEMO_HOME"
-HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" CONSO_TOKENS_DIR="$CONSO_TOKENS_DIR" node plugin/dashboard/cli.mjs update
-HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" CONSO_TOKENS_DIR="$CONSO_TOKENS_DIR" npm --prefix plugin/dashboard test
-rm -rf "$DEMO_HOME"
+(
+  # These point at real logs, whatever the home folder is
+  unset CLAUDE_CONFIG_DIR SONAR_DATA_DIR SONAR_AGY_QUOTA_LOG
+  SIMULATED_HOME="$(mktemp -d)"
+  node test/dashboard/simulated-data/generate.mjs "$SIMULATED_HOME"
+  export HOME="$SIMULATED_HOME" USERPROFILE="$SIMULATED_HOME" CONSO_TOKENS_DIR="$SIMULATED_HOME/.conso-tokens"
+  node plugin/dashboard/cli.mjs update
+  npm --prefix plugin/dashboard test
+  # For screenshots, run here: node plugin/dashboard/cli.mjs serve
+  rm -rf "$SIMULATED_HOME"
+)
 ```
 
 ## Engineering rules and invariants
@@ -103,8 +108,8 @@ rm -rf "$DEMO_HOME"
 | Workflow | Triggers | What it checks |
 |---|---|---|
 | [.github/workflows/tests.yml](../.github/workflows/tests.yml) | Every PR and push to `main` | `npm test` on Ubuntu + Windows (Node 22) and `npm run test:claude` on Ubuntu + Windows with pinned `@anthropic-ai/claude-code` |
-| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push to `main` touching the dashboard, its tests, the sonar files they depend on, `.gitattributes`, `.gitignore` or its workflows | Generates demo data in temp, runs `npm --prefix plugin/dashboard test` on Ubuntu + Windows (Node 22 / 24 / 26), checks git working tree stays clean |
-| [.github/workflows/publish-dashboard.yml](../.github/workflows/publish-dashboard.yml) | Push of tag `conso-tokens-v*` | Verifies tag matches `plugin/dashboard/package.json`, runs dashboard tests on demo data, publishes `conso-tokens` to npm via trusted publishing |
+| [.github/workflows/dashboard.yml](../.github/workflows/dashboard.yml) | PR / push to `main` touching the dashboard, its tests, the sonar files they depend on, `.gitattributes`, `.gitignore` or its workflows | Generates simulated data in temp, runs `npm --prefix plugin/dashboard test` on Ubuntu + Windows (Node 22 / 24 / 26), checks git working tree stays clean |
+| [.github/workflows/publish-dashboard.yml](../.github/workflows/publish-dashboard.yml) | Push of tag `conso-tokens-v*` | Verifies tag matches `plugin/dashboard/package.json`, runs dashboard tests on simulated data, publishes `conso-tokens` to npm via trusted publishing |
 
 The GitHub ruleset `protect-main` requires the four `tests.yml` status checks before merging; `dashboard.yml` is path-filtered so it is not listed in the ruleset, but must also be green whenever a PR triggers it.
 
