@@ -675,11 +675,31 @@ test('Fable (#6): bilingual fableStatus, isFableReset and hidden by default on t
     L.fableStatus(cut),
     'projeté (40 %) ; coupée par un reset le 17/11 12:00 UTC (segment retenu : depuis le 17/11 12:00 UTC)',
   );
+  assert.equal(
+    L.cutNote(cut),
+    'coupée par un reset le 17/11 12:00 UTC (segment retenu : depuis le 17/11 12:00 UTC)',
+  );
+  assert.equal(
+    L.cutNote(asText(cut)),
+    'coupée par un reset le 17/11 12:00 UTC (segment retenu : depuis le 17/11 12:00 UTC)',
+  );
+  assert.equal(L.cutNote(h({ etat: 'projete', pct: 40 })), '');
+  assert.equal(L.cutNote({ statut: 'atteint', coupeePremier: '2026-11-17T12:00', coupeeDepuis: '2026-11-17T12:00' }),
+    '');
+  assert.deepEqual(
+    ['9:30', '09:30', '0:20', '14:30'].map(LANGUAGES.fr.timeInfo),
+    ['09:30', '09:30', '00:20', '14:30'],
+  );
+  assert.deepEqual(['9:30 AM', '2:05 PM'].map(LANGUAGES.en.timeInfo), ['9:30 AM', '2:05 PM']);
   setLang('en');
   try {
     assert.equal(
       L.fableStatus(cut),
       'projected (40 %); cut by a reset on 11/17 12:00 UTC (segment kept: from 11/17 12:00 UTC)',
+    );
+    assert.equal(
+      L.cutNote(cut),
+      'cut by a reset on 11/17 12:00 UTC (segment kept: from 11/17 12:00 UTC)',
     );
   } finally {
     setLang('fr');
@@ -773,6 +793,8 @@ test('drawFableCapTable (#6 + #68): follows global period filter like #plafond',
       drawFableCapTable(tbody, {
         period,
         lastDay: () => '2026-11-20',
+        shortDay: (s, y) => shortDay(s, 'fr', y),
+        parisDateTime: (d, y) => parisDateTime(d, 'fr', y),
         table: () => ({ status: 'ok', data: windows }),
         usd: v => `${v} $`,
         compact: v => String(v),
@@ -1401,8 +1423,10 @@ test('#121: compact sticky bar, single global unit toggle and two Refresh button
 
   const fullBtn = createNode({ hidden: true });
   const compactBtn = createNode({ hidden: true });
+  const refreshHint = createNode({ hidden: true });
   const updateBlock = createNode({ hidden: true });
   updateBlock._updateBtn = fullBtn;
+  assert.equal((body.match(/data-maj-texte\s+hidden/g) ?? []).length, 2, 'detail-absent Refresh hints hidden on disk');
 
   globalThis.document = {
     documentElement: { lang: 'fr' },
@@ -1411,6 +1435,7 @@ test('#121: compact sticky bar, single global unit toggle and two Refresh button
     querySelector: sel => (sel === '.cc-maj' ? updateBlock : null),
     querySelectorAll(sel) {
       if (sel === '[data-maj]') return [compactBtn, fullBtn];
+      if (sel === '[data-maj-texte]') return [refreshHint];
       return [];
     },
   };
@@ -1428,7 +1453,7 @@ test('#121: compact sticky bar, single global unit toggle and two Refresh button
       sessions: { status: 'ok', data: [] },
     };
 
-    // Synchronization of both [data-maj] buttons (full + compact)
+    // Synchronization of both [data-maj] buttons (full + compact) and [data-maj-texte] Refresh wording
     let resolve;
     let nextUpdate = () => new Promise(r => { resolve = r; });
     bindUpdateButton({
@@ -1439,6 +1464,7 @@ test('#121: compact sticky bar, single global unit toggle and two Refresh button
     assert.equal(updateBlock.dataset.majActif, undefined);
     assert.equal(compactBtn.hidden, false);
     assert.equal(fullBtn.hidden, false);
+    assert.equal(refreshHint.hidden, false);
     const pUpdate = compactBtn.click();
     assert.equal(updateBlock.dataset.majActif, '1');
     assert.equal(compactBtn.disabled, true);

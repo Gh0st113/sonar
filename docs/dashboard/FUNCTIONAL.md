@@ -73,9 +73,10 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
   week uses compact hour ticks so all 7 days stay visible, with a theme-foreground peak dot). 6 steps use thresholds
   `0.12`, `0.28`, `0.48`, `0.72` of max. `Days` always shows an overview strip (exposing a horizontal ARIA `slider`
   when the grid scrolls). Unknown values get a dashed outline, never 0. Empty or errored `[role="img"]` charts append
-  their status to `aria-label`.
+  their status to `aria-label`. Older exports without `heures` point to `Refresh` on the local server, or `/sonar
+  dashboard` or `conso-tokens update` otherwise.
 - **How to check**: `test/dashboard/hours-page.test.mjs` (stale render cannot overwrite dates, compact typical week,
-  overview slider ARIA and empty-state recovery);
+  overview slider ARIA, empty-state recovery and missing-hours Refresh gating);
   `test/dashboard/antigravity-page.test.mjs` (hour slots and unknown-cost outline).
 - **Code**: `plugin/dashboard/page/charts-view.js`, `plugin/dashboard/page/overview.js`.
 
@@ -92,11 +93,13 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Need**: See how many replies send large prompts (above 150k tokens, cache included).
 - **Rule**: Buckets `0-50k`, `50-100k`, `100-150k`, `150-250k`, `250k+` (input + cache write + read). Goal badge is
   green when share `> 150k` is strictly under `maxShare` (default `0.5`, integer `%` in `0.01`–`1`), and hides when no
-  reply has a known context size. Antigravity
-  excludes replies with missing input or cache read from the share.
+  reply has a known context size. Antigravity excludes replies with missing input or cache read from the share and
+  notes how many replies are not counted there ("context not provided").
 - **How to check**: `test/dashboard/lib/settings.test.mjs` (`contextGoal` validation and default);
-  `test/dashboard/claude-page.test.mjs` (share `> 150k` by period).
-- **Code**: `plugin/dashboard/lib/aggregates.mjs`, `plugin/dashboard/page/view-calc.js`.
+  `test/dashboard/claude-page.test.mjs` (share `> 150k` by period);
+  `test/dashboard/antigravity-page.test.mjs` (`unknownContext` and `missingContext` wording).
+- **Code**: `plugin/dashboard/lib/aggregates.mjs`, `plugin/dashboard/page/view-calc.js`,
+  `plugin/dashboard/page/charts-view.js`.
 
 ### Work folders (`dossiers`)
 - **Need**: Find top work folders and click to filter sessions by folder.
@@ -113,12 +116,15 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Need**: Find the costliest or largest conversations (with subagents) active in the period.
 - **Rule**: Keeps sessions whose first-to-last active day overlaps the period; filters text, folder and model before
   taking the top 30 (by cost or tokens). Numeric sorts keep `null` ("unknown"/"not provided") at the bottom in both
-  directions; an errored sessions table clears stale toolbar controls. CSV exports all matches. Shows main model (most
-  replies), start time in the configured time zone, max main context (no subagents) and subagent share.
+  directions; an errored sessions table clears stale toolbar controls. Hovering a row breaks down per-type tokens
+  (including Antigravity `thinking_tokens` when provided, marked outside total); CSV exports all matches. Shows main
+  model (most replies), start time in the configured time zone, max main context (no subagents) and subagent share.
 - **Left out on purpose**: Sorting by session ID was removed in 0.10.0 (`plugin/dashboard/CHANGELOG.md`).
 - **How to check**: `test/dashboard/labels.test.mjs` (filtering before top 30, subagent column, tools);
-  `test/dashboard/claude-page.test.mjs` (CSV token detail, partial cost).
-- **Code**: `plugin/dashboard/page/charts-calc.js`, `plugin/dashboard/page/tables.js`.
+  `test/dashboard/claude-page.test.mjs` (CSV token detail, partial cost);
+  `test/dashboard/antigravity-page.test.mjs` (hover token breakdown including `thinking_tokens`).
+- **Code**: `plugin/dashboard/page/charts-calc.js`, `plugin/dashboard/page/tables.js`,
+  `plugin/dashboard/page/charts-view.js`.
 
 ### Data quality (`qualite`)
 - **Need**: Know what is missing, assumed, incomplete or counted apart across all models.
@@ -178,7 +184,10 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Need**: See what the weekly cap on Fable models is worth (main replies and advisor steps). It is a cap inside the
   weekly limit, not an extra allowance. What Fable costs is in "By model".
 - **Rule**: Uses `fable` banners and readings `>= 10%`, excluding `fableCredits`. Off-PC heuristic is skipped (lower
-  cap would false-trigger). `$0` cap reads unknown. Cut windows split per counter with `↺`. Card hides if none exist.
+  cap would false-trigger). `$0` cap reads unknown. Cut windows split per counter with `↺`; the table formats opening
+  dates as localized short days (adding the year across multiple years) and uses the same status badges across single
+  and split windows (keeping abbreviated state details such as exceeded projections or `100%` projected notes). Card
+  hides if none exist.
 - **Left out on purpose**: Table spend stays in dollars even in tokens view (stated on the page).
 - **How to check**: `test/dashboard/lib/weekly.test.mjs` (cut windows, `$0` cap, credits excluded);
   `test/dashboard/cap-page.test.mjs` (cut Fable chart and table rows).
@@ -200,10 +209,11 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
 - **Need**: Show official Gemini quota gauge and Claude/GPT quota without estimating caps.
 - **Rule**: Reads `gemini` and `3p` pools from sonar's log (`presence` lines included); Claude/GPT sits folded below.
   Weeks open on first use (`0%` with no fixed reset = "not started"). Drop `>= 5` pts without bounce marks an early
-  reset; pace restarts only if `pct === 0` or `pct <= 5` within `1 h`. Past resets show unknown.
+  reset; pace restarts only if `pct === 0` or `pct <= 5` within `1 h`. Past resets show unknown; older exports without
+  `quotas` suggest `Refresh` only when served locally.
 - **Left out on purpose**: No dollar cap (point price varies too much across Gemini models).
 - **How to check**: `test/dashboard/lib/quotas-antigravity.test.mjs` (early reset, bounce filter, undated drop);
-  `test/dashboard/quotas-page.test.mjs` (not started, past reset, folded Claude/GPT line).
+  `test/dashboard/quotas-page.test.mjs` (not started, past reset, folded Claude/GPT line, older-export Refresh gating).
 - **Code**: `plugin/dashboard/lib/quotas-antigravity.mjs`, `plugin/dashboard/lib/sources/antigravity-quotas.mjs`.
 
 ### "Read Antigravity" switch
@@ -240,7 +250,8 @@ Guide for contributors and coding agents maintaining `plugin/dashboard/` (`conso
   topbar age lines collapse without leaving a grid gap. Unit
   switches `dollars`/`tokens` (default sort follows; topbar stays top-aligned when the summary wraps).
   Below `960 px`, sticky controls and section nav show scroll-edge shadows, and scrollspy centers the active link
-  horizontally. Languages (`fr`, `en`) cover all text.
+  horizontally. Languages (`fr`, `en`) cover all text, with French local timestamps formatted consistently in 24-hour
+  `HH:MM` across cycle/declared resets, data age and pace forecasts (UTC cycle setting labels keep `h UTC`).
   Theme `auto` deletes `cc-theme` so OS decides. Stored in `localStorage` per origin.
 - **How to check**: `test/dashboard/lib/server.test.mjs` (3-year anchor, presets, custom range);
   `test/dashboard/labels.test.mjs` (single period bar, `Dates…` focus restoration, segmented focus, `[role="img"]`

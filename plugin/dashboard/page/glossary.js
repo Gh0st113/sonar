@@ -24,7 +24,7 @@ export const LANGUAGES = {
     decimal: ',',
     sep: ' : ',
     currency: n => numberFormatter('fr-FR').format(Number(n)) + ' $',
-    timeInfo: s => s.replace(':', ' h '),
+    timeInfo: s => s.padStart(5, '0'),
     utcTime: (h, m) => (m === '00' ? `${+h} h UTC` : `${+h} h ${m} UTC`),
     rangePhrase: (start, end) => (end ? `du ${start} au ${end}` : `le ${start}`),
     // Intl outputs "1 déc."; in French, only the first of the month is ordinal
@@ -214,10 +214,6 @@ export const GLOSSARY = {
   'vue.jourParJour': { fr: 'Jour par jour', en: 'Day by day' },
   'vue.parSemaine': { fr: 'Semaine par semaine, du lundi au dimanche', en: 'Week by week, Monday to Sunday' },
   'vue.parMois': { fr: 'Mois par mois', en: 'Month by month' },
-  'vue.heuresAbsentes': {
-    fr: 'Données par heure absentes de cet export : cliquez sur Actualiser ou lancez conso-tokens update.',
-    en: 'No hourly data in this export: click Refresh or run conso-tokens update.',
-  },
   'vue.genre.relu': { fr: 'Contexte relu (cache)', en: 'Context read back (cache)' },
   'vue.genre.entree': { fr: 'Entrée neuve', en: 'Fresh input' },
   'vue.genre.ecriture': { fr: 'Écriture du cache', en: 'Cache write' },

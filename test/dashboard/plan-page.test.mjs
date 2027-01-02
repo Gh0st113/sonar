@@ -108,7 +108,7 @@ test('detail: day, time and next reset come from the configured cycle', t => {
   const read = (name, lang) => draw(name, { reglages: ok([SETTINGS]) }, { lang }).textContent;
   assert.equal(read('cycleJour', 'fr'), 'mercredi');
   assert.equal(read('heureReset', 'fr'), '8 h 30 UTC');
-  assert.equal(read('prochain', 'fr'), 'mercredi 30 décembre à 9:30 (Europe/Paris)');
+  assert.equal(read('prochain', 'fr'), 'mercredi 30 décembre à 09:30 (Europe/Paris)');
   assert.equal(read('cycleJour', 'en'), 'Wednesday');
 });
 
@@ -154,7 +154,7 @@ function readCard(t, {
 
 test('pace: marker, remaining time and badge, in both languages', t => {
   t.mock.timers.enable({ apis: ['Date'] });
-  const reset = 'Remise à zéro mercredi 23 décembre à 9:30, dans';
+  const reset = 'Remise à zéro mercredi 23 décembre à 09:30, dans';
   const calm = readCard(t, { consomme: 78 });
   assert.equal(calm.text, `50 % de la semaine écoulée. ${reset} 3 j 12 h.`);
   assert.deepEqual([calm.badge, calm.alert, calm.marker],
@@ -171,13 +171,13 @@ test('pace: marker, remaining time and badge, in both languages', t => {
   for (const consomme of [100, 100.05]) {
     assert.equal(readCard(t, { consomme, heureUTC: '08:35', readAt: '2026-12-19T20:35:00Z' }).badge, exact.badge);
   }
-  // 112 h after opening: Monday Dec 21 0:30 UTC, 1:30 Paris, rounded to 2 h; 55 h 30 before Wednesday 9:30
+  // 112 h after opening: Monday Dec 21 0:30 UTC, 1:30 Paris, rounded to 02:00; 55 h 30 before Wednesday 09:30
   const early = readCard(t, { consomme: 150 });
   assert.deepEqual([early.badge, early.alert],
-    ['Au rythme actuel : plafond atteint lundi 21 décembre vers 2 h, 2 j 7 h trop tôt', true]);
-  // Cap at 3:20, read at 3:10: the round hour (3 h) would already be in the past
+    ['Au rythme actuel : plafond atteint lundi 21 décembre vers 02:00, 2 j 7 h trop tôt', true]);
+  // Cap at 3:20, read at 3:10: the round hour (03:00) would already be in the past
   assert.equal(readCard(t, { consomme: 187, now: '2026-12-20T02:10:00Z' }).badge,
-    'Au rythme actuel : plafond atteint dimanche 20 décembre vers 3:30, 3 j 6 h trop tôt');
+    'Au rythme actuel : plafond atteint dimanche 20 décembre vers 03:30, 3 j 6 h trop tôt');
   const english = readCard(t, { consomme: 78, lang: 'en' });
   assert.equal(english.text, '50% of the week gone. Reset on Wednesday, December 23 at 9:30 AM, in 3 d 12 h.');
   assert.equal(english.badge, 'At this pace: about 78% at the reset');
@@ -290,7 +290,7 @@ test('pace: after a declared reset, and Refresh button hint on local server', t 
   assert.deepEqual([cut.badge, cut.marker], ['Au rythme actuel : environ 50 % à la remise à zéro', '30%']);
   // Bar starts from the reset, so does the title; week start stays beside its total
   assert.equal(cut.header.replace(/\s/g, ' '),
-    'Semaine de forfait en cours, depuis le reset du vendredi 18 décembre à 9:30'
+    'Semaine de forfait en cours, depuis le reset du vendredi 18 décembre à 09:30'
     + '30 $ depuis le reset, sur environ 200 $ projetés. Semaine entière (depuis le mercredi 16 décembre) : 100 $.');
   const english = readCard(t, { ...reset, lang: 'en' });
   assert.match(english.text, /^Since the reset, 30% of the time is gone\. /);
@@ -304,7 +304,7 @@ test('pace: after a declared reset, and Refresh button hint on local server', t 
     /sur environ 85 \$ projetés, plus 15 % du forfait pris hors de ce PC\. Semaine entière/);
   assert.deepEqual([card.widths, card.figure], [[30, 15], '45 %']);
   // 45% in 36 h: 100% in 80 h, Monday Dec 21 at 16:30 UTC, 17:30 Paris
-  assert.match(card.badge, /plafond atteint lundi 21 décembre vers 18 h/);
+  assert.match(card.badge, /plafond atteint lundi 21 décembre vers 18:00/);
   assert.match(normSpace(readCard(t, { ...measured, lang: 'en' }).header),
     /out of about \$85 projected, plus 15% of the plan used off this PC\. Whole week/);
   const pastCap = { consomme: 196, now: '2026-12-20T06:30:00Z', localServer: true };
@@ -323,7 +323,7 @@ test('pace: data older than an hour, cap passed, or forecast impossible', t => {
   // Unknown cap: reset remains, without marker or badge
   const noCap = readCard(t, { consomme: 78, plafond: null, sortie: null });
   assert.deepEqual([noCap.text, noCap.bar, noCap.badge],
-    ['Remise à zéro mercredi 23 décembre à 9:30, dans 3 j 12 h.', false, undefined]);
+    ['Remise à zéro mercredi 23 décembre à 09:30, dans 3 j 12 h.', false, undefined]);
   // First day, 23 h 30 out of 168: marker and its sentence, no forecast
   const early = readCard(t, { consomme: 78, readAt: '2026-12-17T08:00:00Z', now: '2026-12-17T08:00:00Z' });
   assert.match(early.text, /^14 % de la semaine écoulée\. Remise .+, dans 6 j\.$/);
@@ -335,7 +335,7 @@ test('pace: data older than an hour, cap passed, or forecast impossible', t => {
   ]) {
     const card = readCard(t, scenario);
     assert.deepEqual([card.text, card.bar, card.marker, card.badge],
-      [`Remise à zéro mercredi 23 décembre à 9:30, dans ${expected}.`, true, undefined, undefined]);
+      [`Remise à zéro mercredi 23 décembre à 09:30, dans ${expected}.`, true, undefined, undefined]);
   }
   assert.equal(readCard(t, { consomme: 78, now: '2026-12-23T08:30:00Z' }).text, undefined, 'week ended');
 });

@@ -387,7 +387,7 @@ function drawGeminiQuota(node, ctx) {
   if (q) { node.replaceChildren(...quotaContent(q, 'Gemini', 'h2', ctx)); return; }
   let reason = p.none;
   if (status === 'error') reason = tr('etat.erreur');
-  else if (status !== 'ok') reason = p.oldExport;
+  else if (status !== 'ok') reason = p.oldExport(onLocalServer());
   node.replaceChildren(el('h2', '', p.title('Gemini')), el('p', 'cc-muted', reason));
 }
 
@@ -718,7 +718,10 @@ function drawHoursScale(node, ctx) {
 }
 
 function drawHoursSummary(node, ctx) {
-  if (ctx.table('heures').status === 'missing') { node.textContent = tr('vue.heuresAbsentes'); return; }
+  if (ctx.table('heures').status === 'missing') {
+    node.textContent = viewPhrases(ctx).missingHours(onLocalServer());
+    return;
+  }
   const h = computeHours(ctx), p = viewPhrases(ctx);
   const chunks = [p.slots(ctx.inTokens(), ctx.timeZone())];
   if (h?.busiest) chunks.push(p.busiest(h.busiest.period, ctx.pctFine(h.busiest.share)));
@@ -894,13 +897,17 @@ function drawSessions(tbody, ctx) {
     if (r.lectureCache === undefined) return row;
     row.addEventListener('pointermove', ev => {
       const box = frame.getBoundingClientRect();
-      tooltip.show(ctx.modelName(r.modele), [
+      const lines = [
         [null, tr('vue.genre.relu'), tokensText(r.lectureCache, ctx)],
         [null, tr('vue.genre.entree'), tokensText(r.entree, ctx)],
         [null, tr('vue.genre.ecriture'), tokensText(r.ecritureCache, ctx)],
         [null, tr('vue.sortie'), tokensText(r.sortie, ctx)],
-        [null, tr('vue.sousAgents'), tokensText(r.sousAgents, ctx)],
-      ], ev.clientX - box.left, ev.clientY - box.top);
+      ];
+      if (r.reflexion != null) {
+        lines.push([null, `${tr('vue.genre.reflexion')} (${tr('vue.horsTotal')})`, tokensText(r.reflexion, ctx)]);
+      }
+      lines.push([null, tr('vue.sousAgents'), tokensText(r.sousAgents, ctx)]);
+      tooltip.show(ctx.modelName(r.modele), lines, ev.clientX - box.left, ev.clientY - box.top);
     });
     row.addEventListener('pointerleave', () => tooltip.hide());
     return row;

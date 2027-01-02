@@ -285,15 +285,15 @@ export const ctx = {
   parisDay: d => cachedFormatter(`jour:${ctx.timeZone()}`, () => new Intl.DateTimeFormat('sv-SE', {
     timeZone: ctx.timeZone(),
   })).format(d),
-  parisTime: d => cachedFormatter(
+  parisTime: d => LANGUAGES[state.lang].timeInfo(cachedFormatter(
     `heure:${state.lang}:${ctx.timeZone()}`,
     () => new Intl.DateTimeFormat(LANGUAGES[state.lang].locale, {
       timeZone: ctx.timeZone(),
       hour: 'numeric',
       minute: '2-digit',
     }),
-  ).format(d),
-  timeText: d => LANGUAGES[state.lang].timeInfo(ctx.parisTime(d)),
+  ).format(d)),
+  timeText: d => ctx.parisTime(d),
   // Local time as decimal hours (14.5 for 14:30); hourCycle h23 avoids "24:00" at midnight.
   parisTimeDec(d) {
     const parts = cachedFormatter(`dec:${ctx.timeZone()}`, () => new Intl.DateTimeFormat('en-GB', {

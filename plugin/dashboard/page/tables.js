@@ -257,6 +257,27 @@ export function drawCapTable(tbody, ctx) {
 }
 
 /**
+ * Builds the status cell of a Fable window or reset-split counter, keeping `.cc-pastille` badges uniform across
+ * single and split windows while preserving abbreviated state details, pre-parts cut notes and promotions.
+ * @param {object} r Fable window row or counter part
+ * @param {object} ctx page context
+ * @param {boolean} multi whether displayed windows span multiple years
+ * @returns {HTMLTableCellElement} status table cell
+ */
+function fableStatusCell(r, ctx, multi) {
+  const badge = labels.weeklyBadge(r);
+  const detail = labels.fableDetail(r);
+  const cut = labels.cutNote(r, iso => ctx.parisDateTime(utcInstant(iso), multi));
+  const promo = r.etat === undefined ? '' : labels.promo(r);
+  return cell('',
+    ...(badge.text ? [el('span', `cc-pastille cc-${badge.tone}`, badge.text)] : []),
+    ...(detail ? [small(detail)] : []),
+    ...(cut ? [small(cut)] : []),
+    ...(promo ? [small(promo)] : []),
+  );
+}
+
+/**
  * Builds rows for a Fable window split by a reset: total header row followed by one row per counter.
  * @param {object} r Fable window row with `parties`
  * @param {object} ctx page context
@@ -267,15 +288,13 @@ export function drawCapTable(tbody, ctx) {
 function cutWindowRows(r, ctx, multi, amountsOf) {
   const { parties: parts } = r, used = numberOrNull(r.consomme);
   const head = el('tr', 'cc-plafond-groupe',
-    cell('', r.semaine), cell('', small(labels.counters(parts.length))),
+    cell('', ctx.shortDay(r.semaine, multi)), cell('', small(labels.counters(parts.length))),
     cell('cc-num', used === null ? NO_VALUE : ctx.usd(used), small(tr('plafond.auTotal'))), cell('cc-num'),
     cell('cc-num cc-hide-narrow'));
-  head.dataset.key = r.debutFenetre;
+  head.dataset.key = r.debutFenetre || r.semaine;
   return [head, ...parts.map((p, i) => {
-    const badge = labels.weeklyBadge(p), promo = labels.promo(p);
     const row = el('tr', `cc-plafond-partie${i < parts.length - 1 ? ' cc-plafond-groupe' : ''}`,
-      cell('', small(partName(parts, i, ctx, multi))),
-      cell('', el('span', `cc-pastille cc-${badge.tone}`, badge.text), ...(promo ? [small(promo)] : [])));
+      cell('', small(partName(parts, i, ctx, multi))), fableStatusCell(p, ctx, multi));
     fillRow(row, amountsOf(p));
     return row;
   })];
@@ -304,13 +323,9 @@ export function drawFableCapTable(tbody, ctx) {
       tbody.append(...cutWindowRows(r, ctx, multi, amounts));
       continue;
     }
-    const row = document.createElement('tr');
+    const row = el('tr', '', cell('', ctx.shortDay(r.semaine, multi)), fableStatusCell(r, ctx, multi));
     row.dataset.key = r.debutFenetre || r.semaine;
-    fillRow(row, [
-      [r.semaine],
-      [labels.fableStatus(r, iso => ctx.parisDateTime(utcInstant(iso), multi))],
-      ...amounts(r),
-    ]);
+    fillRow(row, amounts(r));
     tbody.append(row);
   }
 }

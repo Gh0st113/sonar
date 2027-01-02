@@ -108,7 +108,7 @@ test('table: clicking a row toggles its detail, preserved across redraws', () =>
   rows[0].listeners.click({ detail: 1 });
   assert.deepEqual([detail(0).hidden, button.getAttribute('aria-expanded')], [false, 'true']);
   const read = detail(0).textContent.replace(/\s/g, ' ');
-  assert.match(read, /reset complet déclaré.*24 décembre à 0 h 20 \(bouton\)/);
+  assert.match(read, /reset complet déclaré.*24 décembre à 00:20 \(bouton\)/);
   assert.doesNotMatch(read, /Fable/);
   assert.match(read, /Segment retenu depuis20 déc\., 11:00/);
   assert.match(read, /Fourchette du plafond480 \$ à 520 \$/);
@@ -246,7 +246,7 @@ test('cut week: clicking a part opens the detail, week first then each counter',
   trs[0].listeners.click({ detail: 1 });
   assert.equal(detail.hidden, true);
   const read = clean(detail.textContent);
-  assert.match(read, new RegExp('^reset complet déclaré.*23 décembre à 16 h 10.*Consommé \\(sortie\\)1,5 M.*ForfaitPro'
+  assert.match(read, new RegExp('^reset complet déclaré.*23 décembre à 16:10.*Consommé \\(sortie\\)1,5 M.*ForfaitPro'
     + 'avant le reset du 23 déc\\..*atteint.*118 \\$ à 122 \\$.*≈ 25 pts sur 100 %.*promo partielle'
     + 'depuis le reset du 23 déc\\..*projeté \\(30 %\\).*promo ×2$'));
   assert.doesNotMatch(read, /Segment retenu/);
@@ -335,18 +335,32 @@ const WINDOW = fableCounter({
 const SINGLE = fableCounter({ semaine: '2026-12-13', debutFenetre: '2026-12-13T10:00', parties: [] });
 
 test('Fable table, cut window: total in header row, then one row per counter', () => {
-  const read = (...windows) => {
+  const buildBody = (...windows) => {
     const body = new Node('tbody');
     drawFableCapTable(body, makeCtx({ plafondsFable: ok(windows) }));
-    return body.children.map(l => texts(l).map(clean));
+    return body;
   };
+  const read = (...windows) => buildBody(...windows).children.map(l => texts(l).map(clean));
   const expected = [
-    ['2026-12-20', '2 compteurs', '80 $au total', '', ''],
+    ['20 déc.', '2 compteurs', '80 $au total', '', ''],
     ['avant le reset du 23 déc.', 'atteint', '50 $', '50 $', '500 k'],
     ['depuis le reset du 23 déc.', 'à 40 %', '30 $', '75 $', '750 k'],
   ];
-  const single = ['2026-12-13', 'atteint', '50 $', '50 $', '500 k'];
+  const single = ['13 déc.', 'atteint', '50 $', '50 $', '500 k'];
   assert.deepEqual(read(SINGLE, WINDOW), [single, ...expected]);
+  // Normal and reset-split rows share the exact same .cc-pastille badge and promo sub-label styling (#139)
+  const projectedSingle = fableCounter({
+    semaine: '2025-12-28', debutFenetre: '2025-12-28T10:00', etat: 'projete', pct: 40, promo: 'pure',
+    multiplicateur: 2, parties: [],
+  });
+  const multiBody = buildBody(projectedSingle, WINDOW);
+  assert.deepEqual(multiBody.children.map(l => texts(l)[0]).map(clean), [
+    '28 déc. 2025', '20 déc. 2026', 'avant le reset du 23 déc. 2026', 'depuis le reset du 23 déc. 2026',
+  ]);
+  const singleBadge = multiBody.children[0].children[1].querySelector('.cc-pastille');
+  const partBadge = multiBody.children[3].children[1].querySelector('.cc-pastille');
+  assert.deepEqual([singleBadge.className, singleBadge.textContent], [partBadge.className, partBadge.textContent]);
+  assert.equal(clean(texts(multiBody.children[0])[1]), 'à 40 %promo ×2');
   state.unit = 'jetons';
   assert.deepEqual(read(WINDOW), expected, 'table usage stays in dollars');
   setLang('en');
@@ -356,13 +370,28 @@ test('Fable table, cut window: total in header row, then one row per counter', (
     multiplicateur: 2,
   };
   assert.deepEqual(read({ ...WINDOW, parties: [WINDOW.parties[0], noCap] }), [
-    ['2026-12-20', '2 counters', '$80in total', '', ''],
+    ['Dec 20', '2 counters', '$80in total', '', ''],
     ['before the reset on Dec 23', 'reached', '$50', '$50', '500K'],
     ['after the reset on Dec 23', 'no readingpromo ×2', '$30', '', ''],
   ]);
   setLang('fr');
   const { parties: _, ...legacy } = WINDOW;
+  const legacyBody = buildBody(legacy);
+  assert.equal(legacyBody.children[0].children[1].querySelector('.cc-pastille')?.textContent, 'atteint');
   assert.match(read(legacy)[0][1], /coupée par un reset le 23 déc.*segment retenu/, 'pre-parts export');
+  // Abbreviated states (exceeded projection, 100% projected, reset) keep their statusOnly sub-note; statut-only
+  // rows never append duplicate notes (#139)
+  const extraRows = [
+    fableCounter({ semaine: '2026-12-06', etat: 'depasse', pct: 62, enCours: true, plafond: null, sortie: null }),
+    fableCounter({ semaine: '2026-11-29', etat: 'pasAtteint', pct: 56, projete100: true, plafond: null, sortie: null }),
+    { semaine: '2026-11-22', debutFenetre: '2026-11-22T10:00', statut: 'atteint (ancien)', promo: 'pure',
+      multiplicateur: 2, coupeePremier: '2026-11-24T10:00', coupeeDepuis: '2026-11-24T10:00', consomme: 20 },
+  ];
+  assert.deepEqual(read(...extraRows).map(l => l[1]), [
+    'non mesurableen cours (projection à 62 % dépassée)',
+    'fini à 56 %pas atteint (fini à 56 %, 100 % projeté)',
+    'atteint (ancien)',
+  ]);
 });
 
 test('Fable chart, cut window: one bar and cap per counter in chosen unit, plus ↺', () => {

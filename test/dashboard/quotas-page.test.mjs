@@ -41,10 +41,11 @@ const install = (quotas, lang = 'fr') => {
   setLang(lang);
   Object.assign(state, { loaded: true, source: 'antigravity', tables: { reglages: SETTINGS, quotas } });
 };
-function draw(name, quotas, lang) {
+function draw(name, quotas, lang, { localServer = false } = {}) {
   install(quotas, lang);
   const el = new Node('div');
   globalThis.document = createDocument(s => (s === `[data-draw="${name}"]` ? [el] : []));
+  if (localServer) document.head = { querySelector: s => (s.includes('conso-local-api') ? {} : null) };
   drawOne(name);
   return el;
 }
@@ -183,7 +184,16 @@ test('no reading, older export or unreadable table: a distinct reason for each',
   assert.match(text('vueQuotaGemini', ok([])), /Aucun relevé\. .+ plugin sonar/);
   const { quotas } = antigravityView({});
   assert.equal(quotas.status, 'missing');
-  assert.match(text('vueQuotaGemini', quotas), /version précédente/);
+  // Standalone file:// / static page: no Refresh button, points to /sonar tableau (/sonar dashboard) or CLI (#139)
+  const standaloneFr = text('vueQuotaGemini', quotas, 'fr');
+  assert.match(standaloneFr, /version précédente.*Lancez \/sonar tableau ou conso-tokens update\.$/);
+  assert.doesNotMatch(standaloneFr, /Actualiser/);
+  const standaloneEn = text('vueQuotaGemini', quotas, 'en');
+  assert.match(standaloneEn, /earlier version.*Run \/sonar dashboard or conso-tokens update\.$/);
+  assert.doesNotMatch(standaloneEn, /Refresh/);
+  // Local server (conso-local-api): Refresh button exists and is suggested
+  assert.match(text('vueQuotaGemini', quotas, 'fr', { localServer: true }), /Cliquez sur Actualiser ou lancez/);
+  assert.match(text('vueQuotaGemini', quotas, 'en', { localServer: true }), /Click Refresh or run/);
   assert.equal(antigravityView({ quotas_antigravity: { status: 'error', data: [] } }).quotas.status, 'error');
   assert.match(text('vueQuotaGemini', { status: 'error', data: [] }), /^Semaine Gemini./);
 });

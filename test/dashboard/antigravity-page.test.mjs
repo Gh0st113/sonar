@@ -832,11 +832,15 @@ test('context size: share above 150k over known replies, missing ones are stated
     VIEW_DRAWS.vueObjectif(goalEl, ctx);
     assert.equal(goalEl.hidden, false);
     assert.match(drawText('vueObjectif'), /^60 % des réponses au-delà de 150k .*pas atteint$/);
-    assert.match(drawText('vueContexte'), / 1 1 réponse hors de ce compte : contexte non fourni\.$/);
+    assert.match(drawText('vueContexte'), / 1 1 réponse non comptée ici : contexte non fourni\.$/);
     filterModel('claude-opus-5-5');
     assert.deepEqual([computeContext(ctx).largeShare, computeContext(ctx).unknown], [0, 0]);
     assert.doesNotMatch(drawText('vueContexte'), /fourni/);
   }, { raw: DETAILS });
+  const twoUnknown = withDetail({ appels: 3, sizes: { '0-50k': 1, sansContexte: 2 } });
+  await withView(() => {
+    assert.match(drawText('vueContexte'), / 0 2 réponses non comptées ici : contexte non fourni\.$/);
+  }, { raw: twoUnknown });
 });
 
 test('context size: only unknown replies, card explains instead of staying empty', async () => {
@@ -1262,6 +1266,31 @@ test('Claude sessions: per-type tokens on hover, nothing for an older export', a
     });
   }
   await withPage({ ...claude(), sessions: ok([legacy]) }, {}, () => assert.equal(hover().open, false));
+
+  // Antigravity sessions (#139): omits Reasoning when reflexion is null, includes it (outside total) when provided
+  await withView(() => {
+    assert.deepEqual(hover().lines.map(l => l.replace(/[\u00a0\u202f]/g, ' ')), [
+      'Gemini 4 Carbon', 'Contexte relu (cache) : 80', 'Entrée neuve : 10', 'Écriture du cache : non fourni',
+      'Sortie : 10', 'Sous-agents : 0',
+    ]);
+  }, { raw: { ...both(), sessions_antigravity: ok([session({ reflexion: null })]) } });
+  const withReasoning = { ...both(), sessions_antigravity: ok([session({ reflexion: 1500, sousAgents: 20 })]) };
+  await withView(() => {
+    assert.deepEqual(hover().lines.map(l => l.replace(/[\u00a0\u202f]/g, ' ')), [
+      'Gemini 4 Carbon', 'Contexte relu (cache) : 80', 'Entrée neuve : 10', 'Écriture du cache : non fourni',
+      'Sortie : 10', 'Réflexion (hors total) : 1,5 k', 'Sous-agents : 20',
+    ]);
+  }, { raw: withReasoning });
+  await withView(() => {
+    assert.deepEqual(hover().lines.map(l => l.replace(/[\u00a0\u202f]/g, ' ')), [
+      'Gemini 4 Carbon', 'Context read back (cache): 80', 'Fresh input: 10', 'Cache write: not provided',
+      'Output: 10', 'Reasoning (not in total): 1.5K', 'Subagents: 20',
+    ]);
+  }, { raw: withReasoning, lang: 'en' });
+  // reflexion: 0 is a known zero (not null), so it stays visible rather than being omitted (#139)
+  await withView(() => {
+    assert.ok(hover().lines.some(l => l.replace(/[\u00a0\u202f]/g, ' ') === 'Réflexion (hors total) : 0'));
+  }, { raw: { ...both(), sessions_antigravity: ok([session({ reflexion: 0 })]) } });
 });
 
 test('sessions: any session active during the period, even if finished later', async () => {

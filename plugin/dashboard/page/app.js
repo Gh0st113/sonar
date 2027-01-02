@@ -9,7 +9,7 @@ import {
 } from './data.js';
 import { state, ctx, cachedFormatter, writeStorage, readStorage } from './context.js';
 import { markMissing, syncAriaLabel } from './charts-core.js';
-import { bindReload, mountUpdateCard } from './update.js';
+import { bindReload, mountUpdateCard, onLocalServer } from './update.js';
 import {
   antigravityMissingDetail, serializeTools, parseTools, visibleTools, initialSource, displayableSource,
   readableSource, presentSources, antigravityView,
@@ -668,6 +668,10 @@ function installTables() {
   state.lastDay = lastDataDay(loaded);
   state.years = dataYears(loaded);
   state.tables = loaded;
+  const localServer = onLocalServer();
+  document.querySelectorAll('[data-maj-texte]').forEach(el => {
+    el.hidden = !localServer;
+  });
   document.querySelectorAll('[data-detail-absent]').forEach(el => {
     el.hidden = !(antigravity ? antigravityMissingDetail : missingDetail)(state.raw);
   });

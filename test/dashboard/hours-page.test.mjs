@@ -269,3 +269,43 @@ test('typical week (#139): drawOne clears prior [data-absent] suffix before copy
     state.lastDay = prevLast;
   }
 });
+
+test('missing hours summary (#139): suggests Refresh only when conso-local-api is present', () => {
+  const prevDoc = globalThis.document;
+  const prevLang = state.lang;
+  const read = (lang, localServer) => {
+    state.lang = labels.lang = lang;
+    labels.formats = LANGUAGES[lang];
+    globalThis.document = {
+      ...prevDoc,
+      head: localServer ? { querySelector: s => (s.includes('conso-local-api') ? {} : null) } : undefined,
+    };
+    const el = new Node('p');
+    VIEW_DRAWS.vueResumeHeures(el, Object.create(pageCtx, Object.getOwnPropertyDescriptors({
+      lang, table: () => ({ status: 'missing', data: [] }),
+    })));
+    return el.textContent;
+  };
+  try {
+    assert.equal(
+      read('fr', false),
+      'Données par heure absentes de cet export : lancez /sonar tableau ou conso-tokens update.',
+    );
+    assert.equal(
+      read('en', false),
+      'No hourly data in this export: run /sonar dashboard or conso-tokens update.',
+    );
+    assert.equal(
+      read('fr', true),
+      'Données par heure absentes de cet export : cliquez sur Actualiser ou lancez conso-tokens update.',
+    );
+    assert.equal(
+      read('en', true),
+      'No hourly data in this export: click Refresh or run conso-tokens update.',
+    );
+  } finally {
+    globalThis.document = prevDoc;
+    state.lang = labels.lang = prevLang;
+    labels.formats = LANGUAGES[prevLang];
+  }
+});
