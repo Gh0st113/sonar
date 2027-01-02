@@ -168,6 +168,7 @@ export function mountUpdateCard({
 
   card.hidden = false;
   for (const b of buttons) b.hidden = false;
+  for (const node of document.querySelectorAll?.('[data-maj-texte]') ?? []) node.hidden = false;
 
   const run = async choice => {
     if (isUpdateRunning()) return;

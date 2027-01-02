@@ -137,6 +137,12 @@ export const PHRASES = {
       }[grain]),
       hoursWindow: (span, scrollable) => (scrollable ? `Fenêtre active : ${span}` : span),
       hoursOverview: (count, span) => `Vue d’ensemble · ${count} (${span})`,
+      missingHours: hasButton => (
+        'Données par heure absentes de cet export : '
+        + (hasButton
+          ? 'cliquez sur Actualiser ou lancez conso-tokens update.'
+          : 'lancez /sonar tableau ou conso-tokens update.')
+      ),
       compactionTokens: text => ` (${text} jetons)`,
       trendsTitle: (grain, inTokens, withPlan) => {
         const week = withPlan ? 'semaine de forfait' : 'semaine';
@@ -188,7 +194,7 @@ export const PHRASES = {
         reset: date => `Remise à zéro ${date}, dans `,
         forecast: pct => `Au rythme actuel : environ ${pct} à la remise à zéro`,
         cap: (day, time, early) => (
-          `Au rythme actuel : plafond atteint ${day} vers ${time.replace(':00', ' h')}, ${early} trop tôt`
+          `Au rythme actuel : plafond atteint ${day} vers ${time}, ${early} trop tôt`
         ),
         exceeded: hasButton => (
           `Au rythme actuel : plafond sans doute déjà atteint${hasButton ? ', cliquez sur Actualiser' : ''}`
@@ -209,14 +215,19 @@ export const PHRASES = {
         ),
         ended: date => `Remis à zéro ${date}. Pas de nouveau relevé depuis.`,
         none: 'Aucun relevé. Le pourcentage officiel vient du plugin sonar pour Antigravity.',
-        oldExport: 'Cet export vient d\'une version précédente. '
-          + 'Cliquez sur Actualiser ou lancez conso-tokens update.',
+        oldExport: hasButton => (
+          'Cet export vient d\'une version précédente. '
+          + (hasButton
+            ? 'Cliquez sur Actualiser ou lancez conso-tokens update.'
+            : 'Lancez /sonar tableau ou conso-tokens update.')
+        ),
         summary: pct => `Claude et GPT : ${pct ?? 'inconnu'}`,
       },
       above150k: ' des réponses au-delà de 150k ',
-      unknownContext: (n, text) => (
-        `${text} réponse${n > 1 ? 's' : ''} hors de ce compte : contexte non fourni.`
-      ),
+      unknownContext: (n, text) => {
+        const s = n > 1 ? 's' : '';
+        return `${text} réponse${s} non comptée${s} ici : contexte non fourni.`;
+      },
       missingContext: (n, text) => {
         const replies = n > 1 ? `ces ${text} réponses` : 'cette réponse';
         return `Taille inconnue : Antigravity n'a pas fourni le contexte de ${replies}.`;
@@ -335,6 +346,12 @@ export const PHRASES = {
       }[grain]),
       hoursWindow: (span, scrollable) => (scrollable ? `Active window: ${span}` : span),
       hoursOverview: (count, span) => `Overview · ${count} (${span})`,
+      missingHours: hasButton => (
+        'No hourly data in this export: '
+        + (hasButton
+          ? 'click Refresh or run conso-tokens update.'
+          : 'run /sonar dashboard or conso-tokens update.')
+      ),
       compactionTokens: text => ` (${text} tokens)`,
       trendsTitle: (grain, inTokens, withPlan) => {
         const per = { jours: 'day', semaines: withPlan ? 'plan week' : 'week', mois: 'month' }[grain];
@@ -402,7 +419,12 @@ export const PHRASES = {
         ),
         ended: date => `Reset on ${date}. No new reading since.`,
         none: 'No reading. The official percentage comes from the sonar plugin for Antigravity.',
-        oldExport: 'This export comes from an earlier version. Click Refresh or run conso-tokens update.',
+        oldExport: hasButton => (
+          'This export comes from an earlier version. '
+          + (hasButton
+            ? 'Click Refresh or run conso-tokens update.'
+            : 'Run /sonar dashboard or conso-tokens update.')
+        ),
         summary: pct => `Claude and GPT: ${pct ?? 'unknown'}`,
       },
       above150k: ' of replies above 150k ',
@@ -523,6 +545,16 @@ export const labels = {
   },
   // Standalone state phrase ("pas atteint (fini à 56 %, 100 % projeté)"), without off-PC, range or reset
   statusOnly: r => (r.etat === undefined ? '' : base({ ...r, horsEstime: null })),
+  // Extra state detail omitted by the short Fable badge ("pas atteint (projection à 40 % dépassée)", etc.)
+  fableDetail(r) {
+    if (r.etat === 'depasse' || r.etat === 'reset') return labels.statusOnly(r);
+    return r.etat === 'pasAtteint' && isTrue(r.projete100) ? labels.statusOnly(r) : '';
+  },
+  // Standalone cut-by-reset note without leading semicolon, for pre-parts Fable table cells
+  cutNote(r, formatDate = utcDate) {
+    if (r.etat === undefined || empty(r.coupeeDepuis)) return '';
+    return currentLang().cut(formatDate(r.coupeePremier), formatDate(r.coupeeDepuis)).replace(/^\s*;\s*/, '');
+  },
   // formatDate: the page passes its time zone; without it (CSV), the time stays in UTC and says so
   weeklyStatus(r, formatDate = utcDate) {
     if (r.etat === undefined) return r.statut ?? '';

@@ -1200,6 +1200,7 @@ html, body {
   color: var(--color-fg-muted);
   white-space: nowrap;
 }
+#plafondFable td:nth-child(2) .cc-plafond-note { white-space: normal; }
 .cc-plafond-ouvrir + .cc-plafond-note { margin-left: 1.15em; }
 .cc-plafond-ligne .cc-num { white-space: nowrap; }
 .cc-plafond-large { width: 38%; }

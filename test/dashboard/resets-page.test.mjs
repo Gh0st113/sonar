@@ -102,7 +102,12 @@ test('days: one line per declared reset, in front of the bars and in foreground 
   close(line('1.5', null), 'x1', xPos(15, 0.5 / 24, 17));
   assert.equal(marks.length, 0);
   assert.deepEqual(legends, ['cc-reset-cycle', 'cc-reset-precis', 'cc-reset-fable', 'cc-reset-complet']);
-  assert.match(hover(2), /reset complet déclaré à 18.*20.*\(bouton\)/);
+  assert.match(hover(2), /reset complet déclaré à 18:20 \(bouton\)/);
+  // Same day with both cycle reset (Sunday Nov 29 11:00) and declared reset (14:30): uniform HH:MM in French (#139)
+  const sunday = draw('jours', {
+    resets: [{ quand: '2026-11-29T13:30', type: 'hebdo', note: '', semaine: '2026-11-29' }],
+  });
+  assert.match(sunday.hover(13), /\(remise à zéro à 11:00\) ; reset hebdo déclaré à 14:30/);
 });
 
 test('days: today has its outline and label, above reset lines and inside the frame', t => {
@@ -167,10 +172,10 @@ test('weeks: one ↺ mark per cut week, legend and detail on hover', t => {
   belowDate(nodes, marks);
   assert.equal(lines.length, 0);
   assert.deepEqual(legends, ['cc-reset-semaine']);
-  assert.match(hover(0), /reset complet déclaré.*18 novembre à 18.*20.*\(bouton\)/);
-  assert.match(hover(0), /reset Fable déclaré.*19 novembre/);
+  assert.match(hover(0), /reset complet déclaré.*18 novembre à 18:20 \(bouton\)/);
+  assert.match(hover(0), /reset Fable déclaré.*19 novembre à 13:00/);
   assert.doesNotMatch(hover(1), /déclaré/);
-  assert.match(hover(2), /reset hebdo déclaré.*1er décembre.*\(nuit\)/);
+  assert.match(hover(2), /reset hebdo déclaré.*1er décembre à 00:30 \(nuit\)/);
 });
 
 test('a reset declared in advance does not show before its time: no mark, count or tooltip', t => {

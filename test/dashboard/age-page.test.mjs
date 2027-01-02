@@ -83,8 +83,12 @@ test('stale data: year if it changed, configured time zone, no click hint withou
   const tables = { reglages: settings(READ_CLAUDE) };
   assert.match(render(tables, 15 * 24 * HOUR).text, /^Données du 22 déc\. 2026 à 14:05/);
   // 13:05 UTC: already Dec 23 in Auckland
-  assert.match(render({ reglages: settings(READ_CLAUDE, 'America/New_York') }, 48 * HOUR).text, /du 22 déc\. à 8:05/);
-  assert.match(render({ reglages: settings(READ_CLAUDE, 'Pacific/Auckland') }, 48 * HOUR).text, /du 23 déc\. à 2:05/);
+  assert.match(
+    render({ reglages: settings(READ_CLAUDE, 'America/New_York') }, 48 * HOUR).text, /du 22 déc\. à 08:05/,
+  );
+  assert.match(
+    render({ reglages: settings(READ_CLAUDE, 'Pacific/Auckland') }, 48 * HOUR).text, /du 23 déc\. à 02:05/,
+  );
   localServer = false;
   assert.equal(render(tables, 48 * HOUR).text, 'Données du 22 déc. à 14:05');
 });
