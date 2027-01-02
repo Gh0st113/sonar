@@ -122,9 +122,10 @@ async function readRecord($: EngineInterface, id: string) {
     const record = `${data}/${d.name}/claude-code-sessions/${parts.join('/')}.json`
     const s = await $.fs.stat(record).catch(() => undefined)
     if (s?.kind === 'file' && s.size <= MAX_SESSION_SIZE) {
-      // A record that does not match this session (stale folder, another account) must not hide the next
-      // claude_* folder: keep looking instead of returning undefined.
-      const r = recordResponse(String(await $.fs.read(record)), id, await $.clock.now())
+      // A record that is unreadable (locked) or does not match this session (stale folder, another account) must not
+      // hide the next claude_* folder: keep looking instead of returning undefined.
+      const raw = await orUndefined(() => $.fs.read(record))
+      const r = raw === undefined ? undefined : recordResponse(String(raw), id, await $.clock.now())
       if (r) return r
     }
   }
