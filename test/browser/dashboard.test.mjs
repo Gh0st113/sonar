@@ -15,50 +15,61 @@ before(async () => {
   browser = await launchBrowser();
 });
 after(async () => {
-  await browser?.close();
-  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  try {
+    await browser?.close();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  }
 });
 
 const clean = text => text.replace(/\s+/g, ' ').trim();
-/** Key figures by title, as written on the page. */
-async function keyFigures(page) {
-  const tiles = await page.locator('#synthese .cc-vue-cle').all();
-  return Object.fromEntries(await Promise.all(tiles.map(async tile => [
-    clean(await tile.locator('span').first().innerText()), clean(await tile.locator('.cc-vue-chiffre').innerText()),
-  ])));
-}
+/** Text on screen: the browser also gives the text of a hidden element, so only the visible ones are kept. */
+const visibleTexts = async locator => (await locator.filter({ visible: true }).allInnerTexts()).map(clean);
+/** Every key figure with its title and note, in order: one too many, or from the other tool, must show. */
+const keyFigures = page => visibleTexts(page.locator('#synthese .cc-vue-cle'));
+const isPressed = (page, tool) => page.locator(`[data-sources] [data-outil="${tool}"]`).getAttribute('aria-pressed');
+
+const PRICE_NOTE = 'ce que coûterait la même conso à l’API, pas une facture Aujourd\'hui, journée en cours : 0 $';
+const CLAUDE = [
+  `Équivalent API 37 $ ${PRICE_NOTE}`, // 9.20 + 14 + 2 + 12 = 37.20; nothing on the 18th
+  'Réponses 4 sous-agents compris',
+  'Sessions 3 aucune avec sous-agents',
+  'Jetons 9,2 M 4,06 $ par million', // 0.46 + 1.5 + 5.2 + 2 = 9.16; 37.20 / 9.16
+  'Coût par réponse 9,300 $ 12 $ par session', // 37.20 / 4; 37.20 / 3 = 12.40
+  'Contexte relu depuis le cache 69 % de tout ce qui est envoyé au modèle', // 5 read / (2 input + 0.2 write + 5 read)
+  'Par jour actif 12 $ 3 jours actifs sur 8', // 37.20 / 3; the 10th, 16th and 17th, out of the 10th to the 17th
+];
+const ANTIGRAVITY = [
+  `Équivalent API 17 $ ${PRICE_NOTE}`, // 15 + 2
+  'Réponses 2 sous-agents compris',
+  'Sessions 1 aucune avec sous-agents',
+  'Jetons 6,6 M 2,58 $ par million', // 1 + 5 + 0.5 + 0.1; 17 / 6.6
+  'Coût par réponse 8,500 $ 17 $ par session', // 17 / 2; 17 / 1
+  'Contexte relu depuis le cache 83 % de tout ce qui est envoyé au modèle', // 5 read / (1 input + 5 read)
+  'Par jour actif 17 $ 1 jour actif sur 1',
+];
 
 for (const [way, start] of Object.entries(WAYS)) {
   test(`key figures of both tools: ${way}`, async () => {
     const { url, stop } = await start(data);
+    let page;
     try {
-      const page = await openPage(browser, url);
-      assert.deepEqual(await keyFigures(page), {
-        'Équivalent API': '37 $', // 9.20 + 14 + 2 + 12 = 37.20
-        'Réponses': '4',
-        'Sessions': '3',
-        'Jetons': '9,2 M', // 0.46 + 1.5 + 5.2 + 2 = 9.16
-        'Coût par réponse': '9,300 $', // 37.20 / 4
-        'Contexte relu depuis le cache': '69 %', // 5 read / (2 input + 0.2 write + 5 read)
-        'Par jour actif': '12 $', // 37.20 / 3 = 12.40
-      });
-      // Week in progress: 14 + 2 + 12; the one before: 9.20
-      const week = clean(await page.locator('#forfait').innerText());
-      assert.match(week, /28 \$, plafond pas encore estimé, contre 9,20 \$ la semaine précédente\./);
+      page = await openPage(browser, url);
+      assert.deepEqual(await keyFigures(page), CLAUDE);
+      assert.deepEqual([await isPressed(page, 'claude'), await isPressed(page, 'antigravity')], ['true', 'false']);
+      // Reset on Sunday 20 at 10:00 UTC, 40 h after the frozen clock. 14 + 2 + 12 this week, 9.20 the week before
+      assert.deepEqual(await visibleTexts(page.locator('[data-draw="vueForfait"]')), [
+        'Semaine de forfait en cours, depuis le dimanche 13 décembre '
+        + '28 $, plafond pas encore estimé, contre 9,20 $ la semaine précédente. '
+        + 'Remise à zéro dimanche 20 décembre à 11:00, dans 1 j 16 h.',
+      ]);
 
-      const tool = page.locator('[data-sources] [data-outil="antigravity"]');
-      await tool.click();
-      assert.equal(await tool.getAttribute('aria-pressed'), 'true');
-      assert.deepEqual(await keyFigures(page), {
-        'Équivalent API': '17 $', // 15 + 2
-        'Réponses': '2',
-        'Sessions': '1',
-        'Jetons': '6,6 M', // 1 + 5 + 0.5 + 0.1
-        'Coût par réponse': '8,500 $', // 17 / 2
-        'Contexte relu depuis le cache': '83 %', // 5 read / (1 input + 5 read)
-        'Par jour actif': '17 $',
-      });
+      await page.locator('[data-sources] [data-outil="antigravity"]').click();
+      assert.deepEqual([await isPressed(page, 'claude'), await isPressed(page, 'antigravity')], ['false', 'true']);
+      assert.deepEqual(await keyFigures(page), ANTIGRAVITY);
+      assert.equal(await page.locator('#forfait').isVisible(), false); // plan week: Claude Code only
     } finally {
+      await page?.context().close();
       await stop();
     }
   });

@@ -6,6 +6,7 @@ import { NOW } from './small-data.mjs';
 
 const SERVE = fileURLToPath(new URL('../../plugin/dashboard/serve.mjs', import.meta.url));
 const START_MS = 30_000;
+const STOP_MS = 5_000;
 
 /**
  * Starts the browser: the Chrome of this computer, or the Chromium locked with playwright-core when
@@ -38,10 +39,15 @@ export const WAYS = {
   'local file, as opened by sonar': async ({ page }) => ({ url: pathToFileURL(page).href, stop: async () => {} }),
   'local server (conso-tokens serve)': async ({ env }) => {
     const server = spawn(process.execPath, [SERVE, '--port', '0', '--no-open'], { env });
-    const closed = new Promise(resolve => { server.once('close', resolve); });
+    const closed = new Promise(resolve => {
+      server.once('close', resolve);
+      server.once('error', resolve);
+    });
     const stop = async () => {
       server.kill();
+      const force = setTimeout(() => server.kill('SIGKILL'), STOP_MS);
       await closed;
+      clearTimeout(force);
     };
     let output = '';
     let timer;
