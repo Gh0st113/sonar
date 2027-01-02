@@ -1,6 +1,6 @@
 {
   "name": "sonar",
-  "version": "0.19.1",
+  "version": "0.19.2",
   "description": "Usage limits, prompt cache state, session cost, git branch, and local usage dashboard for Claude Desktop and Claude Code; no tokens used",
   "author": { "name": "Gh0st113" },
   "license": "MIT",
